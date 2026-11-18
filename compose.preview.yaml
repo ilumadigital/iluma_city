@@ -1,0 +1,13 @@
+# PRIVATE LOCAL PREVIEW ONLY; no auth or persistent database.
+name: iluma-city-preview
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3006:3000"
+    mem_limit: 768m
+    cpus: 0.75
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
