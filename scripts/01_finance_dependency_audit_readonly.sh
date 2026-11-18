@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ILUMA CITY — targeted Finance and Keycloak dependency audit (READ ONLY).
-# Does not stop/restart containers, read secret values, change files, or create backups.
+# Does not stop/restart containers, print secret values, change files, or create backups.
 set -Eeuo pipefail
 
 finance_dir="/opt/iluma-finance"
@@ -51,7 +51,6 @@ printf '\n=== EXISTING BACKUP FOLDER SIZES (NOT PROOF OF VALID BACKUP) ===\n'
 du -sh "$finance_dir/backups" /opt/iluma-finance-legacy-backup 2>/dev/null || true
 printf '\n=== GIT WORKTREE REVISION (NO REMOTES OR CREDENTIALS) ===\n'
 git -C "$finance_dir" rev-parse --short HEAD 2>/dev/null || true
-git -C "$finance_dir" status --short 2>/dev/null | head -n 30 || true
 
 printf '\n=== LIVE SWAP / CPU / IO SAMPLE ===\n'
 vmstat 1 5 || true
