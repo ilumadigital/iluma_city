@@ -36,7 +36,7 @@ ssh root@46.225.189.28
 bash -n /tmp/03_create_encrypted_finance_backup.sh
 bash /tmp/03_create_encrypted_finance_backup.sh
 ```
-Keep the terminal interactive; **do not redirect standard input**. GPG may prompt more than once (archive creation and verification).
+Keep the SSH terminal interactive; **do not redirect standard input**. The script prompts twice in the terminal (passphrase + confirmation) **before any exports** and sends the passphrase to GPG over a private file descriptor using `--pinentry-mode loopback`. There is no graphical GPG passphrase window and the passphrase is not written to shell history or command-line arguments. It is discarded when the script exits. **Do not paste the passphrase into chat.**
 
 The final log prints a complete encrypted filename, for example:
 `/root/iluma-finance-recovery/iluma-finance-recovery-YYYYMMDDTHHMMSSZ.tar.gz.gpg`.
@@ -95,3 +95,11 @@ Official references:
 - PostgreSQL 16: https://www.postgresql.org/docs/16/backup-dump.html
 - Docker save: https://docs.docker.com/reference/cli/docker/image/save/
 - GnuPG: https://www.gnupg.org/documentation/manuals/gnupg/
+
+## Troubleshooting — GPG agent / pinentry timeout
+
+If an older version of the backup script prints `gpg: problem with the agent: Timeout`, `error creating passphrase: Operation cancelled` and `BACKUP FAILED`, **no final backup was created**. Running services were not stopped. Download and copy the **updated** `03_create_encrypted_finance_backup.sh` again, replacing `/tmp/03_create_encrypted_finance_backup.sh` on the server, then run `bash -n` and execute it in a normal interactive SSH terminal.
+
+The updated script accepts the passphrase directly in the terminal and uses GPG loopback mode; do **not** put a password into shell commands, environment variables, `gpg --passphrase '...'`, or GitHub. A second GPG failure is a stop condition — send only the sanitized error output for diagnosis.
+
+The SSH warning `Load key .../.ssh/id_rsa: Is a directory` is a separate **local SSH key configuration** issue. It falls back to password authentication; do not delete or rename anything as part of the backup process.
