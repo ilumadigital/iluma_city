@@ -1,0 +1,16 @@
+export const modules = [
+ {slug:'home',label:'Home',icon:'◫',group:'Overview'},
+ {slug:'quick-log',label:'Quick Log',icon:'◉',group:'Sales'},
+ {slug:'leads',label:'Leads',icon:'◎',group:'Sales'},
+ {slug:'board',label:'Board',icon:'▥',group:'Operations'},
+ {slug:'calendar',label:'Calendar',icon:'▦',group:'Operations'},
+ {slug:'to-do',label:'To Do',icon:'✓',group:'Operations'},
+ {slug:'ideas',label:'Ideas',icon:'✧',group:'Operations'},
+ {slug:'callbacks',label:'Callbacks',icon:'↗',group:'Sales'},
+ {slug:'monthly',label:'Monthly',icon:'↻',group:'Finance'},
+ {slug:'renewals',label:'Renewals',icon:'◷',group:'Finance'},
+ {slug:'remaining',label:'Remaining',icon:'◌',group:'Finance'},
+ {slug:'year',label:'Year',icon:'▤',group:'Finance'}
+] as const;
+export const moduleSlugs=modules.map(m=>m.slug);
+export type ModuleSlug=typeof modules[number]['slug'];
