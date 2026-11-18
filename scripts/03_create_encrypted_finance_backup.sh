@@ -12,6 +12,7 @@ EXIT_OK=0
 
 cleanup() {
   local code=$?
+  unset BACKUP_PASSPHRASE BACKUP_CONFIRM 2>/dev/null || true
   if [[ -n "$STAGE" && "$STAGE" == "$DEST"/.working.* && -d "$STAGE" ]]; then
     rm -rf -- "$STAGE"
   fi
@@ -23,7 +24,7 @@ cleanup() {
 trap cleanup EXIT
 
 [[ "$(id -u)" == "0" ]] || { echo "Run as root" >&2; exit 1; }
-[[ -t 0 ]] || { echo "Run in an interactive SSH terminal (GPG passphrase prompt)." >&2; exit 1; }
+[[ -t 0 ]] || { echo "Run in an interactive SSH terminal to enter the encryption passphrase." >&2; exit 1; }
 for cmd in docker gpg tar gzip sha256sum mktemp df sort awk; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "Missing required command: $cmd" >&2; exit 1; }
 done
@@ -34,6 +35,21 @@ for name in finance-frontend finance-backend finance-postgres keycloak keycloak-
     echo "Required container $name is not running. Aborting." >&2; exit 1;
   }
 done
+
+# Read secret directly from the interactive terminal, NOT the GPG pinentry agent.
+# The value is held only in this Bash process, never in argv, logs, or shell history.
+printf '\nEncryption passphrase for the NEW archive (at least 20 characters).\n'
+IFS= read -r -s -p 'Passphrase: ' BACKUP_PASSPHRASE
+printf '\n'
+IFS= read -r -s -p 'Repeat passphrase: ' BACKUP_CONFIRM
+printf '\n'
+if [[ "${#BACKUP_PASSPHRASE}" -lt 20 || "$BACKUP_PASSPHRASE" != "$BACKUP_CONFIRM" ]]; then
+  echo "Passphrase missing, too short, or entries did not match. No backup started." >&2
+  unset BACKUP_PASSPHRASE BACKUP_CONFIRM
+  exit 1
+fi
+unset BACKUP_CONFIRM
+echo "Passphrase accepted. Keep it in your off-server password manager."
 
 mkdir -p "$DEST"
 chmod 700 "$DEST"
@@ -107,8 +123,7 @@ docker ps --format '{{.Names}} | {{.Image}} | {{.Status}}' > "$STAGE/meta/contai
 ( cd "$STAGE" && sha256sum sql/*.dump sql/*.sql images/*.tar > meta/PAYLOAD_SHA256SUMS )
 set -- opt/iluma-finance
 if [[ -d /etc/nginx ]]; then set -- "$@" etc/nginx; fi
-export GPG_TTY="$(tty)"
-echo "  GPG asks for a passphrase. Save it OUTSIDE the server, away from the archive."
+echo "  Using terminal-entered passphrase via a private file descriptor (no pinentry window)."
 tar -C / \
   --exclude='opt/iluma-finance/node_modules' \
   --exclude='opt/iluma-finance/frontend/node_modules' \
@@ -119,11 +134,15 @@ tar -C / \
   --exclude='opt/iluma-finance/backups' \
   -cf - "$@" -C "$STAGE" . \
   | gzip -1 \
-  | gpg --symmetric --cipher-algo AES256 --output "$PARTIAL"
+  | gpg --batch --yes --no-symkey-cache --pinentry-mode loopback \
+      --passphrase-fd 3 --symmetric --cipher-algo AES256 \
+      --output "$PARTIAL" 3<<<"$BACKUP_PASSPHRASE"
 [[ -s "$PARTIAL" ]] || { echo "Encrypted archive missing" >&2; exit 1; }
 
 echo "[6/6] Verify decryptability + compressed TAR integrity (not a restore test)..."
-gpg --quiet --decrypt "$PARTIAL" | tar -tzf - >/dev/null
+gpg --quiet --batch --yes --no-symkey-cache --pinentry-mode loopback \
+  --passphrase-fd 3 --decrypt "$PARTIAL" 3<<<"$BACKUP_PASSPHRASE" | tar -tzf - >/dev/null
+unset BACKUP_PASSPHRASE
 mv -- "$PARTIAL" "$archive"
 ( cd "$DEST" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256" )
 EXIT_OK=1
