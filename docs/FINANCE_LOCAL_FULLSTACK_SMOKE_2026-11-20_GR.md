@@ -1,0 +1,92 @@
+# ILUMA Finance — Local offline five-service recovery smoke test
+
+**Stage:** 2026-11-20 — prepared but **NOT executed** on GIANNIS-WS yet.
+
+## Status of previous gates
+
+- Encrypted 2026-11-18 archive copied to GIANNIS-WS, external transfer SHA-256 passed.
+- GPG extraction + SHA-256 verification of 7 archive payload files passed.
+- PostgreSQL 16 `iluma_finance` imported successfully: 17 user tables.
+- PostgreSQL 16 `keycloak_db` imported successfully: 90 user tables.
+- Archived Compose and source readiness inspected read-only (scripts 06 and 07).
+- **Second independent storage copy:** not yet confirmed.
+- **Keycloak login / Finance frontend and backend functional restoration:** not yet tested.
+
+## Why the original Compose cannot be run
+
+Production Compose contains binding addresses under `10.8.0.1`, original container names, real domain names, credentials and SMTP settings. The frontend has Vite compile-time references to original endpoints. Starting it unmodified on the workstation risks an unintended external connection or misinterpreted test result.
+
+## Script 08 — isolated 5-service smoke test
+
+File: `scripts/08_local_fullstack_offline_smoke.py`.
+
+This script is authored to **run ONLY on the local Linux GIANNIS-WS Docker Unix socket**, NOT over remote Docker/SSH. It does NOT run the production Compose, change production DNS, or modify the Hetzner host.
+
+**What --preflight does:** parses the local restored Compose through a credential-suppressing process, validates image ID list, checks PostgreSQL database names/auth settings and Docker socket. It prints **no raw secrets** and does not create Docker objects.
+
+**What --run does on GIANNIS-WS:**
+1. Loads the **archived exact image IDs** into local Docker image cache. Note: Docker load can change local image tags; this does not stop containers but can affect future containers that refer to mutable tags. Check workstation Docker usage before executing.
+2. Creates a brand-new Docker `--internal` bridge, two uniquely named database volumes, and five temporary containers, with no published ports. These can communicate with each other but should not reach the public Internet.
+3. Restores `iluma_finance` and `keycloak_db` as PostgreSQL 16 schema/data (no owner/ACL changes), using passwords from the local encrypted archive.
+4. Starts the archived Keycloak image using **local** Postgres connection, Keycloak hostname `http://keycloak:8080`, and original local Keycloak themes.
+5. Starts archived Finance backend and frontend images in the same internal bridge. Backend is given **overridden local** database/OIDC/CORS settings; no real SMTP host/user/password.
+6. Confirms public outbound TCP connectivity is BLOCKED from the backend, then probes Keycloak OIDC discovery, backend FastAPI OpenAPI and the frontend HTML **from inside the isolated bridge**.
+7. On both success and failure, stops/removes ONLY its newly created test containers, temporary volumes and internal network. Leaves the decrypted restore lab and encrypted archive intact. Loaded Docker images remain cached locally.
+
+The script **does not** print `.env`, passwords, SQL records, customer data, or container log bodies to stdout. Temporary environment files (containing real DB/OIDC credentials) are protected by user-only permissions and removed on exit. Existing Docker workloads on the workstation are not targeted; ensure sufficient available RAM before starting.
+
+**No SMTP delivery is possible through an intentional external network path, because the test network is internal and no real SMTP host/credentials are used.** If the test reports unexpected Internet connectivity, it aborts.
+
+### Commands on GIANNIS-WS
+
+After a second encrypted backup copy is stored safely and verified:
+
+```bash
+cd ~/iluma-city-recovery-tools
+git pull --ff-only
+python3 -m py_compile scripts/08_local_fullstack_offline_smoke.py
+python3 scripts/08_local_fullstack_offline_smoke.py --preflight
+```
+
+Proceed ONLY if `PREFLIGHT PASS`:
+
+```bash
+python3 scripts/08_local_fullstack_offline_smoke.py --run
+```
+
+Script 08 starts/stops **temporary local test services** as part of the recovery exercise. It will use Docker image cache, CPU, RAM, and local disk. Do not run on Hetzner, on a workstation Docker context that points to a remote host, or on a workstation with other critical local Docker workloads relying on mutable `postgres:16` tags without assessing their impact first.
+
+**Ideal success footer:**
+
+```text
+Keycloak OIDC discovery: PASS
+Finance backend FastAPI OpenAPI: PASS
+Finance frontend static HTML: PASS
+OFFLINE FIVE-SERVICE SMOKE TEST PASS.
+Cleaning ONLY this test's temporary containers, volumes and network...
+```
+
+**If a probe fails:** the script still cleans up its own ephemeral resources; do not copy raw container logs or archived environment values into chat. Return only the sanitized lines from script 08. This is a diagnostic stage. A failed result does not imply the archive is corrupt (the two SQL restores have already passed independently).
+
+## Scope: what a PASS would / would not prove
+
+A PASS would confirm:
+- Finance + Keycloak main DB exports restore into a fresh separate PostgreSQL 16 pair.
+- Archived Keycloak image serves a local OIDC discovery document for the expected realm.
+- Archived Finance backend responds to a local OpenAPI endpoint.
+- Archived frontend serves HTML.
+- The containers can run together without public port mappings and without outbound connections in this test.
+
+A PASS would **not** prove:
+- Interactive user login through a browser (public/localhost OIDC issuer, redirect URI, and Vite config must still be adapted).
+- Accuracy/reconciliation of all financial reports and customer data.
+- Original PostgreSQL role/ACL behavior (the import uses `--no-owner --no-acl`).
+- Production Nginx/TLS, SMTP delivery or connectivity to other integrations.
+- That Finance/Keycloak are safe to decommission. A full independent application restore with login and a second off-host copy remain mandatory.
+
+## Essential rules
+
+- NEVER execute original `/opt/iluma-finance/docker-compose.yml` with `docker compose up` on GIANNIS-WS.
+- NEVER upload decrypted `~/iluma-finance-recovery/restore-lab`, SQL, `.env`, passwords, images with secrets, or archive to GitHub.
+- NEVER stop/remove Finance or Keycloak on Hetzner yet.
+- Keep the encrypted original archive `.gpg`, checksum, GPG passphrase and a second independent copy secure.
