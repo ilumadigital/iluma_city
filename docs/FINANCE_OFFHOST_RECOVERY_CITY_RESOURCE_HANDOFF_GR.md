@@ -32,3 +32,40 @@
 5. Αξιοποίηση των ελευθερωμένων πόρων από το Finance για CITY, με έλεγχο της διαθέσιμης χωρητικότητας και διατήρηση όλων των άλλων εφαρμογών του server (iradios, helpdesk, wg-easy κ.λπ.). Καμία αυθαίρετη δέσμευση πόρων ούτε διαγραφή άλλων volumes.
 
 **Δεν έχει γίνει ακόμη απομάκρυνση του Finance από τον Hetzner ή deployment του CITY.** Το παρόν αρχείο είναι η αποτύπωση της απόφασης, όχι εντολή εκτέλεσης της μετάβασης.
+
+
+## 20/11/2026 — Script 15 preflight PASS, επόμενο βήμα δεύτερο ανεξάρτητο encrypted backup
+
+Ο χρήστης επιβεβαίωσε ότι το `python3 scripts/15_local_keycloak_browser_pkce_lab.py --preflight` στον GIANNIS-WS πέρασε όλους τους ελέγχους για το τοπικό browser PKCE lab (Docker Unix socket, archive, θύρες localhost `18780` και `18781`). Αποτέλεσμα: `PREFLIGHT 15 PASS — no Docker resources changed.` Ωστόσο **`Second independent encrypted backup: NOT VERIFIED`**.
+
+Για αυτό δημιουργήθηκε το `scripts/16_create_verify_independent_encrypted_copy.py`, το οποίο αποσκοπεί στη δημιουργία δεύτερου κρυπτογραφημένου backup αντιγράφου χωρίς πρόσβαση στον Hetzner. Η πρώτη και δεύτερη εγκατάσταση Finance/Keycloak **δεν πρέπει να σταματήσουν ή να αφαιρεθούν ακόμη**.
+
+### Διαδικασία στον GIANNIS-WS
+
+1. Σύνδεσε **εξωτερικό USB/SSD** ή άλλο πραγματικά ανεξάρτητο μέσο στον GIANNIS-WS. Ιδανικά ολόκληρος ο δίσκος να είναι κρυπτογραφημένος. Στον File Manager κάνε mount και βρες **την πραγματική διαδρομή** (συνήθως `/media/giannis/<MOUNTNAME>`). Αν χρειάζεται, εντολή **μόνο ανάγνωσης**: `lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS,TRAN`.
+2. Εκτέλεσε `cd ~/iluma-city-recovery-tools && git pull --ff-only`.
+3. Προέλεγχος **μόνο ανάγνωσης** (`/media/giannis/TO-USB-SOU` είναι παράδειγμα, βάλε την αληθινή διαδρομή):
+
+   ```bash
+   python3 scripts/16_create_verify_independent_encrypted_copy.py --check --destination "/media/giannis/TO-USB-SOU"
+   ```
+
+4. Εφόσον ο προέλεγχος περάσει, αντιγραφή **μόνο** του `.tar.gz.gpg` και `.sha256`, χωρίς αντικατάσταση υπαρχόντων αρχείων:
+
+   ```bash
+   python3 scripts/16_create_verify_independent_encrypted_copy.py --copy --destination "/media/giannis/TO-USB-SOU"
+   ```
+
+   Το script συγκρίνει SHA-256 πριν/μετά την αντιγραφή και αρνείται να χρησιμοποιήσει τον ίδιο filesystem device ID ή να αντικαταστήσει υπάρχοντα backup. Στην επιτυχία θα αναφέρει `SECOND ENCRYPTED BACKUP COPY PASS` και θα εμφανίσει την ακριβή τοπική διαδρομή του δεύτερου `.gpg`. **Το διαφορετικό filesystem δεν αποδεικνύει από μόνο του διαφορετικό φυσικό hardware**: ο χειριστής πρέπει να βεβαιωθεί ότι είναι άλλο φυσικό αποθηκευτικό μέσο/ασφαλές offsite.
+
+5. Επαλήθευση των απαιτήσεων του browser lab (χωρίς Docker write operations) με την πραγματική διαδρομή που εμφανίστηκε:
+
+   ```bash
+   python3 scripts/15_local_keycloak_browser_pkce_lab.py --preflight --second-backup "/media/giannis/TO-USB-SOU/iluma-finance-encrypted-recovery/iluma-finance-recovery-20261118T152835Z.tar.gz.gpg"
+   ```
+
+   Το τελευταίο filename είναι το αρχικό backup που επιβεβαιώθηκε μέσω output της προηγούμενης διαδικασίας· αν η πραγματική τοπική διαδρομή είναι διαφορετική, χρησιμοποίησε την **έξοδο του script 16**.
+
+**Ασφάλεια:** το `16 --copy` κάνει τοπικές εγγραφές **μόνο στον εξωτερικό προορισμό**, όχι στον Hetzner, και δεν αγγίζει decrypted `restore-lab`, database/Keycloak secrets ή Docker containers. Δεν πρέπει να αντιγραφεί σε GitHub/cloud ο αποκρυπτογραφημένος φάκελος `restore-lab`. Η GPG passphrase διατηρείται ξεχωριστά. Το δεύτερο μέσο πρέπει να φυλάσσεται ανεξάρτητα από τον GIANNIS-WS.
+
+**ΜΗΝ τρέξεις ακόμη `15 --run` και μη διαγράψεις το Finance.** Ακολουθεί browser test με προσωρινά containers και συγκεκριμένες συνθήκες λογαριασμού test, μετά την επιβεβαίωση του δεύτερου encrypted backup.
