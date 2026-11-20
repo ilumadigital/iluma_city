@@ -204,6 +204,10 @@ def main() -> int:
     print("This test creates ONE temporary Postgres container (no Docker volumes).")
 
     container = "iluma-city-auth-policy-" + secrets.token_hex(6)
+    existing = cmd(["docker", "container", "inspect", container],
+                   timeout=10, allow_failure=True)
+    if existing.returncode == 0:
+        raise RuntimeError("Temporary container name already exists; refusing replacement.")
     made = False
     try:
         # Pre-existing image only: no accidental pulling or tag collisions.
