@@ -74,6 +74,22 @@ def make_local_tagged_archive(
                 raise ValueError("Duplicate TAR member: refusing ambiguous image archive.")
             members[normalized] = member
 
+        # Archives exported by Docker's containerd store may carry BOTH the OCI
+        # layout (oci-layout + index.json) and a Docker-compatible manifest.json.
+        # containerd imports the OCI index in preference to manifest.json; that
+        # silently IGNORES any RepoTags we added to the Docker manifest. Produce
+        # a pure Docker-save-compatible TEMPORARY copy by omitting only the OCI
+        # layout markers. All configs and layers remain unmodified.
+        has_oci_layout = "oci-layout" in members
+        if has_oci_layout:
+            marker = members["oci-layout"]
+            if not marker.isfile() or marker.size > 4096 or "index.json" not in members:
+                raise ValueError("Invalid dual-format Docker/OCI archive markers.")
+            with src.extractfile(marker) as f:
+                oci_meta = json.load(f)
+            if oci_meta.get("imageLayoutVersion") != "1.0.0":
+                raise ValueError("Unsupported OCI layout version.")
+
         entry = members.get("manifest.json")
         if not entry or not entry.isfile() or entry.size > 4_000_000:
             raise ValueError("Missing Docker save manifest.")
@@ -134,7 +150,12 @@ def make_local_tagged_archive(
             raise ValueError("Existing repositories file must not be overwritten.")
 
         modified_manifest = json.dumps(manifest, separators=(",", ":")).encode()
-        repo_json = json.dumps(repositories, separators=(",", ":")).encode()
+        # OCI archives use blob paths rather than legacy layer IDs. A
+        # 'repositories' file mapped to blob directory names would be invalid.
+        # In that case, Docker's containerd importer uses RepoTags from
+        # manifest.json after the OCI markers are removed.
+        repo_json = (json.dumps(repositories, separators=(",", ":")).encode()
+                     if not has_oci_layout else None)
 
         # Never mutate/rewrite source archive; stream each TAR entry into a fresh,
         # private and short-lived tarball to make it loadable on containerd.
@@ -142,14 +163,20 @@ def make_local_tagged_archive(
         try:
             with os.fdopen(fd, "wb") as output, tarfile.open(fileobj=output, mode="w|") as dest:
                 for member in src.getmembers():
-                    if _path(member.name) == "manifest.json":
+                    member_name = _path(member.name)
+                    if has_oci_layout and member_name in ("oci-layout", "index.json"):
+                        # Ensure the imported archive is treated as Docker-save
+                        # and resolves the new manifest RepoTags (not OCI refs).
+                        continue
+                    if member_name == "manifest.json":
                         info = _tar_info("manifest.json", len(modified_manifest))
                         dest.addfile(info, BytesIO(modified_manifest))
                     elif member.isfile():
                         dest.addfile(member, src.extractfile(member))
                     else:
                         dest.addfile(member)
-                dest.addfile(_tar_info("repositories", len(repo_json)), BytesIO(repo_json))
+                if repo_json is not None:
+                    dest.addfile(_tar_info("repositories", len(repo_json)), BytesIO(repo_json))
         except BaseException:
             target_file.unlink(missing_ok=True)
             raise
