@@ -18,6 +18,8 @@ jobs:
         run: bash -n scripts/*.sh
       - name: Validate restore scripts (Python syntax)
         run: python3 -m py_compile scripts/*.py
+      - name: Unit test safe Docker recovery TAR retagging (no Docker required)
+        run: python3 -m unittest discover -s scripts -p 'test_recovery_*.py' -v
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: TypeScript
