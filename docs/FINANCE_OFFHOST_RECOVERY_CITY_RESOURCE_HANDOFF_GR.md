@@ -69,3 +69,28 @@
 **Ασφάλεια:** το `16 --copy` κάνει τοπικές εγγραφές **μόνο στον εξωτερικό προορισμό**, όχι στον Hetzner, και δεν αγγίζει decrypted `restore-lab`, database/Keycloak secrets ή Docker containers. Δεν πρέπει να αντιγραφεί σε GitHub/cloud ο αποκρυπτογραφημένος φάκελος `restore-lab`. Η GPG passphrase διατηρείται ξεχωριστά. Το δεύτερο μέσο πρέπει να φυλάσσεται ανεξάρτητα από τον GIANNIS-WS.
 
 **ΜΗΝ τρέξεις ακόμη `15 --run` και μη διαγράψεις το Finance.** Ακολουθεί browser test με προσωρινά containers και συγκεκριμένες συνθήκες λογαριασμού test, μετά την επιβεβαίωση του δεύτερου encrypted backup.
+
+
+## 20/11/2026 — Google Drive encrypted δεύτερο backup: USER-VERIFIED SHA-256 PASS
+
+Ο χρήστης επέλεξε **χειροκίνητη μεταφόρτωση σε ιδιωτικό Google Drive**, χωρίς να παραχωρήσει πρόσβαση σε ChatGPT/plugin. Σύμφωνα με τη διαδικασία που ακολούθησε:
+
+1. Διατήρησε το αρχικό κρυπτογραφημένο `*.tar.gz.gpg` και το αντίστοιχο `*.sha256` στον `~/iluma-finance-recovery`.
+2. Ανέβασε χειροκίνητα τα **δύο κρυπτογραφημένα/ελεγκτικά αρχεία** στο Google Drive, όχι τα decrypted Finance δεδομένα.
+3. Κατέβασε ξανά τα ίδια αρχεία στο `~/iluma-drive-check` και εκτέλεσε `sha256sum -c` στο downloaded `.sha256`. **Ο ίδιος ανέφερε αποτέλεσμα `OK`**.
+
+Αυτό παρέχει **user-attested cloud redundancy** και επιτυχημένο cryptographic round-trip integrity check. Η ύπαρξη/ιδιωτικότητα της remote Google Drive κόπιας **δεν επαληθεύτηκε με API** από το ChatGPT (κατόπιν επιθυμίας του χρήστη), ούτε το Google Drive λειτουργεί ως εγγύηση point-in-time snapshot. Κράτα το Drive folder private/restricted με 2FA και τη GPG passphrase χωριστά, εκτός Drive.
+
+Το **Script 15** ανανεώθηκε ώστε να δέχεται και αυτή την εναλλακτική στο επόμενο μη τροποποιητικό preflight, χωρίς να απαιτεί δεύτερο τοπικό φυσικό drive:
+
+```bash
+cd ~/iluma-city-recovery-tools
+git pull --ff-only
+python3 scripts/15_local_keycloak_browser_pkce_lab.py --preflight \
+  --drive-download-directory "$HOME/iluma-drive-check" \
+  --confirm-drive-stored
+```
+
+Ο έλεγχος συγκρίνει εκ νέου το original encrypted `.gpg`, το downloaded από το Drive `.gpg` και τα δύο `.sha256` manifests με SHA-256 και απορρίπτει symlinks/διαφορετικό περιεχόμενο. `--confirm-drive-stored` σημαίνει ότι **ο χρήστης** επιβεβαιώνει πως το ιδιωτικό cloud αντίγραφο παραμένει διαθέσιμο (δεν γίνεται login στο Google Drive). Και τα δύο τοπικά αρχεία **επιτρέπεται να βρίσκονται στον ίδιο filesystem**, επειδή η ανεξάρτητη αντιγραφή που δηλώνεται είναι **στο Google Drive**, όχι στον δεύτερο τοπικό φάκελο.
+
+**Μη δοθεί ακόμη `--run` εντολή**: πρώτα να ληφθεί και να επιθεωρηθεί η sanitized έξοδος αυτού του preflight. Αν αυτό επιβεβαιωθεί, το επόμενο test είναι μόνο Keycloak PKCE login στο GIANNIS-WS (δεν αποτελεί πλήρη Finance recovery acceptance). Δεν διαγράφουμε Finance/Keycloak ούτε αλλάζουμε παραγωγικό host/DNS. Η επιβεβαίωση της passphrase σε χωριστό ασφαλές storage και τα τελικά restore/data/workflow tests παραμένουν απαραίτητα πριν από retirement.
