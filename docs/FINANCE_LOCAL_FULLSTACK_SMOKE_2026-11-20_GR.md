@@ -170,3 +170,52 @@ python3 scripts/11_compare_docker29_image_content_readonly.py
 ```
 
 Το αποτέλεσμα θα καθορίσει αν χρειάζεται να ενημερώσουμε το script 08 ώστε να εντοπίζει image IDs μέσω περιεχομένου, ή να δημιουργήσουμε **νέο, τοπικό, εξ ορισμού tagged** recovery image TAR, χωρίς να αλλοιωθεί το πρωτότυπο backup. Μην τρέξεις ξανά `08 --run` πριν από αυτόν τον έλεγχο, μην κάνεις restart Docker/αλλαγή `daemon.json`, και μην διαγράψεις volumes/images/containers. Ο Hetzner παραμένει ανέπαφος.
+
+
+## 20/11/2026 — Test 11 εντόπισε το πρόβλημα· το script 08 διορθώθηκε
+
+Το read-only `11_compare_docker29_image_content_readonly.py` στον GIANNIS-WS επιβεβαίωσε:
+- Docker Engine **29.9.3**, **containerd snapshotter ενεργός**.
+- Original archive **4 images**, **0 repository-tag entries** και **4 manifest images χωρίς tags**.
+- 19 images εμφανίζονται στον τοπικό Docker.
+- **0/4** original image IDs ορατά, **1/4** με ίδιο rootfs παρά διαφορετικό ID, **3/4** χωρίς τοπική αντιστοίχιση βάσει RootFS.
+- Καμία αλλαγή σε Docker images/volumes/containers από το 11.
+
+Αυτό είναι συνεπές με το πρόβλημα `docker image save` χρησιμοποιώντας μόνο SHA-256 image IDs σε παλαιότερο Docker και μεταφορά σε νεότερο Docker 29 με containerd image store. Τα Docker configs/layer references του αρχικού TAR έχουν ήδη περάσει SHA-256/manifest validation. **Δεν υπάρχει λόγος να θεωρήσουμε ότι το αρχικό backup είναι κατεστραμμένο.** Δεν έχει ακόμη ολοκληρωθεί πλήρες application restore.
+
+### Διόρθωση που καταχωρίστηκε στην branch
+
+Το `scripts/08_local_fullstack_offline_smoke.py` πλέον χρησιμοποιεί `scripts/recovery_image_tags.py` για να:
+
+1. Διαβάζει το αρχικό `finance-and-keycloak-images.tar` **χωρίς να το μεταβάλει**.
+2. Φτιάχνει **νέο, προσωρινό και ιδιωτικό Docker TAR** με πέντε μοναδικά και μη συγκρουόμενα local tags, τα οποία αντιστοιχούν στις τέσσερις μοναδικές εικόνες (το postgres image είναι κοινό).
+3. Εισάγει το **νέο tagged TAR** στο τοπικό Docker. Δεν αλλάζει daemon settings, δεν εκτελεί Docker prune, δεν πειράζει τον Hetzner.
+4. Ελέγχει με `docker image inspect <temporary-local-tag>` το λειτουργικό, την αρχιτεκτονική Linux/AMD64 και τη σειρά των RootFS layer digests. Δεν βασίζεται πλέον στη διατήρηση των παλαιών SHA-256 image IDs.
+5. Εκκινεί τις πέντε απομονωμένες δοκιμαστικές υπηρεσίες μόνο αφού οι πέντε τοπικές ετικέτες επιβεβαιωθούν.
+6. Αφαιρεί στο τέλος **μόνο τα προσωρινά containers/volumes/network/tags** που δημιούργησε και σβήνει τον προσωρινό μη κρυπτογραφημένο tagged TAR. Κοινόχρηστο layer cache μπορεί να παραμείνει στον τοπικό Docker, χωρίς παραγωγικά workloads να διακόπτονται.
+
+Έχει περάσει **GitHub Actions syntax/unit tests**, συμπεριλαμβανομένου unit test με συνθετικό `docker save` TAR χωρίς tags, διατήρηση του αρχικού TAR και σωστή χαρτογράφηση των πέντε υπηρεσιών. **Δεν έχει εκτελεστεί ακόμη πραγματικό end-to-end Docker 29 restore από τον χρήστη με αυτή τη νέα διόρθωση.**
+
+### Νέα οδηγία για GIANNIS-WS
+
+Εφόσον έχει επιβεβαιωθεί το δεύτερο ανεξάρτητο encrypted copy και δεν υπάρχουν συγκρούσεις με κρίσιμα τοπικά Docker workloads:
+
+```bash
+cd ~/iluma-city-recovery-tools
+git pull --ff-only
+python3 -m py_compile scripts/08_local_fullstack_offline_smoke.py scripts/recovery_image_tags.py
+python3 scripts/08_local_fullstack_offline_smoke.py --preflight
+```
+
+Μόνο εφόσον το preflight είναι PASS:
+
+```bash
+python3 scripts/08_local_fullstack_offline_smoke.py --run
+```
+
+Αυτό είναι **πραγματική τοπική Docker λειτουργία**: φορτώνει images, φτιάχνει προσωρινές τοπικές εικόνες/tags, containers, volumes και internal-only δίκτυο. Τα πέντε services πρέπει να περάσουν smoke tests πριν επιχειρηθεί ξεχωριστό browser login. Αν εμφανιστεί αποτυχία, μοιράσου μόνο τα sanitized prints του script, **όχι raw container logs, περιεχόμενο archive ή .env**.
+
+Πηγές για το φαινόμενο των image IDs/tags:
+- https://docs.docker.com/engine/storage/containerd/
+- https://github.com/docker/cli/issues/6670
+- https://github.com/docker/cli/issues/6383
