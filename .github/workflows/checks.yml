@@ -16,6 +16,8 @@ jobs:
           node-version: '22'
       - name: Shell syntax check (no execution)
         run: bash -n scripts/*.sh
+      - name: Validate restore scripts (Python syntax)
+        run: python3 -m py_compile scripts/*.py
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: TypeScript
