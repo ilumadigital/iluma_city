@@ -13,36 +13,49 @@
 - Βασικό rate limiting, 8ωρη λήξη session και 4 max PostgreSQL connections ανά app process. Δεν υπάρχουν public registrations ή κωδικοί μέσα στο GitHub.
 - Η πρόσβαση `/login` και η έναρξη `/two-factor` είναι διαθέσιμες χωρίς session, όπως πρέπει. Η `/security` απαιτεί password-authenticated session.
 
-## Ξεκίνημα **μόνο τοπικά** — όχι ακόμη στον Hetzner
+## Πώς ξεκινάς το CITY σήμερα στον GIANNIS-WS
 
-1. Δημιούργησε **δική σου ανεξάρτητη DB CITY** σε τοπικό PostgreSQL (όχι στον Finance PostgreSQL). Το όνομα πρέπει να είναι `iluma_city`.
-2. Αντέγραψε μόνο τις **ονομασίες των ρυθμίσεων** από `.env.city.example` σε **ιδιωτικό `.env.local`** με πραγματικές δικές σου τιμές. Μη στείλεις credentials στο ChatGPT. `CITY_DATABASE_URL` πρέπει να έχει τον χρήστη και το password της ξεχωριστής CITY βάσης.
-3. `BETTER_AUTH_SECRET`: τυχαίο, τουλάχιστον 32 χαρακτήρων. Κράτησέ το **σταθερό**. Η αλλαγή του ακυρώνει sessions και μπορεί να επηρεάσει TOTP secrets. Κράτησε backup αυτού του secret σε ασφαλές password manager, ξεχωριστά από το backup DB.
-4. `BETTER_AUTH_URL=http://127.0.0.1:3000` για local-only development. Πριν από το public release γίνεται `https://city.iluma.gr` με TLS.
-5. Προτού γίνει migration, βεβαιώσου χειροκίνητα ότι το DSN στο `.env.local` δείχνει **μόνο** στην απομονωμένη CITY DB. Τα CLI εργαλεία **μεταβάλλουν** τη βάση.
+Για να μη διαταράξουμε το ήδη υπάρχον recovery-tools checkout, κράτησε **ξεχωριστό working copy CITY**:
 
 ```bash
-npm install
-# Το Next.js διαβάζει το .env.local, αλλά το standalone Better Auth CLI
-# χρειάζεται αντίστοιχες variables exported στο shell.
+cd ~
+git clone --branch feat/city-auth-totp https://github.com/ilumadigital/iluma_city.git iluma-city-dev
+cd ~/iluma-city-dev
+
+# Δημιουργεί private .env.local με ισχυρά τυχαία μυστικά και ΔΕΝ τα εμφανίζει.
+python3 scripts/city-local-init.py
+
+# Ξεχωριστή CITY PostgreSQL 16 μόνο στο loopback 127.0.0.1:55432.
+docker compose --env-file .env.local -f compose.city-local-db.yaml up -d
+
+npm install --no-audit --no-fund
+
+# Better Auth CLI χρειάζεται τα env values από το ιδιωτικό local αρχείο.
 set -a
 . ./.env.local
 set +a
-npx auth@1.7.27 migrate --config ./scripts/city-auth-cli.ts
-# Δημιουργία ΠΡΩΤΟΥ admin μόνο από το trusted τοπικό terminal.
-# Το CLI ζητά τον password διαδραστικά (μην τον βάλεις σε command flags).
-npx auth@1.7.27 create-admin \
-  --config ./scripts/city-auth-cli.ts \
-  --email YOUR_ADMIN_EMAIL \
-  --name "ILUMA CITY Admin"
-npm run dev
+
+# ΜΟΝΟ στην ήδη επιβεβαιωμένη και εντελώς νέα τοπική DB iluma_city.
+npm run auth:migrate
+
+# Πρώτος admin: το CLI ζητά password στον ίδιο τον υπολογιστή.
+# Χρησιμοποίησε πραγματικό προσωπικό email στο --email.
+npm run auth:create-admin -- --email YOU@YOUR-DOMAIN.GR --name "ILUMA CITY Admin"
+
+npm run dev -- --hostname 127.0.0.1
 ```
 
-Άνοιξε μόνο `http://127.0.0.1:3000/login`, κάνε login και πήγαινε στο `/security` για ενεργοποίηση TOTP. Μετά την ενεργοποίηση και αποθήκευση recovery codes, το CITY UI θα ανοίξει. **Μη χρησιμοποιήσεις το Finance password ή την Finance database.**
+Άνοιξε `http://127.0.0.1:3000/login` **στον ίδιο υπολογιστή**. Σύνδεση → `/security` → σάρωση QR σε authenticator → επιβεβαίωση εξαψήφιου κωδικού → αποθήκευση recovery codes **εκτός CITY** → 12 sample CRM modules.
 
-Για τον πρώτο admin, το CLI δεν διατηρεί plaintext password σε commands. Πρόσθετοι χρήστες δημιουργούνται αποκλειστικά από εξουσιοδοτημένους admins με Better Auth Admin API ή διαδικασία πρόσκλησης που θα ενσωματωθεί αργότερα.
+**Μην αντιγράψεις credentials από το Finance.** Μην αποκαλύψεις `.env.local`, TOTP QR, recovery codes ή database connection string στο ChatGPT, GitHub ή screenshots. Το `.env.local` παραμένει μη tracked με `.gitignore` και δημιουργείται με δικαιώματα `0600`.
 
-**Προσοχή:** σε αυτή τη φάση δεν υπάρχει UI διαχείρισης προσκλήσεων, email reset provider ή τελικό διαχειριστικό RBAC. Μην ανεβάσεις το app δημόσια πριν γίνουν αυθεντικά DB/2FA end-to-end tests, per-organization server authorization, TLS, secure cookie/origin/session/security review και ασφαλές deployment. Το localhost-only frontend preview παραμένει διαφορετικό από παραγωγικό CRM.
+Το dev PostgreSQL Compose έχει νέα βάση και volume, mem cap **384 MiB**, zero cloud exposure, port bound στο `127.0.0.1:55432`. Δεν σταματά ούτε χρησιμοποιεί Finance/Keycloak. Για διακοπή local development, Ctrl+C στο Next terminal. Για προσωρινή παύση της CITY DB **χωρίς διαγραφή δεδομένων**:
+
+```bash
+docker compose --env-file .env.local -f compose.city-local-db.yaml stop
+```
+
+**Σημείωση:** Εκκίνηση, migrations, admin bootstrap και 2FA σε πραγματική DB **δεν έχουν δοκιμαστεί ακόμη από τον χρήστη**. Το GitHub CI ελέγχει TypeScript και build μόνο χωρίς CITY DB. Production host/nginx/DNS παραμένουν ανέπαφα. Μόλις ολοκληρωθεί το πρώτο local login, μπορούμε να προχωρήσουμε στον σχεδιασμό επίσημου CITY deployment.
 
 ## Finance off-ramp: δύο αποφάσεις, όχι άλλοι 20 έλεγχοι
 
