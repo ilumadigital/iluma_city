@@ -78,3 +78,64 @@ python3 scripts/13_inspect_restored_keycloak_client_isolated.py
 Αν η εικόνα `postgres:16` δεν υπάρχει τοπικά, ο έλεγχος θα σταματήσει χωρίς να την κατεβάσει. Αν τα Keycloak table/column names διαφέρουν, θα αναφέρει `UNRECOGNIZED`, **δεν θα μαντέψει** ρυθμίσεις.
 
 **Μέχρι τότε:** καμία browser έκθεση του παλιού frontend και καμία προσθήκη local redirect/host σε παραγωγικό Keycloak. Μετά το αποτέλεσμα 13 θα προετοιμάσουμε πραγματικό **localhost-only** lab που ξαναχτίζει το frontend με test URLs και αλλάζει μόνο την προσωρινή restored Keycloak βάση. Τα archived secrets και οικονομικά δεδομένα παραμένουν τοπικά.
+
+
+## ✅ Αποτέλεσμα Script 13 — αποκατεστημένος OIDC client (GIANNIS-WS, 20/11/2026)
+
+Ο χρήστης εκτέλεσε επιτυχώς το `scripts/13_inspect_restored_keycloak_client_isolated.py` σε **μία προσωρινή, network-none PostgreSQL 16 container με DB στη RAM**, και επέστρεψε:
+
+| Πεδίο | Ένδειξη |
+|---|---|
+| Expected realm/client | FOUND (unique) |
+| Client enabled | YES |
+| Public browser client | YES |
+| Authorization-code flow | YES |
+| Implicit flow | NO |
+| Redirect URIs | 1 |
+| Redirects ήδη για localhost | **0** |
+| Redirects με wildcard | 1 (χωρίς αποκάλυψη του URL) |
+| Web origins | 1 |
+| Origins ήδη για localhost | **0** |
+| Origins με wildcard | 0 |
+| PKCE-related client attributes | 0 |
+
+Η επιστροφή **δεν αποτελεί απόδειξη πραγματικού login**, ούτε ότι το PKCE απουσιάζει από το JavaScript frontend. Οι native-client πολιτικές redirect δεν πρέπει να αλλάξουν στον παραγωγικό Keycloak. Η προσωρινή βάση 13 απομακρύνθηκε μετά τον έλεγχο (το script το ανέφερε).
+
+### Ασφαλές design για browser login acceptance
+
+**Απαραίτητες απαιτήσεις**, πριν γίνει διαθέσιμη test frontend σε browser:
+
+1. **Μόνο στον GIANNIS-WS** και μόνο στον τοπικό Docker Unix socket. Οι παραγωγικές υπηρεσίες στον Hetzner παραμένουν ανέπαφες.
+2. **Χωρίς production hostnames στις browser-visible API/auth routes**: νέο frontend build με όλες τις `VITE_*` μεταβλητές pointing σε localhost-only test origin.
+3. Keycloak 26 με test-only public issuer/hostname, συμβατό backend discovery και OIDC JWT validation, που επαληθεύονται από το browser lab (όχι απλώς HTTP 200).
+4. Αλλαγή redirect URIs/Web Origins **μόνο σε νέο προσωρινό restored Keycloak DB**, με αυστηρά localhost origins αντί των υπάρχοντων production values. Όχι χρήση των παλιών wildcard redirects στο test.
+5. **Χωρίς δημόσιες θύρες**. Αν χρειαστεί port mapping, αποκλειστικά `127.0.0.1:hostPort:containerPort`, ποτέ `0.0.0.0`. Το Keycloak/Finance backend/PostgreSQL δεν εκτίθενται απευθείας εκτός localhost browser gateway. Καμία αποστολή SMTP, κανένα outbound Internet route για DB και εφαρμογές.
+6. Test-only account/credentials στην restored, απομονωμένη Keycloak DB όπου είναι εφικτό, όχι αποστολή ευαίσθητων production credentials.
+7. Startup shutdown/cleanup περιλαμβάνει μόνο τα ονομασμένα ephemeral test containers/volumes/networks/tags και διαγράφει τα τοπικά προσωρινά αρχεία build που μπορεί να περιέχουν test settings. Κρατά το original encrypted backup ανέπαφο.
+
+**Επίσημες αναφορές:**
+- https://www.keycloak.org/server/hostname (Keycloak hostname controls token issuer/browser URLs)
+- https://www.keycloak.org/server/reverseproxy (proxy path/header constraints)
+- https://www.keycloak.org/securing-apps/oidc-layers (redirect security)
+- https://docs.docker.com/engine/network/port-publishing/ (explicit loopback publishing)
+- https://vite.dev/guide/env-and-mode (Vite keys compiled into frontend bundle)
+
+### Νέο Script 14 — read-only διερεύνηση πριν από το browser lab
+
+Δημιουργήθηκε το `scripts/14_browser_lab_build_route_preflight_readonly.py`. Θα ελέγξει χωρίς να εμφανίσει πραγματικές τιμές, URLs ή source code:
+- Προδιαγραφές frontend Keycloak login redirect/PKCE, SPA router, backend issuer/JWKS και API routing.
+- Αν τα four Vite build ARGs καλύπτονται από Dockerfile.
+- Αν Node/npm ή τοπικά cached Node/nginx images υπάρχουν ήδη και αν μπορεί να δεσμευθεί αποκλειστικά η τοπική θύρα `127.0.0.1:18780`.
+- Αν υπάρχει ήδη local `node_modules` ή `dist`, χωρίς να επιχειρεί `npm install` ή δημόσιο network request.
+
+Στο **GIANNIS-WS**:
+
+```bash
+cd ~/iluma-city-recovery-tools
+git pull --ff-only
+python3 scripts/14_browser_lab_build_route_preflight_readonly.py
+```
+
+**Το 14 είναι μόνο ανάγνωσης** ως προς source/Docker image cache (κάνει και στιγμιαίο bind/close σε 127.0.0.1 για έλεγχο θύρας). Αντίθετα, ένα **μελλοντικό πραγματικό browser lab** θα δημιουργεί local containers, θα αλλάζει αποκλειστικά δοκιμαστικές ρυθμίσεις Keycloak και ενδεχομένως θα χρειάζεται offline/frontend build. Δεν έχει υλοποιηθεί ούτε εκτελεστεί ακόμη.
+
+**Προσοχή:** Η δεύτερη ανεξάρτητη κρυπτογραφημένη off-host αντιγραφή του Finance backup **δεν έχει επιβεβαιωθεί**. Πριν δοκιμάσουμε πραγματικό browser login και προτού ανοιχτεί local test port, να επιβεβαιωθεί.
