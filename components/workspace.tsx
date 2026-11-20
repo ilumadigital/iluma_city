@@ -1,5 +1,7 @@
 'use client';
 import Link from 'next/link';
+import { CityAuthGate } from '@/components/city-auth-gate';
+import { authClient } from '@/lib/auth-client';
 import {useMemo,useState,type ReactNode} from 'react';
 import {modules,type ModuleSlug} from '@/lib/modules';
 import {initialCards,stageOrder,leadRows,months,monthSeries,subscriptionRows,initialTasks,type Stage} from '@/lib/fixtures';
@@ -10,6 +12,9 @@ function Metric({label,value,detail,tone}:{label:string;value:string;detail?:str
 function Panel({title,subtitle,children}:{title:string;subtitle?:string;children:ReactNode}){return <section className="panel"><header><h2>{title}</h2>{subtitle&&<p>{subtitle}</p>}</header><div className="panel-body">{children}</div></section>}
 const events=[{day:18,time:'11:00',client:'Urban Lab',reason:'Discovery meeting'},{day:19,time:'13:30',client:'Atlas Clinic',reason:'Design review'},{day:20,time:'17:00',client:'North Studio',reason:'Proposal'}];
 export function Workspace({active}:{active:ModuleSlug}){
+ return <CityAuthGate><WorkspaceContent active={active}/></CityAuthGate>;
+}
+function WorkspaceContent({active}:{active:ModuleSlug}){
  const [dark,setDark]=useState(false);
  const [cards,setCards]=useState(initialCards);
  const [tasks,setTasks]=useState(initialTasks);
@@ -27,7 +32,7 @@ export function Workspace({active}:{active:ModuleSlug}){
    <div className="sidebar-nav">{['Overview','Sales','Operations','Finance'].map(group=><nav key={group} aria-label={group}><div className="nav-heading">{group}</div>{modules.filter(m=>m.group===group).map(m=><Link key={m.slug} href={'/'+m.slug} className={'nav-link'+(active===m.slug?' selected':'')}><span className="nav-glyph">{m.icon}</span>{m.label}</Link>)}</nav>)}</div>
    <div className="profile"><span className="avatar">I</span><span>ILUMA DIGITAL<small>Phase 0 Preview</small></span></div>
   </aside>
-  <div className="page"><header className="toolbar"><div className="breadcrumb">ILUMA <span>/</span> <b>{current.label}</b></div><div className="toolbar-actions"><Badge tone="amber">PREVIEW · SAMPLE DATA</Badge><button className="button-icon" onClick={()=>setDark(!dark)} aria-label="Toggle dark mode">{dark?'☀':'☾'}</button><a className="button button-outline" href="https://backstage.iluma.gr" target="_blank" rel="noopener noreferrer">↗ BackStage</a></div></header>
+  <div className="page"><header className="toolbar"><div className="breadcrumb">ILUMA <span>/</span> <b>{current.label}</b></div><div className="toolbar-actions"><Badge tone="amber">PREVIEW · SAMPLE DATA</Badge><button className="button-icon" onClick={()=>setDark(!dark)} aria-label="Toggle dark mode">{dark?'☀':'☾'}</button><Link className="button button-outline" href="/security">🔐 2FA</Link><button className="button button-outline" type="button" onClick={() => { void authClient.signOut().then(() => { window.location.assign("/login"); }); }}>Έξοδος</button><a className="button button-outline" href="https://backstage.iluma.gr" target="_blank" rel="noopener noreferrer">↗ BackStage</a></div></header>
   <main className="canvas">
    <div className="headline"><div><span className="eyebrow">ILUMA CITY / {current.group.toUpperCase()}</span><h1>{active==='home'?'Your city, at a glance.':current.label}</h1><p>{active==='home'?'One workspace for everything happening at ILUMA.':'Original ILUMA interface · functional preview'}</p></div><span className="date">18 NOVEMBER 2026 · V0.1</span></div>
    {active==='home'&&<><div className="metrics four"><Metric label="NEW PROJECTS" value={euro(3430)} detail="This month"/><Metric label="RECEIVED" value={euro(5210)} detail="Payments collected" tone="green"/><Metric label="TO COLLECT" value={euro(1810)} detail="Open balances" tone="red"/><Metric label="ACTIVE CLIENTS" value="24" detail="Across current projects"/></div><div className="split"><Panel title="Today’s priorities" subtitle="The tasks that matter right now"><div className="activity"><Badge tone="red">HIGH</Badge> Follow up with overdue balances</div><div className="activity"><Badge tone="amber">UPCOMING</Badge> 3 meetings on the calendar</div><div className="activity"><Badge tone="green">READY</Badge> 2 websites awaiting review</div></Panel><Panel title="Upcoming meetings" subtitle="Calendar · next three days">{events.map(e=><div className="activity" key={e.client}><b>{e.day}/11 · {e.time}</b><span>{e.client}<small>{e.reason}</small></span></div>)}</Panel></div><div className="split"><Panel title="Production overview" subtitle="Projects per stage"><div className="stage-stats">{stageOrder.map(stage=><div key={stage}><small>{stage}</small><b>{cards.filter(c=>c.stage===stage).length}</b></div>)}</div></Panel><Panel title="Fast access" subtitle="Frequent ILUMA workflows"><div className="fast-links">{['quick-log','callbacks','board','remaining'].map(slug=><Link key={slug} href={'/'+slug}>{modules.find(m=>m.slug===slug)?.label} <span>↗</span></Link>)}</div></Panel></div></>}
