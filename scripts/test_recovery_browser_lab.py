@@ -29,6 +29,10 @@ class TestBrowserSafety(unittest.TestCase):
         self.assertIn("'http://127.0.0.1:18780'", sql)
         self.assertIn('AND c.enabled=true AND c.public_client=true', sql)
         self.assertIn('COMMIT;', sql)
+        self.assertIn('management_url=NULL', sql)
+        self.assertNotIn('admin_url=NULL', sql)
+        self.assertIn("column_name IN ('root_url','base_url','management_url')", sql)
+        self.assertIn("column_name='ssl_required'", sql)
         self.assertNotIn('http://localhost', sql)
 
     def test_sql_quoted_and_rejects_nulls(self):
