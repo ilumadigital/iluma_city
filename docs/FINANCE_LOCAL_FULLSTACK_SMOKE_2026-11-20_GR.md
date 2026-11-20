@@ -138,3 +138,35 @@ python3 scripts/10_verify_docker_archive_manifest_readonly.py
 If it reports `RESULT: ARCHIVE MANIFEST, CONFIG DIGESTS AND LAYER PATHS CONSISTENT.`, a **new controlled retry of script 08** can narrow down why Docker refuses the import; 08 now reports a sanitized category for `docker image load` failures. Do not run the original Compose or reveal raw output from archived image configuration, SQL, passwords or `.env`.
 
 If script 10 reports inconsistent/incomplete content, **stop** and review the original Docker backup from the Hetzner recovery copy; do not assume it is safe to recreate a different live snapshot by stopping services. Finance and Keycloak on Hetzner remain untouched.
+
+
+## 20/11/2026 — Δεύτερη απόπειρα του 08 και διάγνωση Docker 29
+
+Ο χρήστης εκτέλεσε επιτυχώς το `08 --preflight` και αμέσως μετά το `08 --run` στον GIANNIS-WS. Το **`docker image load` επέστρεψε exit code 0**, αλλά ο αμέσως επόμενος έλεγχος για τα **παλιά SHA-256 image IDs** απέτυχε: `4 of 4 original IDs unavailable after import`. Τα στάδια [2/6] έως [6/6] **δεν εκτελέστηκαν**, και δεν δημιουργήθηκαν προσωρινά Docker networks/volumes/containers.
+
+Σημαντικό: αυτό το αποτέλεσμα **δεν αποδεικνύει** ότι δεν εισήχθησαν τα images. Ο Docker Engine **29** μπορεί να χρησιμοποιεί το **containerd image store** (ειδικά στις νέες εγκαταστάσεις), όπου η ταυτότητα image μπορεί να βασίζεται στο manifest/index digest και όχι στο SHA-256 του image config, όπως με legacy store. Επιπλέον, το αρχικό backup script εκτέλεσε `docker image save` **με image IDs**, πρακτική η οποία ενδέχεται να παραλείπει τα repository tag metadata. Επομένως, ο έλεγχος μόνο μέσω των παλιών image IDs είναι ανεπαρκής.
+
+Πηγές:
+- https://docs.docker.com/engine/storage/containerd/
+- https://github.com/docker/cli/issues/6670
+- https://github.com/docker/cli/issues/6383
+
+### Επόμενος ασφαλής έλεγχος 11 — αντιπαραβολή image περιεχομένου
+
+`scripts/11_compare_docker29_image_content_readonly.py`:
+- Επιβεβαιώνει τον **τοπικό Docker Unix socket** και αναγνωρίζει την έκδοση Docker/αν υπάρχει ένδειξη containerd.
+- Μετρά πόσα image records στο **encrypted-backup-derived Docker TAR manifest** έχουν `RepoTags`, **χωρίς να εμφανίζει ονόματα/tags**.
+- Διαβάζει τα image configs **μόνο στη μνήμη** για την αρχιτεκτονική και την ταξινομημένη ακολουθία RootFS layer digests.
+- Συγκρίνει αυτή την υπογραφή με τις υπογραφές των **τοπικά ορατών Docker images**, ακόμη και αν έχουν διαφορετικά IDs. Δεν εμφανίζει image IDs, rootfs hashes, configs, tags ή environment credentials.
+- **Δεν κάνει Docker load, run, tag, rm, prune, αλλαγές δίσκου ή παραγωγικές εργασίες**.
+
+Στον GIANNIS-WS:
+
+```bash
+cd ~/iluma-city-recovery-tools
+git pull --ff-only
+python3 -m py_compile scripts/11_compare_docker29_image_content_readonly.py
+python3 scripts/11_compare_docker29_image_content_readonly.py
+```
+
+Το αποτέλεσμα θα καθορίσει αν χρειάζεται να ενημερώσουμε το script 08 ώστε να εντοπίζει image IDs μέσω περιεχομένου, ή να δημιουργήσουμε **νέο, τοπικό, εξ ορισμού tagged** recovery image TAR, χωρίς να αλλοιωθεί το πρωτότυπο backup. Μην τρέξεις ξανά `08 --run` πριν από αυτόν τον έλεγχο, μην κάνεις restart Docker/αλλαγή `daemon.json`, και μην διαγράψεις volumes/images/containers. Ο Hetzner παραμένει ανέπαφος.
