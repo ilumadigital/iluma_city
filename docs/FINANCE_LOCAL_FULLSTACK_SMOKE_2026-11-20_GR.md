@@ -219,3 +219,36 @@ python3 scripts/08_local_fullstack_offline_smoke.py --run
 - https://docs.docker.com/engine/storage/containerd/
 - https://github.com/docker/cli/issues/6670
 - https://github.com/docker/cli/issues/6383
+
+
+## 20/11/2026 — Δεύτερο import error: το προσωρινό tag δεν έγινε ορατό
+
+Ο χρήστης εκτέλεσε `08 --run` με τον πρώτο μηχανισμό δημιουργίας προσωρινών tags. Το πρόγραμμα σταμάτησε στο **[1/6]** μετά το επιτυχές `docker image load`, με:
+
+```text
+RESTORE SMOKE TEST STOPPED: Imported Docker tag not visible in local image store: finance-frontend
+```
+
+Δεν ξεκίνησαν Finance ή Keycloak containers και δεν δημιουργήθηκαν προσωρινά δίκτυα/βάσεις. Η επιστροφή χωρίς σφάλμα του `docker load` **δεν** σημαίνει ότι το συγκεκριμένο tag καταχωρίστηκε στον Docker 29. Τα source backups και η παραγωγή δεν άλλαξαν.
+
+### Περαιτέρω ανάλυση
+
+Τα Docker-save TARs, ιδίως όταν παράγονται μέσω containerd, μπορεί να περιέχουν **και** `manifest.json` (συμβατό Docker-save) **και** `oci-layout` + `index.json` (OCI layout). Ο containerd importer **δίνει προτεραιότητα στο OCI layout αν υπάρχει ο δείκτης `oci-layout`** και επομένως δεν χρησιμοποιεί τα καινούργια tags που πρόσθεσε ο πρώτος μετατροπέας στο `manifest.json`. Βλ. [containerd importer source](https://cos.googlesource.com/third_party/docker/+/b0eed5ade62404ea70cad9fd86bc1a713e394acd/vendor/github.com/containerd/containerd/images/archive/importer.go), όπου ο κώδικας αναφέρει ότι εφόσον έχει δοθεί OCI layout το TAR εισάγεται ως OCI και αλλιώς ως Docker v1.1/1.2.
+
+Διορθώθηκε το `scripts/recovery_image_tags.py` ώστε, **μόνο στο νέο προσωρινό TAR**, να παραλείπει τους OCI δείκτες `oci-layout` και `index.json`, να κρατά όλα τα config blobs και τα αναφερόμενα layer blobs αμετάβλητα και να τοποθετεί τα πέντε μοναδικά test tags στο `manifest.json` (ένα PostgreSQL image μοιράζονται δύο υπηρεσίες). Το original Docker TAR και το encrypted backup **δεν μεταβάλλονται**. Αν υπάρχει OCI layout, επίσης δεν δημιουργεί ανύπαρκτο/μη έγκυρο legacy `repositories` mapping.
+
+Στο `08 --preflight` προστέθηκε ασφαλές μήνυμα για τη μορφή του archive, χωρίς secrets:
+
+```text
+Docker archive uses dual OCI/Docker format: YES
+```
+
+Μία συνθετική δοκιμή με **OCI και Docker dual-format TAR** ελέγχει ότι η προσωρινή εκδοχή δεν περιέχει πια `oci-layout`/`index.json`, αλλά διατηρεί ανέπαφα configs και layers και φέρει τα πέντε tags. Η δοκιμή είναι ενσωματωμένη στο GitHub CI. Η νέα διόρθωση **δεν έχει ακόμη επαληθευτεί σε πραγματικό Docker 29 με το archive του χρήστη**.
+
+### Νέα τοπική δοκιμή μόνο στον GIANNIS-WS
+
+Εκτέλεσε `git pull --ff-only`, και μετά `python3 scripts/08_local_fullstack_offline_smoke.py --preflight`. Αν το preflight δείξει `PREFLIGHT PASS` και το **`dual OCI/Docker format: YES`**, η διάγνωση εξηγεί το προηγούμενο import behavior. Εφόσον έχουν εκπληρωθεί οι προϋποθέσεις για ανεξάρτητο δεύτερο encrypted copy και ασφαλή τοπικά Docker workloads, μπορεί να γίνει νέα δοκιμή με `python3 scripts/08_local_fullstack_offline_smoke.py --run`.
+
+Αν το preflight δείξει `dual OCI/Docker format: NO`, **μην ξανατρέξεις το `--run`**, επειδή η συγκεκριμένη αιτία δεν επιβεβαιώνεται· προτιμάται νέα read-only διερεύνηση.
+
+Μη δείξεις raw Docker image output, configs, decrypted `.env` ή database rows σε chat/GitHub. Μην εκτελέσεις `docker image prune` ή αλλαγές Docker daemon. Ο Hetzner παραμένει ανέπαφος.
