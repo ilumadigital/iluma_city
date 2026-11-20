@@ -112,3 +112,29 @@ python3 scripts/09_diagnose_restore_image_import_readonly.py
 Το `09` ελέγχει μόνο **τοπικό** Docker Unix socket, αντιστοίχιση original running image IDs με το local image store, Docker archive TAR headers και διαθέσιμο χώρο. **Δεν εισάγει images, δεν δημιουργεί containers, δεν εκθέτει ούτε αλλάζει μυστικά.**
 
 Στείλε μόνο την sanitized έξοδο του `09`. Αναλόγως ευρημάτων θα αποφασιστεί αν πρέπει να ξαναδοκιμαστεί `08 --run`. Μη στείλεις το ακατέργαστο `docker image load` output ή το αποκρυπτογραφημένο archive.
+
+
+## Read-only internal Docker archive inspection (after 09 result)
+
+The user reported `09_diagnose_restore_image_import_readonly.py` PASS on GIANNIS-WS with:
+- Five container entries, **four unique archived running image IDs**.
+- **0/4** image IDs present in the local Docker image store following the failed first attempt.
+- Image archive **1227.0 MiB**, valid TAR headers and a manifest/index present, 89 TAR members.
+- **249.7 GiB free** on both Docker image store and recovery archive filesystem.
+
+Disk capacity is therefore not an obvious explanation for failure. TAR headers alone do not prove that every image config/layer matches the archived image IDs.
+
+Created `scripts/10_verify_docker_archive_manifest_readonly.py` for an offline, **read-only** check of the Docker `manifest.json`, expected SHA-256 image config digests, file/layer presence and platform metadata. It does **not** print raw image configuration (which could contain embedded secrets), load images, start containers or contact the Docker daemon.
+
+On the GIANNIS-WS workstation:
+
+```bash
+cd ~/iluma-city-recovery-tools
+git pull --ff-only
+python3 -m py_compile scripts/10_verify_docker_archive_manifest_readonly.py
+python3 scripts/10_verify_docker_archive_manifest_readonly.py
+```
+
+If it reports `RESULT: ARCHIVE MANIFEST, CONFIG DIGESTS AND LAYER PATHS CONSISTENT.`, a **new controlled retry of script 08** can narrow down why Docker refuses the import; 08 now reports a sanitized category for `docker image load` failures. Do not run the original Compose or reveal raw output from archived image configuration, SQL, passwords or `.env`.
+
+If script 10 reports inconsistent/incomplete content, **stop** and review the original Docker backup from the Hetzner recovery copy; do not assume it is safe to recreate a different live snapshot by stopping services. Finance and Keycloak on Hetzner remain untouched.
