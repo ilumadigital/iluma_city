@@ -124,6 +124,17 @@ def inspect_client(container: str, realm: str, client_name: str) -> None:
         print("AUTHORIZATION GATE: STOP — local client identification unresolved.")
         return
 
+    # Fixed metadata labels only; never reveal SQL row data or credentials.
+    # This validates the exact archived Keycloak schema before Script 15 writes.
+    for column in ("root_url", "base_url", "management_url", "admin_url"):
+        print("Restored client SQL field " + column + ":",
+              "PRESENT" if column in client_cols else "ABSENT")
+    print("Restored realm SQL field ssl_required:",
+          "PRESENT" if "ssl_required" in realm_cols else "ABSENT")
+    if {"root_url", "base_url", "management_url"}.issubset(client_cols):
+        print("Script 15 updated localhost client SQL schema: COMPATIBLE")
+    else:
+        print("Script 15 updated localhost client SQL schema: NOT YET COMPATIBLE")
     if "enabled" in client_cols:
         enabled = count(container, "SELECT count(*)" + filter_sql + " AND c.enabled=true;")
         print("Client enabled in restored realm:", "YES" if enabled == 1 else "NO")
