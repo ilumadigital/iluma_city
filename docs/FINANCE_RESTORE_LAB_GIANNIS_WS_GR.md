@@ -95,3 +95,25 @@ This proves ONLY the isolated SQL restore, not application login/operation.
 Επίσημα references:
 - PostgreSQL 16 pg_restore: https://www.postgresql.org/docs/16/app-pgrestore.html
 - Docker isolation: https://docs.docker.com/engine/network/
+
+
+## Αποτέλεσμα restore SQL — 20/11/2026 (επιβεβαιώθηκε από terminal GIANNIS-WS)
+
+Το `scripts/05_test_database_restore_isolated.sh` ολοκληρώθηκε με `DB RESTORE TEST PASS`. Η δοκιμή έγινε στον **τοπικό Docker engine GIANNIS-WS**, με `--network none` και χωρίς δημοσιευμένες θύρες. Το archive επανέφερε επιτυχώς **17 application tables** στη `iluma_finance` και **90 application tables** στη `keycloak_db`, χωρίς σφάλματα SQL. Με το τέλος της δοκιμής καθαρίστηκαν τα **προσωρινά containers και volumes της δοκιμής**.
+
+Το αποτέλεσμα **δεν** πιστοποιεί πλήρες login ή πλήρες Finance application restore, original DB roles/grants ή σύγκριση όλων των εγγραφών. Η δεύτερη ανεξάρτητη κρυπτογραφημένη αποθήκευση παραμένει προς επιβεβαίωση.
+
+### Επόμενο στάδιο — εξέταση topology χωρίς secrets
+
+Για το full-stack restore χρειάζεται να κατανοήσουμε τις εξαρτήσεις του παλιού Compose. Κατέβασε/ενημέρωσε το αρχείο `scripts/06_inspect_archived_compose_readonly.sh` και στον **GIANNIS-WS** εκτέλεσε:
+
+```bash
+cd ~/iluma-city-recovery-tools
+git pull --ff-only
+bash -n scripts/06_inspect_archived_compose_readonly.sh
+bash scripts/06_inspect_archived_compose_readonly.sh
+```
+
+Το script διαβάζει **μόνο το αποκρυπτογραφημένο τοπικό archive**, εκτελεί `docker compose config --format json` χωρίς να ξεκινήσει services, και φιλτράρει άμεσα την έξοδο. Εμφανίζει μόνο service names, ονόματα environment keys (ΠΟΤΕ values), αναφορές dependencies, σχήματα port mappings, volume targets και ονόματα networks. **Μην εκτελέσεις/αντιγράψεις την πλήρη έξοδο `docker compose config`** καθώς μπορεί να περιέχει secrets. Μη στείλεις στην συνομιλία `.env`, SQL, tokens ή unredacted configuration.
+
+Κατόπιν θα δημιουργηθεί ξεχωριστό restore Compose με καινούργια volumes και ασφαλή host bindings, χωρίς επανάχρηση της παραγωγικής ταυτότητας ή τρέχοντος live Keycloak.
