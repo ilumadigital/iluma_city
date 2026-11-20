@@ -1,4 +1,5 @@
-# Preview ONLY. Do not deploy publicly: no authentication exists.
+# Protected CITY auth foundation. Public deployment still requires a CITY database,
+# secrets, migrations, production-grade authorization and release approval.
 FROM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json ./
