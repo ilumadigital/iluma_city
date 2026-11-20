@@ -163,3 +163,44 @@ python3 scripts/13_inspect_restored_keycloak_client_isolated.py
 - **Μην κάνεις νέα εκτέλεση Script 15 --run μέχρι να επιθεωρηθεί αυτή η έξοδος.** Το Google Drive encrypted backup παραμένει user-attested & independently hash-verified, χωρίς πρόσβαση ChatGPT στον Drive λογαριασμό.
 
 Σύνδεσμοι Keycloak SQL field evidence: https://github.com/keycloak/keycloak/issues/35723 (Keycloak `CLIENT` SQL includes `MANAGEMENT_URL`, `ROOT_URL`, `BASE_URL`).
+
+
+## 20/11/2026 — Script 15 δεύτερη προσπάθεια: προσωρινός Keycloak δεν επέστρεψε localhost OIDC discovery
+
+Ο χειριστής στον GIANNIS-WS επανέλαβε τη δοκιμή μετά τη διόρθωση `client.management_url`:
+
+- **Google Drive encrypted backup:** SHA-256 του αρχικού και downloaded `.gpg` **MATCH**, manifests **MATCH**, αποθήκευση cloud **user-confirmed**.
+- **[1/5]** Image archive import και πλήρης επαλήθευση Keycloak/Postgres images/RootFS: PASS.
+- **[2/5]** Εσωτερικό Docker network και απομονωμένη PostgreSQL: δημιουργήθηκαν.
+- **[3/5]** Τοπικά redirects/Web Origins **ONLY in disposable DB**: `Restored OIDC client: local redirect and origin exactly constrained.` **PASS**.
+- **[4/5]** OIDC discovery στο `127.0.0.1:18781`: **FAIL** μετά από retries, με `Keycloak localhost OIDC discovery unavailable`.
+- Το script ζήτησε cleanup των δικών του προσωρινών containers, volumes, Docker network και image tags. Δεν επιβεβαίωσε read-back πλήρη απομάκρυνση· μετά τη διακοπή χρειάζεται ανεξάρτητος έλεγχος Script 12.
+- **Δεν προχώρησε [5/5] σε browser/PKCE login**, ούτε έγινε αλλαγή παραγωγής Hetzner.
+
+**Πιθανή αιτία (όχι τεκμηριωμένη από live `docker inspect` του στιγμιότυπου):** στο Docker 29 υπάρχει αναφορά ότι η δημοσίευση τοπικής θύρας από container που είναι *μόνο* σε `docker network --internal` μπορεί να μην υλοποιείται, παρότι το Docker αποδέχεται `--publish 127.0.0.1:... `. Βλ. https://github.com/moby/moby/discussions/53256. Η μη εμφάνιση localhost OIDC δεν αποδεικνύει αν η αιτία είναι αυτό, ο Keycloak process ή σφάλμα hostname/runtime.
+
+**Εφαρμοσμένη αλλαγή Script 15:** διατηρεί **μόνο ένα Docker internal bridge** για Keycloak+PostgreSQL και αφαιρεί **εντελώς** το Docker `--publish`. Ένα μικρό host-side Python TCP forwarder, το οποίο ακούει **αποκλειστικά σε `127.0.0.1:18781`**, προωθεί σε **σταθερή ιδιωτική IPv4** του απομονωμένου Keycloak στο port 8080. Πριν τη χρήση επιβεβαιώνει από `docker inspect` ότι:
+
+1. Το Docker network έχει `Internal: true`.
+2. Ο Keycloak συμμετέχει **μόνο στο συγκεκριμένο network**.
+3. Το container **δεν έχει published port bindings**.
+4. Ο forwarder απορρίπτει μη ιδιωτικές IPs και δεν καταγράφει HTTP requests, codes, cookies ή tokens.
+
+Έγιναν επιπλέον no-Docker unit tests για internal network, παραβίαση port publishing και μη ιδιωτικές IPs. Το Keycloak startup πλέον εμφανίζει περιοδικά μόνο γενική κατάσταση `running/starting`, και διακόπτει αν το temporary container κλείσει. Στο τέλος κλείνει το host-side listener και ζητεί cleanup μόνο προσωρινών Docker resources. Η ρύθμιση παραμένει **προσωρινή δοκιμή χωρίς production exposure**, αλλά η λειτουργία της πρέπει να επαληθευτεί στον ίδιο GIANNIS-WS.
+
+### Επόμενες εντολές ΜΟΝΟ στον GIANNIS-WS
+
+Πριν από οποιοδήποτε νέο `--run`, επιβεβαιώνουμε ότι δεν έμειναν προσωρινά resources:
+
+```bash
+cd ~/iluma-city-recovery-tools
+git pull --ff-only
+python3 scripts/12_browser_auth_readiness_readonly.py
+python3 scripts/15_local_keycloak_browser_pkce_lab.py --preflight \
+  --drive-download-directory "$HOME/iluma-drive-check" \
+  --confirm-drive-stored
+```
+
+Αν τα δύο παραπάνω είναι **PASS** (0 residuals και δεύτερο Drive SHA-256 MATCH) και τα GitHub Actions tests έχουν περάσει, μπορεί να γίνει ελεγχόμενη επανάληψη του Script 15 `--run` στο ίδιο μη παραγωγικό workstation, χωρίς νέο upload/passphrase. **Μην ελέγξεις real browser login πριν εμφανιστεί `OIDC discovery: PASS` και `Open in local browser`.**
+
+Η πραγματική αποκρυπτογραφημένη πλήρης Finance frontend/browser acceptance και η αντιστοίχιση ACL/roles/finances παραμένουν εκκρεμή· αυτό το test αφορά μόνο Keycloak OIDC auth code/PKCE.
