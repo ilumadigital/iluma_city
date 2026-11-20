@@ -212,7 +212,8 @@ def is_running(container: str) -> bool:
                timeout=10, check=False)
     return proc.returncode == 0 and proc.stdout.strip() == b"true"
 
-def probe_via_backend(container: str, url: str, *, required_field: str = "") -> bool:
+def probe_via_backend(container: str, url: str, *, required_field: str = "",
+                      expected_value: str = "") -> bool:
     # Probe from inside backend container (on the isolated Docker network).
     code = (
         "import json,sys,urllib.request\n"
@@ -224,11 +225,12 @@ def probe_via_backend(container: str, url: str, *, required_field: str = "") -> 
         "    if len(sys.argv)>2 and sys.argv[2]:\n"
         "      data=json.load(r)\n"
         "      if sys.argv[2] not in data: sys.exit(1)\n"
+        "      if len(sys.argv)>3 and sys.argv[3] and data[sys.argv[2]]!=sys.argv[3]: sys.exit(1)\n"
         "except Exception:\n"
         "  sys.exit(1)\n"
     )
     proc = run(["docker", "exec", container, "python3", "-c", code,
-                url, required_field], timeout=15, check=False)
+                url, required_field, expected_value], timeout=15, check=False)
     return proc.returncode == 0
 
 def offline_egress_blocked(container: str) -> bool:
@@ -379,19 +381,21 @@ def main() -> int:
             targets = [
                 ("Keycloak OIDC discovery",
                  "http://keycloak:8080/realms/" + quote(realm, safe="") +
-                 "/.well-known/openid-configuration", "issuer"),
-                ("Finance backend FastAPI OpenAPI", "http://finance-backend:8000/openapi.json", "openapi"),
-                ("Finance frontend static HTML", "http://finance-frontend/", ""),
+                 "/.well-known/openid-configuration", "issuer",
+                 backend_env["KEYCLOAK_ISSUER"]),
+                ("Finance backend FastAPI OpenAPI", "http://finance-backend:8000/openapi.json", "openapi", ""),
+                ("Finance frontend static HTML", "http://finance-frontend/", "", ""),
             ]
             failed: list[str] = []
-            for label, url, field in targets:
+            for label, url, field, expected_value in targets:
                 passed = False
                 for _ in range(45):
                     if not all(is_running(containers[n]) for n in
                                ("keycloak", "finance-backend", "finance-frontend")):
                         break
                     if probe_via_backend(containers["finance-backend"], url,
-                                         required_field=field):
+                                         required_field=field,
+                                         expected_value=expected_value):
                         passed = True
                         break
                     time.sleep(2)
