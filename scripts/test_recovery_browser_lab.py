@@ -84,7 +84,7 @@ class TestBrowserSafety(unittest.TestCase):
             original.write_bytes(b'example encrypted ciphertext')
             digest = hashlib.sha256(original.read_bytes()).hexdigest()
             (root / (name + '.sha256')).write_text(
-                digest + '  ' + name + '\\n'
+                digest + '  ' + name + '\n'
             )
             with self.assertRaises(RuntimeError):
                 lab.verify_drive_download(root, lab_path, True)
