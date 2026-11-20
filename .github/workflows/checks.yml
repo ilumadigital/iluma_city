@@ -1,8 +1,8 @@
-name: Phase 0 checks
+name: CITY checks
 on:
   pull_request:
   push:
-    branches: [main, feat/phase0-foundation]
+    branches: [main, feat/phase0-foundation, feat/city-auth-totp]
 jobs:
   typecheck-and-build:
     runs-on: ubuntu-latest
