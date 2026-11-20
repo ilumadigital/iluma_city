@@ -214,6 +214,60 @@ def verify_backup(second:Path,lab:Path) -> None:
     print('Storage-device independence (not just filesystem): operator must verify.')
 
 
+
+def verify_drive_download(download_directory:Path,lab:Path,confirmed:bool) -> None:
+    """Compare user-downloaded Google Drive files with original encrypted archive.
+
+    Google Drive upload/storage is USER-attested: this script has NO Google
+    account access and cannot independently prove remote retention. It DOES
+    independently hash both local files, one obtained from Drive by the user.
+    These two verified local files may be on the same filesystem, unlike an
+    independent attached USB/SSD.
+    """
+    if not confirmed:
+        raise RuntimeError('Confirm private Google Drive upload and independent re-download via --confirm-drive-stored.')
+    originals=list(lab.parent.glob('*.tar.gz.gpg'))
+    if len(originals)!=1:
+        raise RuntimeError('Cannot uniquely identify local original encrypted archive.')
+    original=originals[0]
+    if original.is_symlink() or not original.is_file():
+        raise RuntimeError('Original encrypted archive invalid.')
+    folder=download_directory.expanduser().resolve(strict=True)
+    if not folder.is_dir() or folder == lab.parent.resolve():
+        raise RuntimeError('Downloaded Google Drive files must be in a separate local folder.')
+    archive=folder/original.name
+    source_sha=lab.parent/(original.name+'.sha256')
+    downloaded_sha=folder/(original.name+'.sha256')
+    for p in (archive,source_sha,downloaded_sha):
+        if p.is_symlink() or not p.is_file():
+            raise RuntimeError('Encrypted backup download or checksum missing/symlink.')
+    if original.samefile(archive):
+        raise RuntimeError('Drive download points to the original file, not an independent download.')
+    if source_sha.stat().st_size>4096 or downloaded_sha.stat().st_size>4096:
+        raise RuntimeError('Unexpected large checksum manifest.')
+    expected_line=source_sha.read_text().strip()
+    matched=re.fullmatch(r'([0-9a-fA-F]{64}) [ *](.+)',expected_line)
+    if not matched or matched.group(2) not in (original.name,'./'+original.name):
+        raise RuntimeError('Original checksum manifest did not identify original encrypted archive.')
+    expected=matched.group(1).lower()
+    if downloaded_sha.read_bytes()!=source_sha.read_bytes():
+        raise RuntimeError('Downloaded Drive checksum manifest differs from original.')
+    if original.stat().st_size!=archive.stat().st_size:
+        raise RuntimeError('Downloaded encrypted backup size mismatch.')
+    def sha(path:Path)->str:
+        h=hashlib.sha256()
+        with path.open('rb') as fp:
+            for data in iter(lambda:fp.read(4*1024*1024),b''):
+                h.update(data)
+        return h.hexdigest()
+    if sha(original)!=expected or sha(archive)!=expected:
+        raise RuntimeError('Original/downloaded Google Drive encrypted archive SHA-256 mismatch.')
+    print('Encrypted backup: original SHA-256 and Google Drive re-download SHA-256 MATCH.')
+    print('Downloaded .sha256 manifest: byte-for-byte MATCH.')
+    print('Cloud copy retained in private Google Drive: USER CONFIRMED (not API-audited).')
+    print('Encryption passphrase must be stored separately; no Finance production operations.')
+
+
 class CallbackHandler(BaseHTTPRequestHandler):
     server: 'BrowserServer'
     def log_message(self,*args) -> None:
@@ -320,7 +374,15 @@ def main() -> int:
     p.add_argument('--run',action='store_true')
     p.add_argument('--second-backup',type=Path,
                    help='Verified copy of encrypted .gpg on a DIFFERENT filesystem')
+    p.add_argument('--drive-download-directory',type=Path,
+                   help='Folder containing independently downloaded Google Drive .gpg and .sha256 files')
+    p.add_argument('--confirm-drive-stored',action='store_true',
+                   help='Confirm encrypted archive is still privately stored in Google Drive')
     opts=p.parse_args()
+    if opts.second_backup and opts.drive_download_directory:
+        raise RuntimeError('Choose either independent storage or verified Google Drive download, not both.')
+    if opts.confirm_drive_stored and not opts.drive_download_directory:
+        raise RuntimeError('--confirm-drive-stored requires --drive-download-directory.')
     if opts.preflight==opts.run:
         raise RuntimeError('Choose exactly one of --preflight or --run.')
     lab=LAB.resolve(strict=True)
@@ -339,15 +401,20 @@ def main() -> int:
     print('Keycloak test issuer is local port 18781; no production URLs provided by this harness.')
     print('Only restored DB client redirects/origins are replaced; source archive untouched.')
     if opts.preflight:
-        print('PREFLIGHT 15 PASS — no Docker resources changed.')
         if opts.second_backup:
             verify_backup(opts.second_backup,lab)
+        elif opts.drive_download_directory:
+            verify_drive_download(opts.drive_download_directory,lab,opts.confirm_drive_stored)
         else:
             print('Second independent encrypted backup: NOT VERIFIED')
+        print('PREFLIGHT 15 PASS — no Docker resources changed.')
         return 0
-    if not opts.second_backup:
-        raise RuntimeError('For --run supply --second-backup on a DIFFERENT filesystem.')
-    verify_backup(opts.second_backup,lab)
+    if opts.second_backup:
+        verify_backup(opts.second_backup,lab)
+    elif opts.drive_download_directory:
+        verify_drive_download(opts.drive_download_directory,lab,opts.confirm_drive_stored)
+    else:
+        raise RuntimeError('For --run supply verified --second-backup OR user-confirmed --drive-download-directory.')
 
     runid=secrets.token_hex(6)
     net='iluma-city-browser-kc-'+runid
