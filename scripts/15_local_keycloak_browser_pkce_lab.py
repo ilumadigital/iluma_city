@@ -107,12 +107,22 @@ DO $TEST$ BEGIN
        AND c.standard_flow_enabled=true) <> 1 THEN
   RAISE EXCEPTION 'Archived OIDC client not uniquely enabled/public/code-flow';
  END IF;
+ IF (SELECT count(*) FROM information_schema.columns
+     WHERE table_schema='public' AND table_name='client'
+       AND column_name IN ('root_url','base_url','management_url')) <> 3 THEN
+  RAISE EXCEPTION 'Incompatible Keycloak client SQL schema';
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+     WHERE table_schema='public' AND table_name='realm'
+       AND column_name='ssl_required') THEN
+  RAISE EXCEPTION 'Incompatible Keycloak realm SQL schema';
+ END IF;
 END $TEST$;
 DELETE FROM public.redirect_uris WHERE client_id=({lookup});
 INSERT INTO public.redirect_uris (client_id,value) VALUES (({lookup}),{sql_literal(CALLBACK)});
 DELETE FROM public.web_origins WHERE client_id=({lookup});
 INSERT INTO public.web_origins (client_id,value) VALUES (({lookup}),{sql_literal(PUBLIC_PAGE)});
-UPDATE public.client SET root_url={sql_literal(PUBLIC_PAGE)},base_url={sql_literal(PUBLIC_PAGE)},admin_url=NULL
+UPDATE public.client SET root_url={sql_literal(PUBLIC_PAGE)},base_url={sql_literal(PUBLIC_PAGE)},management_url=NULL
  WHERE id=({lookup});
 UPDATE public.realm SET ssl_required='NONE' WHERE name={r};
 COMMIT;
