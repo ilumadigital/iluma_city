@@ -252,3 +252,48 @@ Docker archive uses dual OCI/Docker format: YES
 Αν το preflight δείξει `dual OCI/Docker format: NO`, **μην ξανατρέξεις το `--run`**, επειδή η συγκεκριμένη αιτία δεν επιβεβαιώνεται· προτιμάται νέα read-only διερεύνηση.
 
 Μη δείξεις raw Docker image output, configs, decrypted `.env` ή database rows σε chat/GitHub. Μην εκτελέσεις `docker image prune` ή αλλαγές Docker daemon. Ο Hetzner παραμένει ανέπαφος.
+
+
+## ✅ 20/11/2026 — Ολοκληρώθηκε το πρώτο off-host full-stack smoke restore
+
+**Τελικό αποτέλεσμα στο GIANNIS-WS: `OFFLINE FIVE-SERVICE SMOKE TEST PASS.`**
+
+Μετά τη διόρθωση του `scripts/recovery_image_tags.py`, το πραγματικό αρχείο `finance-and-keycloak-images.tar` μετατράπηκε προσωρινά σε tagged Docker-save TAR, εισήχθη στον τοπικό Docker Engine 29.9.3 και **όλα τα προσωρινά images επαληθεύτηκαν ως Linux/AMD64 με τα αρχικά RootFS layers**. Το αρχικό backup δεν μεταβλήθηκε.
+
+Η εκτέλεση του `scripts/08_local_fullstack_offline_smoke.py --run` είχε την εξής επιβεβαιωμένη πρόοδο:
+
+| Βήμα | Αποτέλεσμα |
+|---|---|
+| 1. Load + verify πέντε προσωρινών Docker tags (4 μοναδικά images) | PASS |
+| 2. Δημιουργία νέου internal-only Docker δικτύου και δοκιμαστικών volumes | PASS |
+| 3. Επαναφορά δύο PostgreSQL 16 βάσεων | PASS, χωρίς SQL errors |
+| 4. Εκκίνηση archived Keycloak με τοπικό DB/hostname | PASS στο επίπεδο εκκίνησης |
+| 5. Εκκίνηση archived Finance backend και frontend | PASS στο επίπεδο εκκίνησης |
+| 6. Keycloak OIDC discovery | PASS |
+| 6. Finance backend FastAPI OpenAPI | PASS |
+| 6. Finance frontend static HTML | PASS |
+| Δημόσια εξερχόμενη σύνδεση IPv4 από το backend | BLOCKED, όπως απαιτείται |
+| Cleanup προσωρινών containers, volumes, network, local image tags | Δηλώθηκε ως ολοκληρωμένο από το script· δεν έχει γίνει ανεξάρτητος έλεγχος υπολειμμάτων |
+
+**Προσοχή:** Πρόκειται για **offline service-level smoke test**, **όχι** πλήρη πιστοποίηση αποκατάστασης Finance/Keycloak. Δεν έχει δοκιμαστεί πραγματικό browser login, authorization/roles, integrity των οικονομικών reports, exact PostgreSQL global roles/ACLs, production Nginx/TLS ή τυχόν εξαρτήσεις τρίτων υπηρεσιών. Το archived frontend μπορεί να περιέχει **build-time production Vite URLs**: **μην το εκθέσεις σε browser/Internet ως έχει**.
+
+### Απαραίτητες πύλες πριν καταργηθεί οτιδήποτε στον Hetzner
+
+1. **Επιβεβαίωση δεύτερου ανεξάρτητου off-host encrypted copy** του `.gpg` και του SHA-256 manifest, με διατήρηση GPG passphrase σε ξεχωριστό password manager. Η ύπαρξή του δεν έχει ακόμη επιβεβαιωθεί.
+2. **Εντελώς ξεχωριστό, ασφαλές browser login lab**: τοπικά μόνο host bindings, πρόσβαση browser και auth issuer χωρίς production domains/redirects, frontend ξαναχτισμένο με test URLs, Keycloak clients/redirects ελεγμένα, και outbound Internet/email αποκλεισμένα. Να μη χρησιμοποιηθούν production credentials για login στο δοκιμαστικό περιβάλλον χωρίς απομόνωση.
+3. **Acceptance tests δεδομένων και permissions**: έλεγχος login, key workflows Finance, αριθμών εγγραφών/αναφορών, role/ACL restore και ανάκαμψη σε δεύτερο host.
+4. **Τελικό write-freeze και fresh backup στο cutover** με εκ νέου restore validation.
+
+Ο **παραγωγικός Hetzner παραμένει ανέπαφος**. Δεν επιτρέπονται απενεργοποίηση Finance/Keycloak, αλλαγή DNS, διαγραφή Docker volumes ή migration cutover ακόμη.
+
+### Προαιρετικός read-only έλεγχος υπολειμμάτων στο GIANNIS-WS
+
+Οι εντολές διαβάζουν μόνο την κατάσταση του **τοπικού** Docker μετά τη δοκιμή και δεν διαγράφουν τίποτα:
+
+```bash
+docker ps -a --filter 'label=iluma.city.restore-test=true' --format '{{.Names}}'
+docker volume ls --filter 'label=iluma.city.restore-test=true' --format '{{.Name}}'
+docker network ls --filter 'label=iluma.city.restore-test=true' --format '{{.Name}}'
+```
+
+Εφόσον τα τρία αποτελέσματα είναι κενά, δεν έχουν παραμείνει τα χαρακτηρισμένα προσωρινά containers/volumes/networks που χρησιμοποιήθηκαν στα scripts 05/08. Αυτό **δεν** ελέγχει την τοπική cache image layers ή το αρχικό plaintext restore-lab· διατηρούνται ξεχωριστά.
