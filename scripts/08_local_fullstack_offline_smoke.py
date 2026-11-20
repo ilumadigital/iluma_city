@@ -152,7 +152,7 @@ def construct_backend_env(services: dict, finance_db: dict, kc_db: dict) -> dict
         "SMTP_PORT": "1",
         "SMTP_USERNAME": "",
         "SMTP_PASSWORD": "",
-        "SMTP_FROM_EMAIL": "restore-test@invalid",
+        "SMTP_FROM_EMAIL": "restore-test@example.invalid",
         "SMTP_FROM_NAME": "Restore Test",
         "SMTP_USE_TLS": "false",
         "SMTP_USE_SSL": "false",
