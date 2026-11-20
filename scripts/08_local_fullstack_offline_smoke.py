@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tarfile
 from urllib.parse import quote, urlsplit
 
 from recovery_image_tags import make_local_tagged_archive
@@ -292,6 +293,12 @@ def main() -> int:
     print("Network plan: Docker internal bridge; no published ports; no external SMTP.")
     print("Data plan: two unique, disposable PostgreSQL volumes; 5 isolated containers.")
     print("Frontend may still contain Vite compile-time PRODUCTION URLs; it is NOT exposed.")
+    # Read only TAR member names: never print image metadata, refs or secrets.
+    with tarfile.open(lab / "images" / IMAGE_FILE, mode="r:") as source_tar:
+        source_names = {m.name.removeprefix("./") for m in source_tar.getmembers()}
+    dual_format = "oci-layout" in source_names and "index.json" in source_names
+    print("Docker archive uses dual OCI/Docker format:", "YES" if dual_format else "NO")
+    print("Private tagged copy will use Docker manifest.json, not OCI layout index.")
     if args.preflight:
         print("PREFLIGHT PASS — no Docker resources changed.")
         return 0
