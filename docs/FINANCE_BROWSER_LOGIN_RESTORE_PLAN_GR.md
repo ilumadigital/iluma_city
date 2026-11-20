@@ -139,3 +139,27 @@ python3 scripts/14_browser_lab_build_route_preflight_readonly.py
 **Το 14 είναι μόνο ανάγνωσης** ως προς source/Docker image cache (κάνει και στιγμιαίο bind/close σε 127.0.0.1 για έλεγχο θύρας). Αντίθετα, ένα **μελλοντικό πραγματικό browser lab** θα δημιουργεί local containers, θα αλλάζει αποκλειστικά δοκιμαστικές ρυθμίσεις Keycloak και ενδεχομένως θα χρειάζεται offline/frontend build. Δεν έχει υλοποιηθεί ούτε εκτελεστεί ακόμη.
 
 **Προσοχή:** Η δεύτερη ανεξάρτητη κρυπτογραφημένη off-host αντιγραφή του Finance backup **δεν έχει επιβεβαιωθεί**. Πριν δοκιμάσουμε πραγματικό browser login και προτού ανοιχτεί local test port, να επιβεβαιωθεί.
+
+
+## 20/11/2026 — Script 15 `--run` διακόπηκε με ασφάλεια στο βήμα 3/5
+
+Η δοκιμή στον GIANNIS-WS ξεκίνησε με **Google Drive backup SHA-256 MATCH**, φόρτωσε/επαλήθευσε Keycloak + PostgreSQL image configs/RootFS, και δημιούργησε απομονωμένο PostgreSQL + network. Στο βήμα `[3/5] Replace OIDC client redirect/origin ONLY in temporary restored DB` προέκυψε SQL operation failure. Το script ζήτησε cleanup μόνο των προσωρινών resources. **Δεν έγινε εκκίνηση Keycloak και browser login**, ούτε έγινε επέμβαση στον Hetzner.
+
+Έλεγχος κώδικα εντόπισε **πιθανό σφάλμα στον χειρισμό Keycloak SQL schema**: το προηγούμενο script έκανε `UPDATE public.client ... admin_url=NULL`, ενώ ο persisted Keycloak client field ονομάζεται `management_url`. Αυτό είναι τεχνική ένδειξη, **όχι απόδειξη του ακριβούς SQL error**, επειδή τα πραγματικά DB logs σκόπιμα δεν εμφανίζονται.
+
+Διορθώθηκε το Script 15 ώστε να χρησιμοποιεί `management_url` και να αρνείται να αλλάξει ακόμη και προσωρινή βάση αν δεν υπάρχουν τα αναμενόμενα `client.root_url`, `client.base_url`, `client.management_url`, `realm.ssl_required`. Προστέθηκε regression test.
+
+Πριν από οποιαδήποτε νέα εκτέλεση `--run` πρέπει να ελεγχθούν **στον GIANNIS-WS**:
+
+```bash
+cd ~/iluma-city-recovery-tools
+git pull --ff-only
+python3 scripts/12_browser_auth_readiness_readonly.py
+python3 scripts/13_inspect_restored_keycloak_client_isolated.py
+```
+
+- Το **Script 12 είναι read-only** και επιβεβαιώνει `0` leftover recovery containers, volumes και networks μετά το cleanup (δεν αρκεί το `removal requested`).
+- Το **Script 13 δημιουργεί μόνο μία προσωρινή PostgreSQL βάση στη RAM, με `--network none`**, επαναφέρει το τοπικό Keycloak dump, και εμφανίζει μόνο `PRESENT/ABSENT` για τις παραπάνω γνωστές στήλες. Δεν εμφανίζει DB records/clients/production URLs ή credentials, και αφαιρεί το container.
+- **Μην κάνεις νέα εκτέλεση Script 15 --run μέχρι να επιθεωρηθεί αυτή η έξοδος.** Το Google Drive encrypted backup παραμένει user-attested & independently hash-verified, χωρίς πρόσβαση ChatGPT στον Drive λογαριασμό.
+
+Σύνδεσμοι Keycloak SQL field evidence: https://github.com/keycloak/keycloak/issues/35723 (Keycloak `CLIENT` SQL includes `MANAGEMENT_URL`, `ROOT_URL`, `BASE_URL`).
