@@ -7,17 +7,23 @@
     "build": "next build",
     "start": "next start",
     "lint": "tsc --noEmit",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "auth:migrate": "auth migrate --config ./scripts/city-auth-cli.ts",
+    "auth:check": "auth check schema --config ./scripts/city-auth-cli.ts"
   },
   "dependencies": {
     "next": "16.4.6",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "better-auth": "1.7.27",
+    "pg": "^8.16.3",
+    "react-qr-code": "^2.0.18"
   },
   "devDependencies": {
     "typescript": "^5.9.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0"
+    "@types/react-dom": "^19.2.0",
+    "@types/pg": "^8.15.5"
   }
 }
