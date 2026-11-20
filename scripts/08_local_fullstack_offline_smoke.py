@@ -22,6 +22,8 @@ import tempfile
 import time
 from urllib.parse import quote, urlsplit
 
+from recovery_image_tags import make_local_tagged_archive
+
 DEFAULT_LAB = Path.home() / "iluma-finance-recovery" / "restore-lab"
 REQUIRED = {
     "finance-postgres", "keycloak-postgres", "keycloak",
@@ -271,7 +273,7 @@ def main() -> int:
 
     local_docker_only()
     services = compose_config(project)
-    images = image_manifest(lab)
+    archived_images = image_manifest(lab)
     finance_db = postgres_env(services["finance-postgres"], "iluma_finance")
     kc_db = postgres_env(services["keycloak-postgres"], "keycloak_db")
     kc_orig = env_map(services["keycloak"])
@@ -303,7 +305,14 @@ def main() -> int:
     }
     created_containers: list[str] = []
     created_volumes: list[str] = []
+    created_tags: list[str] = []
     created_network = False
+    # Unique, collision-resistant local tags. Never use original production tags.
+    tags = {
+        name: "localhost/iluma-city-recovery-" + ident + "/" + name + ":snapshot"
+        for name in REQUIRED
+    }
+    images = tags
     with tempfile.TemporaryDirectory(prefix=".iluma-city-test-", dir=str(lab.parent)) as folder:
         workspace = Path(folder)
         os.chmod(workspace, 0o700)
@@ -319,54 +328,56 @@ def main() -> int:
             envpaths[name] = p
 
         try:
-            print("[1/6] Import archived running Docker images on LOCAL workstation...")
-            unique_ids = set(images.values())
-            missing_before = [
-                iid for iid in unique_ids
-                if run(["docker", "image", "inspect", "--format", "{{.Id}}", iid],
-                       timeout=30, check=False).returncode != 0
-            ]
-            if missing_before:
-                print("  Archived image IDs not yet present locally:", len(missing_before))
-                load_result = run([
-                    "docker", "image", "load", "--input",
-                    str(lab / "images" / IMAGE_FILE)
-                ], timeout=900, check=False)
-                if load_result.returncode != 0:
-                    details = (load_result.stderr or b"").decode(errors="replace").lower()
-                    if "no space left" in details or "disk full" in details:
-                        cause = "insufficient available disk space in Docker image store"
-                    elif "permission denied" in details or "permission error" in details:
-                        cause = "local Docker permissions"
-                    elif "timeout" in details:
-                        cause = "local Docker daemon import timeout"
-                    elif "unsupported" in details or "not supported" in details:
-                        cause = "Docker image archive format not supported by local daemon"
-                    elif "digest" in details or "checksum" in details or "mismatch" in details:
-                        cause = "image digest or layer mismatch"
-                    elif "manifest" in details or "unexpected eof" in details or "invalid tar" in details:
-                        cause = "Docker image archive manifest or TAR format problem"
-                    elif "failed to register layer" in details:
-                        cause = "Docker image layer registration failed"
-                    else:
-                        cause = "unclassified Docker import failure (raw stderr withheld)"
-                    raise RuntimeError("Step [1/6] docker image load failed: " + cause +
-                                       ". Run scripts/09_diagnose_restore_image_import_readonly.py.")
-            else:
-                print("  All archived image IDs already exist locally; image import skipped.")
-            missing_after = [
-                iid for iid in unique_ids
-                if run(["docker", "image", "inspect", "--format", "{{.Id}}", iid],
-                       timeout=30, check=False).returncode != 0
-            ]
-            if missing_after:
-                raise RuntimeError(
-                    "Step [1/6] image ID verification failed: " + str(len(missing_after)) +
-                    " of " + str(len(unique_ids)) +
-                    " original IDs unavailable after import. "
-                    "Run scripts/09_diagnose_restore_image_import_readonly.py."
-                )
-            print("  Original running Docker image IDs: verified in LOCAL image store.")
+            print("[1/6] Build private temporary tags and import archived images locally...")
+            # The 2026-11-18 backup used `docker save` by IMAGE ID, not repo:tag.
+            # Docker Engine 29 containerd can import tagless images without making
+            # the old SHA-256 config IDs visible. Instead build a SECOND, ephemeral
+            # Docker-save TAR with unique local tags. Original backup stays intact.
+            tagged_tar = workspace / "finance-and-keycloak-tagged-private.tar"
+            fingerprints = make_local_tagged_archive(
+                lab / "images" / IMAGE_FILE, tagged_tar, archived_images, tags
+            )
+            for tag in tags.values():
+                existing = run(["docker", "image", "inspect", tag],
+                               timeout=30, check=False)
+                if existing.returncode == 0:
+                    raise RuntimeError("Refusing to replace an existing local Docker image tag.")
+            # Own only these brand-new names. Also clean them up on import failure.
+            created_tags.extend(tags.values())
+            load_result = run(["docker", "image", "load", "--input", str(tagged_tar)],
+                              timeout=900, check=False)
+            if load_result.returncode != 0:
+                details = (load_result.stderr or b"").decode(errors="replace").lower()
+                if "no space left" in details:
+                    cause = "local Docker image store lacks free space"
+                elif "permission denied" in details:
+                    cause = "local Docker image store permissions"
+                elif "unsupported" in details or "not supported" in details:
+                    cause = "unsupported local Docker image format"
+                elif "checksum" in details or "digest" in details:
+                    cause = "image layer or digest mismatch"
+                elif "manifest" in details or "invalid tar" in details:
+                    cause = "Docker manifest or TAR import error"
+                else:
+                    cause = "unclassified Docker image load failure (raw logs hidden)"
+                raise RuntimeError("Tagged Docker image load failed: " + cause)
+            for name, tag in tags.items():
+                inspected = run(["docker", "image", "inspect", tag],
+                                timeout=30, check=False)
+                if inspected.returncode != 0:
+                    raise RuntimeError("Imported Docker tag not visible in local image store: " + name)
+                try:
+                    data = json.loads(inspected.stdout)[0]
+                    fingerprint = (
+                        data.get("Os"), data.get("Architecture"),
+                        tuple((data.get("RootFS") or {}).get("Layers") or [])
+                    )
+                except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+                    raise RuntimeError("Cannot verify local image RootFS fingerprint.") from None
+                if fingerprint != fingerprints[name]:
+                    raise RuntimeError("Local image content verification failed for " + name)
+            print("  Five temporary local tags verified by Linux platform and RootFS layers.")
+            print("  No original Docker image IDs required; source backup unmodified.")
 
             print("[2/6] Create isolated Docker internal bridge and disposable volumes...")
             run(["docker", "network", "create", "--internal", "--driver", "bridge",
@@ -458,8 +469,12 @@ def main() -> int:
                 run(["docker", "volume", "rm", vol], timeout=30, check=False)
             if created_network:
                 run(["docker", "network", "rm", network], timeout=30, check=False)
+            for tag in reversed(created_tags):
+                # All tags were checked absent before import. Remove ONLY those
+                # brand-new names; shared image layer cache may remain in Docker.
+                run(["docker", "image", "rm", tag], timeout=45, check=False)
             print("No production Docker resources or source-host services were touched.")
-            print("Note: imported images stay cached in LOCAL Docker image storage.")
+            print("Temporary recovery image tags removed; shared Docker layer cache may remain.")
     return 0
 
 if __name__ == "__main__":
