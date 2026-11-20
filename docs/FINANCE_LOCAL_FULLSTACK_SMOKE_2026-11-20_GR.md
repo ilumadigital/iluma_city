@@ -90,3 +90,25 @@ A PASS would **not** prove:
 - NEVER upload decrypted `~/iluma-finance-recovery/restore-lab`, SQL, `.env`, passwords, images with secrets, or archive to GitHub.
 - NEVER stop/remove Finance or Keycloak on Hetzner yet.
 - Keep the encrypted original archive `.gpg`, checksum, GPG passphrase and a second independent copy secure.
+
+
+## Αποτυχία στο [1/6] — Docker image import (20/11/2026)
+
+Στην πρώτη εκτέλεση `python3 scripts/08_local_fullstack_offline_smoke.py --run` στον GIANNIS-WS, το script σταμάτησε στο στάδιο `[1/6] Import archived running Docker images` με γενικό `Local command failed`. Το αρχικό script δεν διέκρινε αν απέτυχε το `docker image load` ή κάποιο `docker image inspect` μετά την εισαγωγή. **Δεν δημιουργήθηκαν καν Docker networks/volumes/containers σε αυτό το στάδιο.** Δεν έγινε καμία αλλαγή στον Hetzner.
+
+Το `scripts/08_local_fullstack_offline_smoke.py` τροποποιήθηκε ώστε:
+- Να **παραλείπει το docker image load** εφόσον όλα τα σωστά image IDs υπάρχουν ήδη τοπικά.
+- Να ξεχωρίζει failure του import από failure ελέγχου IDs και να αναφέρει **μόνο ασφαλή κατηγορία** προβλήματος (π.χ. έλλειψη χώρου, Docker permission ή μορφή αρχείου), χωρίς raw logs/secrets.
+
+**Πριν επιχειρήσεις ξανά οποιοδήποτε write operation**, κάνε read-only διάγνωση στο workstation:
+
+```bash
+cd ~/iluma-city-recovery-tools
+git pull --ff-only
+python3 -m py_compile scripts/09_diagnose_restore_image_import_readonly.py scripts/08_local_fullstack_offline_smoke.py
+python3 scripts/09_diagnose_restore_image_import_readonly.py
+```
+
+Το `09` ελέγχει μόνο **τοπικό** Docker Unix socket, αντιστοίχιση original running image IDs με το local image store, Docker archive TAR headers και διαθέσιμο χώρο. **Δεν εισάγει images, δεν δημιουργεί containers, δεν εκθέτει ούτε αλλάζει μυστικά.**
+
+Στείλε μόνο την sanitized έξοδο του `09`. Αναλόγως ευρημάτων θα αποφασιστεί αν πρέπει να ξαναδοκιμαστεί `08 --run`. Μη στείλεις το ακατέργαστο `docker image load` output ή το αποκρυπτογραφημένο archive.
