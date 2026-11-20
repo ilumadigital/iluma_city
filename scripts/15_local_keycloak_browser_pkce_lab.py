@@ -3,8 +3,9 @@
 
 On GIANNIS-WS only. Rebuilds a throwaway Keycloak PostgreSQL 16 DB and starts
 archived Keycloak over an internal Docker network. Changes client redirect and
-origin settings ONLY IN THAT THROWAWAY DB. Publishes Keycloak exclusively on
-127.0.0.1:18781 and runs a stdlib browser test callback on 127.0.0.1:18780.
+origin settings ONLY IN THAT THROWAWAY DB. Uses a host-side TCP forwarder bound ONLY to 127.0.0.1:18781; the archived
+Keycloak container has ZERO Docker-published ports and no external network.
+The stdlib browser callback binds to 127.0.0.1:18780.
 No Finance frontend and NO production systems or domains are involved.
 This is a browser Keycloak login test, not a Finance acceptance test.
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import ipaddress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import html
 import importlib.util
@@ -20,14 +22,18 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import secrets
 import socket
+import socketserver
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from urllib.parse import quote, urlencode, urlsplit, parse_qs
 from urllib.request import build_opener, ProxyHandler, Request, HTTPRedirectHandler
+from urllib.error import HTTPError
 
 from recovery_image_tags import make_local_tagged_archive
 
@@ -180,16 +186,102 @@ def local_response(endpoint:str,timeout:int=8) -> tuple[int,bytes]:
         return res.status,res.read(100_000)
 
 
-def check_discovery(realm:str) -> None:
+def inspect_private_keycloak_ip(container:str,network:str) -> str:
+    """Only Docker internal network IP can be reached by the host loopback proxy.
+
+    IMPORTANT: Never attach the Keycloak/PG containers to a non-internal bridge
+    to make Docker's -p work: that would introduce an Internet egress route.
+    """
+    network_doc=json.loads(run(['docker','network','inspect',network],
+                               timeout=15).stdout)
+    if len(network_doc)!=1 or network_doc[0].get('Internal') is not True:
+        raise RuntimeError('Keycloak test Docker network is not internal; refusing forwarding.')
+    data=json.loads(run(['docker','container','inspect',container],
+                        timeout=15).stdout)
+    if len(data)!=1:
+        raise RuntimeError('Keycloak container inspect failed.')
+    cfg=data[0]
+    networks=(cfg.get('NetworkSettings') or {}).get('Networks') or {}
+    if set(networks)!={network}:
+        raise RuntimeError('Keycloak container joined an unexpected Docker network.')
+    if (cfg.get('HostConfig') or {}).get('PortBindings'):
+        raise RuntimeError('Keycloak test must not publish any Docker ports.')
+    ip_str=networks[network].get('IPAddress') or ''
+    try:
+        ip=ipaddress.ip_address(ip_str)
+    except ValueError:
+        raise RuntimeError('Keycloak isolated Docker IP not available.') from None
+    if not isinstance(ip,ipaddress.IPv4Address) or not ip.is_private:
+        raise RuntimeError('Keycloak target is not a private IPv4 address.')
+    return str(ip)
+
+
+class FixedDestinationForwarder(socketserver.BaseRequestHandler):
+    """TCP streams only between local 127.0.0.1 and a FIXED container IP:8080.
+
+    No HTTP URL parsing, dynamic DNS lookups, external IdPs or reverse proxy
+    targets are allowed. Do not log HTTP requests or OIDC credentials.
+    """
+    def handle(self) -> None:
+        try:
+            with socket.create_connection(self.server.target,timeout=4) as peer:
+                self.request.settimeout(None)
+                peer.settimeout(None)
+                active={self.request,peer}
+                while active:
+                    ready,_,_=select.select(list(active),[],[],30)
+                    if not ready:
+                        break
+                    for sock in ready:
+                        block=sock.recv(131072)
+                        other=peer if sock is self.request else self.request
+                        if not block:
+                            active.remove(sock)
+                            try:other.shutdown(socket.SHUT_WR)
+                            except OSError:pass
+                        else:
+                            other.sendall(block)
+        except OSError:
+            # The remote Keycloak may not be listening during startup.
+            # Never leak request headers, cookies, codes or token payloads.
+            pass
+
+
+class LocalKeycloakForwarder(socketserver.ThreadingTCPServer):
+    allow_reuse_address=False
+    daemon_threads=True
+
+    def __init__(self,target_ip:str):
+        ip=ipaddress.ip_address(target_ip)
+        if not isinstance(ip,ipaddress.IPv4Address) or not ip.is_private:
+            raise RuntimeError('Refusing non-private Keycloak proxy destination.')
+        super().__init__(('127.0.0.1',PORT_KC),FixedDestinationForwarder)
+        self.target=(str(ip),8080)
+
+
+def check_discovery(realm:str,container:str) -> None:
     issuer=PUBLIC_KC+'/realms/'+quote(realm,safe='')
     endpoint=issuer+'/.well-known/openid-configuration'
-    for _ in range(90):
+    started=time.monotonic()
+    next_update=0
+    while time.monotonic()-started<150:
+        elapsed=time.monotonic()-started
+        if elapsed>=next_update:
+            state=run(['docker','inspect','--format',
+                       '{{.State.Status}}',container],
+                      timeout=10,allowed_fail=True)
+            status=state.stdout.decode(errors='replace').strip()
+            if state.returncode!=0 or status in ('dead','exited','removing'):
+                raise RuntimeError('Temporary Keycloak container exited or was removed before OIDC readiness.')
+            print('Keycloak startup/OIDC readiness pending; container:',
+                  'running' if status=='running' else 'starting',flush=True)
+            next_update=elapsed+20
         try:
             status,raw=local_response(endpoint,timeout=3)
             if status==200:
                 info=json.loads(raw)
                 if info.get('issuer')!=issuer:
-                    raise RuntimeError('Keycloak issuer not strictly localhost as expected.')
+                    raise RuntimeError('Keycloak OIDC issuer is not strictly localhost as expected.')
                 for name in ('authorization_endpoint','token_endpoint'):
                     url=info.get(name,'')
                     parts=urlsplit(url)
@@ -197,10 +289,13 @@ def check_discovery(realm:str) -> None:
                         raise RuntimeError('OIDC discovery exposes an unexpected nonlocal endpoint.')
                 print('Keycloak localhost discovery/issuer/auth/token endpoints: PASS')
                 return
+        except HTTPError as err:
+            if err.code in (301,302,303,307,308,403,404):
+                raise RuntimeError('Keycloak local OIDC discovery returned unexpected HTTP status '+str(err.code)) from None
         except (OSError,ValueError):
             pass
         time.sleep(2)
-    raise RuntimeError('Keycloak localhost OIDC discovery unavailable.')
+    raise RuntimeError('Temporary Keycloak did not serve localhost OIDC discovery; do not browse or use production URLs.')
 
 
 def verify_backup(second:Path,lab:Path) -> None:
@@ -406,7 +501,7 @@ def main() -> int:
     if not (lab/'opt'/'iluma-finance'/'keycloak'/'themes').is_dir():
         raise RuntimeError('Archived Keycloak themes missing.')
     print('Local workstation Docker context, backup inventory, localhost ports: verified.')
-    print('Test plan: two temporary containers, isolated internal Docker bridge, one loopback Keycloak port.')
+    print('Test plan: two temporary containers on internal-only bridge, ZERO Docker-published ports, fixed loopback Keycloak TCP forwarder.')
     print('Browser page: http://127.0.0.1:18780 (stdlib, no Finance frontend or Node dependencies).')
     print('Keycloak test issuer is local port 18781; no production URLs provided by this harness.')
     print('Only restored DB client redirects/origins are replaced; source archive untouched.')
@@ -509,24 +604,33 @@ def main() -> int:
             print('[3/5] Replace OIDC client redirect/origin ONLY in temporary restored DB...')
             psql(pg,client_policy_sql(realm,client),timeout=40)
             verify_client_policy(pg,realm,client)
-            print('[4/5] Start archived Keycloak on isolated Docker network, localhost-only port...')
+            print('[4/5] Start Keycloak with ZERO published ports on internal-only bridge...')
             created.append(kc)
             run(['docker','run','--detach','--pull=never','--name',kc,
                  '--network',net,'--label',MARKER,'--memory','1400m',
-                 '--publish',f'127.0.0.1:{PORT_KC}:8080',
                  '--env-file',str(envfile),
                  '--mount','type=bind,source='+
                  str(lab/'opt'/'iluma-finance'/'keycloak'/'themes')+
                  ',target=/opt/keycloak/themes,readonly',
                  tags['keycloak'],'start-dev'],timeout=90)
-            check_discovery(realm)
-            print('[5/5] Start protected local browser callback (Ctrl+C for safe cleanup)...')
-            print('Open in local browser: '+PUBLIC_PAGE)
-            print('DO NOT use external IdP links or password-reset/email links in the lab.')
-            with BrowserServer(realm,client) as browser:
-                try:browser.serve_forever(poll_interval=0.5)
-                except KeyboardInterrupt:pass
-                print('Browser test completed:', 'PASS' if browser.authenticated else 'NOT CONFIRMED')
+            ip=inspect_private_keycloak_ip(kc,net)
+            print('Starting fixed-target 127.0.0.1 Keycloak TCP forwarder (no Docker port publishing)...')
+            with LocalKeycloakForwarder(ip) as forwarder:
+                thread=threading.Thread(target=forwarder.serve_forever,
+                                        kwargs={'poll_interval':0.25},daemon=True)
+                thread.start()
+                try:
+                    check_discovery(realm,kc)
+                    print('[5/5] Start protected local browser callback (Ctrl+C for safe cleanup)...')
+                    print('Open in local browser: '+PUBLIC_PAGE)
+                    print('DO NOT use external IdP links or password-reset/email links in the lab.')
+                    with BrowserServer(realm,client) as browser:
+                        try:browser.serve_forever(poll_interval=0.5)
+                        except KeyboardInterrupt:pass
+                        print('Browser test completed:', 'PASS' if browser.authenticated else 'NOT CONFIRMED')
+                finally:
+                    forwarder.shutdown()
+                    thread.join(timeout=5)
         finally:
             print('Cleaning ONLY ephemeral browser-lab containers, volume, network and temporary image tags...')
             for name in reversed(created):
