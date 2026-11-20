@@ -3,6 +3,10 @@
 from __future__ import annotations
 import importlib.util
 import hashlib
+import inspect
+import json
+import subprocess
+from unittest.mock import patch
 import tempfile
 from pathlib import Path
 import sys
@@ -100,6 +104,45 @@ class TestBrowserSafety(unittest.TestCase):
             )
             with self.assertRaises(RuntimeError):
                 lab.verify_drive_download(downloaded, lab_path, True)
+
+
+    def test_keycloak_must_be_on_exclusive_internal_docker_bridge(self):
+        name = 'iluma-city-test-bridge'
+        container = 'iluma-city-test-keycloak'
+        network = {'Internal': True}
+        ctr = {'NetworkSettings': {'Networks': {name: {'IPAddress':'172.21.0.8'}}},
+               'HostConfig': {'PortBindings': None}}
+        def fake_run(command, **kwargs):
+            payload = [network] if command[1:3] == ['network','inspect'] else [ctr]
+            return subprocess.CompletedProcess(command,0,json.dumps(payload).encode(),b'')
+        with patch.object(lab, 'run', side_effect=fake_run):
+            self.assertEqual(lab.inspect_private_keycloak_ip(container,name),'172.21.0.8')
+            network['Internal']=False
+            with self.assertRaises(RuntimeError):
+                lab.inspect_private_keycloak_ip(container,name)
+            network['Internal']=True
+            ctr['HostConfig']['PortBindings']={'8080/tcp': [{'HostIp':'127.0.0.1','HostPort':'18781'}]}
+            with self.assertRaises(RuntimeError):
+                lab.inspect_private_keycloak_ip(container,name)
+            ctr['HostConfig']['PortBindings']=None
+            ctr['NetworkSettings']['Networks'][name]['IPAddress']='8.8.8.8'
+            with self.assertRaises(RuntimeError):
+                lab.inspect_private_keycloak_ip(container,name)
+            ctr['NetworkSettings']['Networks'][name]['IPAddress']='172.21.0.8'
+            ctr['NetworkSettings']['Networks']['unexpected']={'IPAddress':'172.22.0.2'}
+            with self.assertRaises(RuntimeError):
+                lab.inspect_private_keycloak_ip(container,name)
+
+    def test_keycloak_proxy_loopback_only_and_no_docker_publish(self):
+        source=inspect.getsource(lab.main)
+        self.assertNotIn("'--publish'", source)
+        self.assertNotIn('"--publish"', source)
+        self.assertIn("inspect_private_keycloak_ip(kc,net)",source)
+        self.assertIn("with LocalKeycloakForwarder(ip) as forwarder:",source)
+        with self.assertRaises(RuntimeError):
+            lab.LocalKeycloakForwarder('8.8.8.8')
+        self.assertEqual(lab.PORT_KC,18781)
+        self.assertEqual(lab.PUBLIC_KC,'http://127.0.0.1:18781')
 
 
 if __name__ == '__main__':
