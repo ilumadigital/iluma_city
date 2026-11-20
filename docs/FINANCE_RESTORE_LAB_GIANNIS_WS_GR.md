@@ -117,3 +117,23 @@ bash scripts/06_inspect_archived_compose_readonly.sh
 Το script διαβάζει **μόνο το αποκρυπτογραφημένο τοπικό archive**, εκτελεί `docker compose config --format json` χωρίς να ξεκινήσει services, και φιλτράρει άμεσα την έξοδο. Εμφανίζει μόνο service names, ονόματα environment keys (ΠΟΤΕ values), αναφορές dependencies, σχήματα port mappings, volume targets και ονόματα networks. **Μην εκτελέσεις/αντιγράψεις την πλήρη έξοδο `docker compose config`** καθώς μπορεί να περιέχει secrets. Μη στείλεις στην συνομιλία `.env`, SQL, tokens ή unredacted configuration.
 
 Κατόπιν θα δημιουργηθεί ξεχωριστό restore Compose με καινούργια volumes και ασφαλή host bindings, χωρίς επανάχρηση της παραγωγικής ταυτότητας ή τρέχοντος live Keycloak.
+
+
+## Επιβεβαιωμένο αποτέλεσμα 06 — Compose topology (20/11/2026)
+
+Το script `scripts/06_inspect_archived_compose_readonly.sh` εκτελέστηκε επιτυχώς στον GIANNIS-WS. Τα αποτελέσματα δείχνουν πέντε υπηρεσίες, ένα δίκτυο `finance-network` και δύο named database volumes. Τα PostgreSQL και Keycloak image declarations είναι ανεξάρτητα από build, ενώ τα `finance-frontend` και `finance-backend` χρησιμοποιούν `build:` και **δεν έχουν image declaration** στο αρχικό Compose· τα πραγματικά running images περιλαμβάνονται παρ' όλα αυτά στο archive. Οι production port bindings `10.8.0.1:3005`, `10.8.0.1:8000`, `10.8.0.1:8081` **δεν πρέπει να αναπαραχθούν** στον υπολογιστή.
+
+Οι ενεργές μεταβλητές περιλαμβάνουν `KC_HOSTNAME`, `KEYCLOAK_ISSUER`, `KEYCLOAK_SERVER_URL`, `BACKEND_CORS_ORIGINS`, `VITE_API_BASE_URL`, `VITE_KEYCLOAK_URL` και SMTP/Keycloak admin credentials. Το αρχικό production Compose και το `.env` απαγορεύεται να χρησιμοποιηθούν αυτούσια για το full-stack restore: τα παραγόμενα containers θα μπορούσαν να χρησιμοποιήσουν live URLs, e-mail ή άλλα εξωτερικά services.
+
+### Επόμενος έλεγχος 07 — μόνο ανάγνωση, χωρίς values
+
+```bash
+cd ~/iluma-city-recovery-tools
+git pull --ff-only
+bash -n scripts/07_full_stack_restore_safety_profile_readonly.sh
+bash scripts/07_full_stack_restore_safety_profile_readonly.sh
+```
+
+Το 07 εξετάζει **μόνο** το τοπικό `restore-lab`. Ελέγχει αν υπάρχουν οι Dockerfiles, αν frontend config φορτώνεται σε runtime ή κατά το build και κατατάσσει τις URL/domain μεταβλητές ως loopback, Docker-service ή nonlocal **χωρίς να εκτυπώνει τιμές, passwords, domains ή ιδιωτικά στοιχεία**. Δεν ξεκινά Docker containers ούτε τροποποιεί τη βάση, το lab ή τον Hetzner.
+
+Έπειτα θα σχεδιαστεί νέο απομονωμένο Compose με καινούργια volumes, κλειστό egress, απενεργοποιημένο SMTP, ανεξάρτητο hostname για Keycloak, αποκλειστικά τοπική πρόσβαση και πραγματικά επιβεβαιωμένες ροές login. Παραμένει υποχρεωτική η δεύτερη ανεξάρτητη κρυπτογραφημένη αποθήκευση, καθώς δεν έχει επιβεβαιωθεί ακόμη.
