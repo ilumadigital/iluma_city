@@ -83,6 +83,66 @@ class RecoveryImageTagsTest(unittest.TestCase):
                     self.assertEqual(t.extractfile(name).read(), raw)
                     self.assertEqual(t.extractfile(layer).read(), b"mock-layer")
 
+    def test_dual_format_oci_archive_forces_docker_manifest_tag_import(self):
+        """OCI layout must not override freshly added Docker RepoTags."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            original = root / "dual-oci-docker.tar"
+            output = root / "tagged-pure-docker.tar"
+            ids = {}
+            manifest = []
+            configs = []
+            for i, name in enumerate((
+                "finance-postgres", "keycloak", "finance-backend", "finance-frontend"
+            )):
+                obj = {
+                    "os": "linux", "architecture": "amd64",
+                    "rootfs": {
+                        "type": "layers",
+                        "diff_ids": ["sha256:" + format(i + 1, "064x")],
+                    },
+                }
+                blob = json.dumps(obj, sort_keys=True).encode()
+                digest = hashlib.sha256(blob).hexdigest()
+                ids[name] = "sha256:" + digest
+                cfgpath = "blobs/sha256/" + digest
+                layerpath = "blobs/sha256/" + format(100 + i, "064x")
+                configs.append((cfgpath, blob, layerpath))
+                manifest.append({"Config": cfgpath, "RepoTags": None, "Layers": [layerpath]})
+            ids["keycloak-postgres"] = ids["finance-postgres"]
+            tags = {
+                name: f"localhost/iluma-city-recovery-unit/{name}:snapshot"
+                for name in ids
+            }
+            with tarfile.open(original, "w") as tar:
+                add(tar, "oci-layout", b'{"imageLayoutVersion":"1.0.0"}')
+                add(tar, "index.json", b'{"schemaVersion":2,"manifests":[]}')
+                add(tar, "manifest.json", json.dumps(manifest).encode())
+                for name, blob, layerpath in configs:
+                    add(tar, name, blob)
+                    add(tar, layerpath, b"private-image-layer-fixture")
+            original_sha = hashlib.sha256(original.read_bytes()).hexdigest()
+            fingerprints = make_local_tagged_archive(original, output, ids, tags)
+            self.assertEqual(original_sha, hashlib.sha256(original.read_bytes()).hexdigest())
+            self.assertEqual(len(fingerprints), 5)
+            self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+            with tarfile.open(output, "r:") as tar:
+                members = set(tar.getnames())
+                self.assertNotIn("oci-layout", members)
+                self.assertNotIn("index.json", members)
+                self.assertNotIn("repositories", members)
+                self.assertIn("manifest.json", members)
+                content = json.load(tar.extractfile("manifest.json"))
+                self.assertEqual(len(content), 4)
+                actual_tags = [tag for item in content for tag in item["RepoTags"]]
+                self.assertEqual(len(actual_tags), 5)
+                self.assertEqual(set(actual_tags), set(tags.values()))
+                for cfgname, cfgblob, layer in configs:
+                    self.assertEqual(tar.extractfile(cfgname).read(), cfgblob)
+                    self.assertEqual(
+                        tar.extractfile(layer).read(), b"private-image-layer-fixture"
+                    )
+
     def test_rejects_untrusted_tag_collisions_and_original_file_overwrite(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
