@@ -320,10 +320,53 @@ def main() -> int:
 
         try:
             print("[1/6] Import archived running Docker images on LOCAL workstation...")
-            run(["docker", "image", "load", "--input", str(lab / "images" / IMAGE_FILE)],
-                timeout=900)
-            for image_id in set(images.values()):
-                run(["docker", "image", "inspect", image_id], timeout=30)
+            unique_ids = set(images.values())
+            missing_before = [
+                iid for iid in unique_ids
+                if run(["docker", "image", "inspect", "--format", "{{.Id}}", iid],
+                       timeout=30, check=False).returncode != 0
+            ]
+            if missing_before:
+                print("  Archived image IDs not yet present locally:", len(missing_before))
+                load_result = run([
+                    "docker", "image", "load", "--input",
+                    str(lab / "images" / IMAGE_FILE)
+                ], timeout=900, check=False)
+                if load_result.returncode != 0:
+                    details = (load_result.stderr or b"").decode(errors="replace").lower()
+                    if "no space left" in details or "disk full" in details:
+                        cause = "insufficient available disk space in Docker image store"
+                    elif "permission denied" in details or "permission error" in details:
+                        cause = "local Docker permissions"
+                    elif "timeout" in details:
+                        cause = "local Docker daemon import timeout"
+                    elif "unsupported" in details or "not supported" in details:
+                        cause = "Docker image archive format not supported by local daemon"
+                    elif "digest" in details or "checksum" in details or "mismatch" in details:
+                        cause = "image digest or layer mismatch"
+                    elif "manifest" in details or "unexpected eof" in details or "invalid tar" in details:
+                        cause = "Docker image archive manifest or TAR format problem"
+                    elif "failed to register layer" in details:
+                        cause = "Docker image layer registration failed"
+                    else:
+                        cause = "unclassified Docker import failure (raw stderr withheld)"
+                    raise RuntimeError("Step [1/6] docker image load failed: " + cause +
+                                       ". Run scripts/09_diagnose_restore_image_import_readonly.py.")
+            else:
+                print("  All archived image IDs already exist locally; image import skipped.")
+            missing_after = [
+                iid for iid in unique_ids
+                if run(["docker", "image", "inspect", "--format", "{{.Id}}", iid],
+                       timeout=30, check=False).returncode != 0
+            ]
+            if missing_after:
+                raise RuntimeError(
+                    "Step [1/6] image ID verification failed: " + str(len(missing_after)) +
+                    " of " + str(len(unique_ids)) +
+                    " original IDs unavailable after import. "
+                    "Run scripts/09_diagnose_restore_image_import_readonly.py."
+                )
+            print("  Original running Docker image IDs: verified in LOCAL image store.")
 
             print("[2/6] Create isolated Docker internal bridge and disposable volumes...")
             run(["docker", "network", "create", "--internal", "--driver", "bridge",
