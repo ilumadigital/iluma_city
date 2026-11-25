@@ -2,7 +2,7 @@ name: CITY checks
 on:
   pull_request:
   push:
-    branches: [main, feat/phase0-foundation, feat/city-auth-totp]
+    branches: [main, feat/phase0-foundation, feat/city-auth-totp, feat/city-leads-persistence]
 jobs:
   typecheck-and-build:
     runs-on: ubuntu-latest
