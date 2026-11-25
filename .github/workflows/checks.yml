@@ -14,6 +14,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: CITY Leads release-script syntax
+        run: |
+          bash -n scripts/city-hetzner-private-update.sh
+          bash -n scripts/city-hetzner-private-update-push.sh
+          node --check scripts/city-leads-cli.mjs
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: TypeScript
