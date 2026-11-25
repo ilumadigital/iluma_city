@@ -1,6 +1,7 @@
 // Run in the isolated CITY tools container, never against Finance/Keycloak.
 import { readFile } from "node:fs/promises";
-import { Pool } from "pg";
+import pg from "pg";
+const { Pool } = pg;
 
 const command = process.argv[2] ?? "";
 const raw = process.env.CITY_DATABASE_URL ?? "";
