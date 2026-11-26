@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
+import { assertRestrictedPool, getAuthPool } from '@/lib/city-db';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,6 +18,7 @@ function field(value: unknown, max: number): string | null {
 }
 
 async function authenticatedId(req: NextRequest): Promise<string | null> {
+  await assertRestrictedPool(getAuthPool());
   const { auth } = await import('@/lib/city-auth');
   const session = await auth.api.getSession({ headers: req.headers });
   return session?.user?.id ?? null;
