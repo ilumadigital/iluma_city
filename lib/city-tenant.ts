@@ -24,6 +24,14 @@ export async function withCityTenant<T>(
   const client = await getCityPool().connect();
   try {
     await client.query('BEGIN');
+    // Defense in depth: superusers and BYPASSRLS roles ignore tenant policies.
+    // Fail closed even if CITY_CRM_ENABLED was enabled by mistake.
+    const privilegeCheck = await client.query<{ rolsuper: boolean; rolbypassrls: boolean }>(
+      'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user'
+    );
+    if (privilegeCheck.rows.length !== 1 || privilegeCheck.rows[0].rolsuper || privilegeCheck.rows[0].rolbypassrls) {
+      throw new CityAccessError(503, 'CRM database role is not restricted');
+    }
     // Local to this transaction, cleared on COMMIT/ROLLBACK.
     await client.query("SELECT set_config('app.city_user_id',$1,true)", [authUserId]);
     const memberships = await client.query<Member>(
