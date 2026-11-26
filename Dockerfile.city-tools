@@ -11,5 +11,6 @@ COPY lib/city-mail.ts ./lib/city-mail.ts
 COPY scripts/city-auth-cli.ts ./scripts/city-auth-cli.ts
 COPY scripts/city-leads-cli.mjs ./scripts/city-leads-cli.mjs
 COPY db/0002_city_leads.sql ./db/0002_city_leads.sql
+COPY db/0003_city_quick_log.sql ./db/0003_city_quick_log.sql
 USER node
 CMD ["sh"]
