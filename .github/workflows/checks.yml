@@ -25,3 +25,36 @@ jobs:
         run: npm run typecheck
       - name: Build
         run: npm run build
+
+  city-database-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start disposable PostgreSQL 16 (no host ports)
+        run: docker run --detach --name city-schema-ci --env POSTGRES_PASSWORD=ci-local-only --env POSTGRES_DB=iluma_city postgres:16
+      - name: Wait for isolated database
+        run: |
+          for i in $(seq 1 45); do
+            if docker exec city-schema-ci pg_isready -U postgres -d iluma_city >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+      - name: Apply additive CITY migrations twice and validate organization isolation
+        run: |
+          docker exec city-schema-ci psql -U postgres -d iluma_city -v ON_ERROR_STOP=1 -c 'CREATE TABLE "user" (id text PRIMARY KEY, role text NOT NULL)'
+          docker cp db/0002_city_leads.sql city-schema-ci:/tmp/0002.sql
+          docker cp db/0003_city_quick_log.sql city-schema-ci:/tmp/0003.sql
+          docker cp tests/city-db-tenant-smoke.sql city-schema-ci:/tmp/smoke.sql
+          docker exec city-schema-ci psql -U postgres -d iluma_city -v ON_ERROR_STOP=1 -f /tmp/0002.sql
+          docker exec city-schema-ci psql -U postgres -d iluma_city -v ON_ERROR_STOP=1 -f /tmp/0002.sql
+          docker exec city-schema-ci psql -U postgres -d iluma_city -v ON_ERROR_STOP=1 -f /tmp/0003.sql
+          docker exec city-schema-ci psql -U postgres -d iluma_city -v ON_ERROR_STOP=1 -f /tmp/0003.sql
+          docker exec city-schema-ci psql -U postgres -d iluma_city -v ON_ERROR_STOP=1 -f /tmp/smoke.sql
+      - name: Remove disposable database
+        if: always()
+        run: docker rm -f city-schema-ci || true
