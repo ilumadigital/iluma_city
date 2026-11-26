@@ -26,7 +26,7 @@ export async function sendCityPasswordResetEmail({ to, url }: {
   const { user, pass, from, publicOrigin } = requireMailSettings();
   const reset = new URL(url);
   if (reset.origin !== publicOrigin ||
-      !/^\\/(?:api\\/auth\\/)?reset-password(?:\\/|$)/.test(reset.pathname)) {
+      !/^\/(?:api\/auth\/)?reset-password(?:\/|$)/.test(reset.pathname)) {
     throw new Error("Refusing a password reset link outside CITY.");
   }
   const transporter = nodemailer.createTransport({
