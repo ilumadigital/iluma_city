@@ -7,6 +7,7 @@ RUN npm install --no-audit --no-fund \
  && npm install --no-save --no-audit --no-fund auth@1.7.27
 COPY tsconfig.json ./
 COPY lib/auth.ts ./lib/auth.ts
+COPY lib/city-mail.ts ./lib/city-mail.ts
 COPY scripts/city-auth-cli.ts ./scripts/city-auth-cli.ts
 COPY scripts/city-leads-cli.mjs ./scripts/city-leads-cli.mjs
 COPY db/0002_city_leads.sql ./db/0002_city_leads.sql
