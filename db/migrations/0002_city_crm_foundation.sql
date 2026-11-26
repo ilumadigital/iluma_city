@@ -2,6 +2,23 @@
 -- Apply ONLY to CITY PostgreSQL after a verified backup and auth review.
 -- Does not modify public.user, public.session, Finance or BackStage.
 BEGIN;
+-- Provision these roles separately via reviewed ops, using secure credentials.
+-- Fail BEFORE creating tables if the runtime role is absent or privileged.
+DO $
+DECLARE candidate RECORD;
+BEGIN
+  FOR candidate IN
+    SELECT rolname, rolsuper, rolbypassrls FROM pg_roles
+    WHERE rolname IN ('city_auth_runtime', 'city_crm_runtime')
+  LOOP
+    IF candidate.rolsuper OR candidate.rolbypassrls THEN
+      RAISE EXCEPTION 'CITY runtime DB role % must not have SUPERUSER or BYPASSRLS', candidate.rolname;
+    END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM pg_roles WHERE rolname IN ('city_auth_runtime','city_crm_runtime')) <> 2 THEN
+    RAISE EXCEPTION 'Provision both least-privilege runtime roles before CRM migration';
+  END IF;
+END $;
 CREATE SCHEMA city_crm;
 
 CREATE TABLE city_crm.organizations (
@@ -107,5 +124,12 @@ CREATE POLICY city_leads_insert ON city_crm.leads FOR INSERT
 CREATE POLICY city_activities_tenant ON city_crm.activities FOR ALL
  USING (organization_id = NULLIF(current_setting('app.city_org_id',true),'')::uuid)
  WITH CHECK (organization_id = NULLIF(current_setting('app.city_org_id',true),'')::uuid);
+
+-- Minimal permissions for first leads GET/POST slice; no UPDATE/DELETE.
+-- The dedicated owner/migration identity is NOT used by the web app.
+GRANT USAGE ON SCHEMA city_crm TO city_crm_runtime;
+GRANT SELECT ON city_crm.organizations, city_crm.members,
+                city_crm.clients, city_crm.leads TO city_crm_runtime;
+GRANT INSERT ON city_crm.leads, city_crm.activities TO city_crm_runtime;
 
 COMMIT;
