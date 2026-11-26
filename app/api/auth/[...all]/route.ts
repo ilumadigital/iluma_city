@@ -7,6 +7,8 @@ async function run(req: NextRequest, method: 'GET' | 'POST') {
     return NextResponse.json({ error: 'Authentication not enabled' }, { status: 503 });
   }
   try {
+    const { getAuthPool, assertRestrictedPool } = await import('@/lib/city-db');
+    await assertRestrictedPool(getAuthPool());
     const { auth } = await import('@/lib/city-auth');
     const { toNextJsHandler } = await import('better-auth/next-js');
     const handlers = toNextJsHandler(auth);
