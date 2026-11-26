@@ -34,9 +34,13 @@ services:
     environment:
       CITY_DATABASE_URL: postgresql://city_user:${CITY_DB_PASSWORD:?CITY_DB_PASSWORD missing}@db:5432/iluma_city
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET missing}
-      BETTER_AUTH_URL: http://127.0.0.1:3006
+      BETTER_AUTH_URL: ${CITY_PUBLIC_ORIGIN:-http://127.0.0.1:3006}
       NEXT_TELEMETRY_DISABLED: "1"
       NODE_OPTIONS: "--max-old-space-size=512"
+      CITY_SMTP_ENABLED: ${CITY_SMTP_ENABLED:-false}
+      CITY_SMTP_USER: ${CITY_SMTP_USER:-}
+      CITY_SMTP_PASSWORD: ${CITY_SMTP_PASSWORD:-}
+      CITY_SMTP_FROM: ${CITY_SMTP_FROM:-}
     ports:
       - "127.0.0.1:3006:3000"
     mem_limit: 768m
@@ -61,7 +65,7 @@ services:
     environment:
       CITY_DATABASE_URL: postgresql://city_user:${CITY_DB_PASSWORD:?CITY_DB_PASSWORD missing}@db:5432/iluma_city
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET missing}
-      BETTER_AUTH_URL: http://127.0.0.1:3006
+      BETTER_AUTH_URL: ${CITY_PUBLIC_ORIGIN:-http://127.0.0.1:3006}
     stdin_open: true
     tty: true
     mem_limit: 512m
