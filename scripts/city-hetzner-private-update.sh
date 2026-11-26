@@ -14,6 +14,19 @@ docker image inspect "iluma-city-app:$oldtag" >/dev/null || die "Old rollback im
 docker image inspect "iluma-city-app:$newtag" >/dev/null || die "New app image missing."
 docker image inspect "iluma-city-tools:$newtag" >/dev/null || die "New tools image missing."
 docker compose --env-file .env -f compose.city-hetzner-private.yaml config --quiet
+# A public HTTPS Nginx gate was installed separately: never deploy a private app
+# whose running and intended Better Auth origins still point at loopback.
+origin="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' iluma-city-private-app-1 |
+  sed -n 's/^BETTER_AUTH_URL=//p')"
+[[ "$origin" == "https://city.iluma.gr" ]] ||
+  die "Current CITY Better Auth origin is not https://city.iluma.gr; STOP."
+configured_origin="$(docker compose --env-file .env -f compose.city-hetzner-private.yaml config --format json |
+  python3 -c 'import json,sys; x=json.load(sys.stdin); print(x["services"]["app"]["environment"].get("BETTER_AUTH_URL", ""))')"
+[[ "$configured_origin" == "https://city.iluma.gr" ]] ||
+  die "Remote CITY Compose would revert HTTPS origin; STOP."
+gate="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --noproxy '*' --max-time 10 --resolve city.iluma.gr:443:127.0.0.1 https://city.iluma.gr/login)"
+[[ "$gate" == "401" ]] ||
+  die "CITY HTTPS Basic Authentication gate must return 401; STOP."
 [[ "$(docker inspect -f '{{.State.Health.Status}}' iluma-city-private-db-1)" == healthy ]] || die "DB unhealthy."
 [[ "$(docker inspect -f '{{.State.Health.Status}}' iluma-city-private-app-1)" == healthy ]] || die "Existing app unhealthy."
 free_kb="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)"
