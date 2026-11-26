@@ -1,7 +1,7 @@
 import { betterAuth } from "better-auth";
 import { admin, twoFactor } from "better-auth/plugins";
 import { Pool } from "pg";
-import { sendCityPasswordResetEmail } from "@/lib/city-mail";
+import { sendCityPasswordResetEmail } from "./city-mail";
 
 function envConfig() {
   const secret = process.env.BETTER_AUTH_SECRET ?? "";
