@@ -23,6 +23,12 @@ try {
     const sql = await readFile(new URL("../db/0002_city_leads.sql", import.meta.url), "utf8");
     await client.query(sql);
     console.log("CITY LEADS MIGRATION: PASS (separate iluma_city database).");
+  } else if (command === "activities-migrate") {
+    const check = await client.query("SELECT to_regclass('public.city_leads') AS leads");
+    if (!check.rows[0]?.leads) throw new Error("Migrate CITY Leads first.");
+    const sql = await readFile(new URL("../db/0003_city_quick_log.sql", import.meta.url), "utf8");
+    await client.query(sql);
+    console.log("CITY QUICK LOG MIGRATION: PASS (isolated iluma_city).");
   } else if (command === "bootstrap") {
     const flag = process.argv[3] ?? "";
     const email = process.argv[4] ?? "";
