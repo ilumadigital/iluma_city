@@ -1,59 +1,9 @@
-import { NextResponse } from "next/server";
-import { getCityAuth } from "@/lib/auth";
 import { getCityDb } from "@/lib/city-db";
+import { authorizeCity as authorize, cityJson as respond, validCityOrigin as validOrigin, parseCityJson as parseJson } from "@/lib/city-api-security";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Actor = { userId: string; organizationId: string; role: string };
-const nocache = { "Cache-Control": "no-store" };
-function respond(data: unknown, status = 200) {
-  return NextResponse.json(data, { status, headers: nocache });
-}
-async function authorize(request: Request, write: boolean):
-  Promise<{ actor?: Actor; failure?: NextResponse }> {
-  const session = await getCityAuth().api.getSession({ headers: request.headers });
-  if (!session) return { failure: respond({ error: "Login required" }, 401) };
-  // Better Auth's 2FA flow issues a full session after the authenticator challenge.
-  if (session.user.twoFactorEnabled !== true) {
-    return { failure: respond({ error: "2FA required" }, 403) };
-  }
-  const result = await getCityDb().query(
-    "SELECT m.organization_id, m.role FROM city_organization_members m " +
-    "JOIN city_organizations o ON o.id=m.organization_id " +
-    "WHERE m.user_id=$1 AND o.slug='iluma'",
-    [session.user.id]
-  );
-  if (result.rowCount !== 1) {
-    return { failure: respond({ error: "CITY organization membership required" }, 403) };
-  }
-  const member = result.rows[0] as { organization_id: string; role: string };
-  if (write && !["owner", "admin"].includes(member.role)) {
-    return { failure: respond({ error: "Insufficient permissions" }, 403) };
-  }
-  return { actor: {
-    userId: session.user.id, organizationId: member.organization_id, role: member.role
-  } };
-}
-function validOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  const expected = process.env.BETTER_AUTH_URL;
-  return !!origin && !!expected && origin === expected;
-}
-async function parseJson(request: Request): Promise<Record<string, unknown> | null> {
-  if (!(request.headers.get("content-type") ?? "").startsWith("application/json")) return null;
-  const contentLength = Number(request.headers.get("content-length") ?? "0");
-  if (!Number.isSafeInteger(contentLength) || contentLength > 8192) return null;
-  const raw = await request.text();
-  if (raw.length > 8192) return null;
-  try {
-    const body: unknown = JSON.parse(raw);
-    if (body && typeof body === "object" && !Array.isArray(body)) {
-      return body as Record<string, unknown>;
-    }
-  } catch { /* invalid JSON */ }
-  return null;
-}
 const statuses = new Set(["new", "contacted", "qualified", "won", "lost"]);
 const sources = new Set(["manual", "referral", "website", "csv"]);
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
