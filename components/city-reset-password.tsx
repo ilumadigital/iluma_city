@@ -13,7 +13,10 @@ export function CityResetPassword() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setToken(params.get("token"));
+    const oneTimeToken = params.get("token");
+    setToken(oneTimeToken);
+    // Keep the reset token out of the address bar, history and accidental referrers.
+    if (oneTimeToken) window.history.replaceState({}, "", "/reset-password");
     if (params.get("error")) setMessage("Ο σύνδεσμος δεν είναι πλέον έγκυρος.");
   }, []);
 
