@@ -53,6 +53,7 @@ export function CityLogin() {
         {message && <p role="alert" className="city-auth-error">{message}</p>}
         <button disabled={busy} type="submit" className="city-auth-primary">{busy ? "Σύνδεση…" : "Συνέχεια"}</button>
       </form>
+      <Link href="/forgot-password" className="city-auth-text-link">Ξέχασες τον κωδικό σου;</Link>
       <p className="city-auth-note">Δεν χρησιμοποιείται Keycloak. Οι λογαριασμοί CITY είναι ανεξάρτητοι από το Finance.</p>
       <Link href="/" className="city-auth-text-link">Επιστροφή στο CITY</Link>
     </section>
