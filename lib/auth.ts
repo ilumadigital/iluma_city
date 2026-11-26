@@ -1,6 +1,7 @@
 import { betterAuth } from "better-auth";
 import { admin, twoFactor } from "better-auth/plugins";
 import { Pool } from "pg";
+import { sendCityPasswordResetEmail } from "@/lib/city-mail";
 
 function envConfig() {
   const secret = process.env.BETTER_AUTH_SECRET ?? "";
@@ -49,6 +50,10 @@ function createCityAuth() {
       enabled: true,
       disableSignUp: true,
       minPasswordLength: 12,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, url }) => {
+        await sendCityPasswordResetEmail({ to: user.email, url });
+      },
     },
     session: {
       expiresIn: 60 * 60 * 8,
