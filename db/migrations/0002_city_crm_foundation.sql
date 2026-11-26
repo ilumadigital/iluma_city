@@ -4,7 +4,7 @@
 BEGIN;
 -- Provision these roles separately via reviewed ops, using secure credentials.
 -- Fail BEFORE creating tables if the runtime role is absent or privileged.
-DO $
+DO $$
 DECLARE candidate RECORD;
 BEGIN
   FOR candidate IN
@@ -18,7 +18,7 @@ BEGIN
   IF (SELECT count(*) FROM pg_roles WHERE rolname IN ('city_auth_runtime','city_crm_runtime')) <> 2 THEN
     RAISE EXCEPTION 'Provision both least-privilege runtime roles before CRM migration';
   END IF;
-END $;
+END $$;
 CREATE SCHEMA city_crm;
 
 CREATE TABLE city_crm.organizations (
