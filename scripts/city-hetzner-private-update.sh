@@ -38,6 +38,8 @@ CITY_IMAGE_TAG="$newtag" docker compose --env-file .env -f compose.city-hetzner-
   --profile setup run --rm tools npm run city:leads:migrate
 CITY_IMAGE_TAG="$newtag" docker compose --env-file .env -f compose.city-hetzner-private.yaml \
   --profile setup run --rm tools npm run city:leads:bootstrap -- --email admin@iluma.gr
+CITY_IMAGE_TAG="$newtag" docker compose --env-file .env -f compose.city-hetzner-private.yaml \
+  --profile setup run --rm tools npm run city:activities:migrate
 
 change_tag() {
   NEW_TAG="$1" python3 - <<'PY'
