@@ -1,3 +1,48 @@
+## COMPLETE restricted-privilege staging 2FA challenge PASSED — 27 Nov 2026
+
+Operator ran end-to-end synthetic-login challenge using the exact live
+Next.js Docker image against isolated PostgreSQL staging, connected as
+`city_auth_stage` (non-SUPERUSER, no BYPASSRLS). The staged user had
+verified TOTP enabled and the staged secret was distinct from production.
+
+| Test | Observed |
+|---|---|
+| Password login | HTTP 200 |
+| twoFactorRedirect | true |
+| Challenge cookie received | true |
+| Full session before TOTP | false |
+| Protected `/api/city/me` before TOTP | HTTP 401 |
+| TOTP challenge verify | HTTP 200 |
+| Full session after TOTP | true |
+| Protected `/api/city/me` after TOTP | HTTP 200 |
+| Overall | `STAGING FULL LOGIN + 2FA: PASS` |
+
+**This validates the existing container's full sign-in/TOTP/session
+workflow with restricted staging privileges.** It does not prove
+production-session continuity at cutover, because staging used its own
+secret and cloned DB with synthetic user. Production still connects as
+`city_user` (SUPERUSER, BYPASSRLS) and needs reviewed remediation.
+
+### NEXT GATE — network-level production auth-role connection (READ ONLY)
+
+Run a short-lived PostgreSQL 16 `psql` client on the same Docker
+`iluma-city-private_default` network as the production Next.js app,
+prompting interactively for the `city_auth_app` password with `-W`.
+Connect to `db:5432/iluma_city` using `city_auth_app` and run only
+`SELECT current_user, current_database(), rolsuper, rolbypassrls` from
+`pg_roles`, checking both privilege flags false; optional SELECT count
+from public.user and city_crm schema-USAGE check. Do not print password
+or DSN, change live env/Compose, restart, or run migrations.
+
+Then inspect container Compose labels and configuration *file locations
+only*, never dump `docker compose config`, Docker environment values,
+`docker inspect .Config.Env`, secrets or raw config contents.
+
+Only after preflight: a reviewed backup+rollback plan for replacing
+`CITY_DATABASE_URL` to use `city_auth_app` with exact original auth
+secret and URL, limited authentication routes only; CRM remains OFF.
+
+---
 ## Staging TOTP enrollment verification PASSED — 27 Nov 2026
 
 Only on synthetic staged user and isolated stage app/database:
