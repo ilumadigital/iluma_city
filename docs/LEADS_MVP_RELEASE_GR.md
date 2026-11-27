@@ -34,19 +34,25 @@ persisted in PostgreSQL `city_crm.leads`.
    health=200, unauthenticated get-session=200 and protected API=401.
    Backup created, archive validated, rollback files retained locally.
    Do not repeat the cutover or casually invoke rollback.
-   Production browser login/session continuity has not been retested.
+   Production login/2FA continuity was subsequently operator-confirmed.
 2. **Next:** establish GitHub Actions deployment with immutable Git SHA
    images and rollback to the prior retained image. The code branch
    contains prior Compose config targeting `city_user`; **never overwrite
    the modified live Compose or auth secret with this older source file.**
 3. Deploy this branch on private staging, matching the same auth URL
    and version as current live. Test fresh login and TOTP.
-4. Provision `city_crm` org and first owner only once, separately,
-   after verified backup.
-5. Add **distinct** `CITY_CRM_DATABASE_URL` pointing to
-   `postgresql://city_crm_app:...@db:5432/iluma_city`.
-   `CITY_DATABASE_URL` must independently point to `city_auth_app`.
-   Ensure URI-percent-encoding of any reserved password characters.
+4. **DONE 2026-11-27:** the operator created one `ILUMA DIGITAL`
+   organization and one owner membership in production; SQL result:
+   `organizations=1`, `members=1`. Do not run bootstrap a second time.
+5. Provision the **root-only** host file
+   `/opt/iluma-city-private/.env.city-crm` (mode `0600`), containing
+   `CITY_CRM_DATABASE_URL=postgresql://city_crm_app:...@db:5432/iluma_city`
+   with percent-encoded credential. Never print or commit the URI.
+   The versioned `deploy/compose.city-crm.override.yaml` attaches this
+   env file to **only** the app and sets `CITY_CRM_ENABLED=true`.
+   Release workflow adds the override to the current post-cutover host
+   Compose using `docker compose -f base -f overlay`, leaving the
+   production base, auth secret, and database container untouched.
 6. Verify both DB identities as non-superuser and no BYPASSRLS.
 7. Enable `CITY_CRM_ENABLED=true` only after authenticated E2E:
    create Lead, reload UI, confirm persistence, reject invalid sessions
@@ -59,7 +65,7 @@ persisted in PostgreSQL `city_crm.leads`.
 environment values, passwords, recovery codes or session tokens belong
 in GitHub/chat.
 
-## CI/CD release workflow — proposed, not activated
+## CI/CD release workflow — versioned, not activated
 
 A single versioned workflow now lives at
 `.github/workflows/city-deploy.yml`:
@@ -71,14 +77,25 @@ A single versioned workflow now lives at
 - Runs TypeScript + Next build, creates `iluma-city-app:<git_sha_12>`,
   transfers image over pinned SSH, and deploys **only** the app using
   the existing post-cutover host Compose (never uploads old Compose).
+- Deploys only the version-controlled CRM overlay onto the host;
+  no credentials are included, and it does NOT overwrite the live base
+  Compose. Its CRM DSN is read solely from root-owned `.env.city-crm`.
 - Before touching the running app, insists on matching live auth
   secret/origin/URL, restricted `city_auth_app` and `city_crm_app` URLs,
   `CITY_CRM_ENABLED=true`, and at least one provisioned CRM owner.
 - Verifies container health + `/api/health`, attempts image-only
   rollback on failure. Image rollback is not a DB/config rollback.
-- It is **NOT** ready to run until the main-branch PR integration,
-  protected environment, SSH secrets, real CRM URL, and owner
-  bootstrap are completed.
+- Operator-confirmed owner bootstrap is complete. It is **NOT** ready
+  to run until the main-branch PR integration, protected environment,
+  SSH secrets, root-only CRM URL provisioning and staging acceptance.
 - Do not run the old ad hoc `city-auth-cutover.py` a second time;
   the completed production DB-user cutover is already verified.
+
+
+## Release PR towards main
+
+PR #13 (`https://github.com/ilumadigital/iluma_city/pull/13`) now targets
+`main` as a **draft** with Better Auth + Leads + CI/CD.
+TypeScript/build and isolated forced-RLS checks on PR #13 were reported
+successful before the overlay revision; rerun latest checks before merge.
 
