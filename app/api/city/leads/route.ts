@@ -32,7 +32,7 @@ function handleError(error: unknown) {
 }
 
 export async function GET(req: NextRequest) {
-  if (process.env.CITY_CRM_ENABLED !== 'true') return json({ error: 'CRM disabled' }, 503);
+  if (process.env.CITY_CRM_ENABLED !== 'true' || process.env.CITY_AUTH_ENABLED !== 'true') return json({ error: 'CRM disabled' }, 503);
   try {
     const userId = await authenticatedId(req);
     if (!userId) return json({ error: 'Unauthorized' }, 401);
@@ -50,7 +50,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (process.env.CITY_CRM_ENABLED !== 'true') return json({ error: 'CRM disabled' }, 503);
+  if (process.env.CITY_CRM_ENABLED !== 'true' || process.env.CITY_AUTH_ENABLED !== 'true') return json({ error: 'CRM disabled' }, 503);
   try {
     const userId = await authenticatedId(req);
     if (!userId) return json({ error: 'Unauthorized' }, 401);
