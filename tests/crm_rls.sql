@@ -1,0 +1,108 @@
+-- CI-only database security acceptance test.
+-- Run against an isolated throwaway PostgreSQL 16 database, never production.
+-- The current connection is test postgres superuser; SET ROLE tests restrictions.
+\set ON_ERROR_STOP on
+
+CREATE ROLE city_auth_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+CREATE ROLE city_crm_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+\i db/migrations/0002_city_crm_foundation.sql
+
+INSERT INTO city_crm.organizations (id,name) VALUES
+ ('11111111-1111-4111-8111-111111111111','Alpha'),
+ ('22222222-2222-4222-8222-222222222222','Beta');
+
+INSERT INTO city_crm.members (organization_id,auth_user_id,role) VALUES
+ ('11111111-1111-4111-8111-111111111111','alpha-sales','sales'),
+ ('11111111-1111-4111-8111-111111111111','alpha-viewer','viewer'),
+ ('22222222-2222-4222-8222-222222222222','beta-sales','sales');
+
+SET ROLE city_crm_runtime;
+
+-- No GUC context => cannot see any rows.
+DO $$
+DECLARE n bigint;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.leads;
+ IF n <> 0 THEN RAISE EXCEPTION 'No-context SELECT leaked % leads',n; END IF;
+END $$;
+
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-sales',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+
+INSERT INTO city_crm.leads
+ (organization_id,company_name,idempotency_key)
+VALUES ('11111111-1111-4111-8111-111111111111','Alpha Client','test-alpha-sales-0001');
+
+DO $$
+DECLARE n bigint;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.leads;
+ IF n <> 1 THEN RAISE EXCEPTION 'Expected 1 Alpha lead, found %',n; END IF;
+END $$;
+
+-- Ensure attempts to put a Beta row in an Alpha transaction are blocked.
+DO $$
+BEGIN
+ BEGIN
+  INSERT INTO city_crm.leads
+   (organization_id,company_name,idempotency_key)
+  VALUES ('22222222-2222-4222-8222-222222222222','Breach','test-alpha-cross-0002');
+  RAISE EXCEPTION 'Cross-org INSERT improperly succeeded';
+ EXCEPTION WHEN insufficient_privilege THEN
+  NULL; -- Expected RLS WITH CHECK rejection.
+ END;
+END $$;
+COMMIT;
+
+-- The tenant context must not survive the committed transaction.
+DO $$
+DECLARE n bigint;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.leads;
+ IF n <> 0 THEN RAISE EXCEPTION 'Context leaked across transactions'; END IF;
+END $$;
+
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-viewer',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+DO $$
+BEGIN
+ BEGIN
+  INSERT INTO city_crm.leads
+    (organization_id,company_name,idempotency_key)
+  VALUES ('11111111-1111-4111-8111-111111111111','Viewer blocked','test-viewer-denied-0003');
+  RAISE EXCEPTION 'Viewer INSERT improperly succeeded';
+ EXCEPTION WHEN insufficient_privilege THEN
+  NULL;
+ END;
+END $$;
+COMMIT;
+
+-- Another organization cannot read Alpha's lead.
+BEGIN;
+SELECT set_config('app.city_user_id','beta-sales',true);
+SELECT set_config('app.city_org_id','22222222-2222-4222-8222-222222222222',true);
+DO $$
+DECLARE n bigint;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.leads;
+ IF n <> 0 THEN RAISE EXCEPTION 'Cross-org SELECT leaked % rows',n; END IF;
+END $$;
+COMMIT;
+RESET ROLE;
+
+-- A separate auth DB role must not access the CRM tables at all.
+SET ROLE city_auth_runtime;
+DO $$
+BEGIN
+ BEGIN
+  PERFORM count(*) FROM city_crm.leads;
+  RAISE EXCEPTION 'Auth role could SELECT CRM leads';
+ EXCEPTION WHEN insufficient_privilege THEN
+  NULL;
+ END;
+END $$;
+RESET ROLE;
+
+\echo PASS: restricted CRM role, organization RLS and viewer read-only enforcement
