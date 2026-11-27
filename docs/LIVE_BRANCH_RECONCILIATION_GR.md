@@ -1,3 +1,34 @@
+## Stage actual-image restricted role HTTP compatibility PASSED — 27 Nov 2026
+
+Operator started the **exact live Docker image ID** as second staging-only
+Next.js container `iluma-city-stage-app` on `iluma-city-stage-net`, no
+host ports, no restart, with distinct stage auth secret and
+stage-only `CITY_DATABASE_URL` pointing to `city_auth_stage`.
+Actual DB verification from inside stage app: database `iluma_city_stage`,
+connected role `city_auth_stage`, `rolsuper=false`, `rolbypassrls=false`.
+
+Stage HTTP checks:
+- `/api/health` → 200
+- `/api/auth/get-session` without cookie → 200
+- `/api/city/me` without cookie → 401
+- synthetic invalid email/password sign-in → 401
+- Docker network internal-only, `PublishedPorts={}`, restart=`no`.
+
+This proves unprivileged DB connection works for basic live-image auth
+routes, NOT successful password login or TOTP/session continuity.
+Do not perform production cutover until synthetic test principal
+has authenticated and enrolled TOTP end-to-end on staging, and
+rollout/rollback are confirmed. Do NOT share credential contents.
+
+### Staging-only auth DDL inventory (read-only next gate)
+
+Query just `information_schema.columns` for `public."user"`,
+`public.account`, `public.twoFactor`; include column names, types,
+nullable flags, and presence of defaults only. Do not SELECT rows.
+This is necessary to construct a synthetic staging-only test identity
+without modifying any cloned production user or TOTP seed.
+
+---
 ## Restricted auth staging role PASSED — 27 Nov 2026
 
 Operator created a staging-only login `city_auth_stage` in isolated
