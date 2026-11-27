@@ -19,13 +19,18 @@ persisted in PostgreSQL `city_crm.leads`.
 - All non-Leads dashboards are still sample data.
 
 ## Remaining deployment gates
-1. Production still currently uses `CITY_DATABASE_URL` with
-   `city_user` (SUPERUSER, BYPASSRLS). Switch auth to `city_auth_app`
-   using the proven staging path *first*. Retain original
-   `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL`.
-2. Ensure effective Compose application config is identical to
-   currently running config except the intended DB-user cutover;
-   back up exact Compose files and original app image.
+1. **DONE 2026-11-27:** production auth connection cut over from privileged
+   `city_user` to restricted `city_auth_app`. Operator output confirmed
+   `CUTOVER SUCCESSFUL`, actual running DB identity
+   `city_auth_app`, `SUPERUSER=false`, `BYPASSRLS=false`,
+   health=200, unauthenticated get-session=200 and protected API=401.
+   Backup created, archive validated, rollback files retained locally.
+   Do not repeat the cutover or casually invoke rollback.
+   Production browser login/session continuity has not been retested.
+2. **Next:** establish GitHub Actions deployment with immutable Git SHA
+   images and rollback to the prior retained image. The code branch
+   contains prior Compose config targeting `city_user`; **never overwrite
+   the modified live Compose or auth secret with this older source file.**
 3. Deploy this branch on private staging, matching the same auth URL
    and version as current live. Test fresh login and TOTP.
 4. Provision `city_crm` org and first owner only once, separately,
