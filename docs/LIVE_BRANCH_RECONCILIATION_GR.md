@@ -1,3 +1,25 @@
+## Restricted auth staging role PASSED — 27 Nov 2026
+
+Operator created a staging-only login `city_auth_stage` in isolated
+`iluma-city-stage-pg16`, database `iluma_city_stage`.
+Actual client connection via the internal-only Docker network succeeded.
+Verified `rolsuper=false`, `rolbypassrls=false`, six auth tables present,
+and all six grant SELECT/INSERT/UPDATE/DELETE to this identity.
+Stage password was generated in a root-only env file, not shared.
+**Production still runs `CITY_DATABASE_URL` with privileged `city_user`;**
+no production changes have yet occurred.
+
+Next gate: run a *second isolated Next.js app container* from the exact
+live image ID, on the staging internal-only network, with a distinct
+staging Better Auth secret and `CITY_DATABASE_URL` pointing exclusively
+to staged `city_auth_stage` at `stage-db:5432/iluma_city_stage`.
+Do not mount prod directories, expose host ports, run auth migrations,
+or use real production Better Auth secret/passwords in the staging app.
+Test no-cookie session, `/api/city/me` 401, and a synthetic invalid
+sign-in request with no existing email, reporting response status only.
+Do not claim live 2FA compatibility from these tests alone.
+
+---
 ## Staging restore verified — 2026-11-27
 
 Operator executed isolated staging PostgreSQL restore on a Docker internal-only
