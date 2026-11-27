@@ -1,3 +1,46 @@
+## VERIFIED P0 runtime DB privilege exposure — 2026-11-27
+
+Operator ran a live readonly `pg` connection from the actual Next.js
+container using the existing `CITY_DATABASE_URL` (without printing URL).
+Result:
+```
+DATABASE: iluma_city
+CONNECTED ROLE: city_user
+SUPERUSER: true
+BYPASSRLS: true
+```
+
+Impact: The current preview app runs DB queries with PostgreSQL SUPERUSER
+and BYPASSRLS capabilities; any `city_crm` RLS guarantee is void if CRM
+queries are routed over this existing privileged pool. This does *not*
+mean unauthorized access has happened; it identifies a dangerous runtime
+configuration.
+
+### Non-negotiable remediation gates
+1. No deployment or use of the legacy `feat/city-leads-persistence` DB
+   helper because it explicitly enforces user `city_user`.
+2. Do not modify active `CITY_DATABASE_URL` or rotate auth secret
+   before staging has confirmed current Better Auth session and TOTP
+   compatibility on `city_auth_app`.
+3. Verify SELECT and write *privileges* for all 6 Better Auth tables
+   with the existing restricted `city_auth_app` identity. No writes in
+   production during preflight.
+4. Test the current auth source (branch `feat/city-auth-totp`,
+   Better Auth 1.7.27) on isolated staging against a restored copy
+   and restricted role, without exposing account/session/2FA secrets.
+5. Prepare two separate DSNs: `CITY_AUTH_DATABASE_URL` for
+   `city_auth_app`, `CITY_CRM_DATABASE_URL` for `city_crm_app`.
+   Ensure neither connection uses SUPERUSER/BYPASSRLS.
+6. Require verified session and 2FA, membership and RLS tenant context;
+   compare old and new route behavior before cutover, preserving
+   `BETTER_AUTH_SECRET`, URL, and existing cookies.
+7. Only after an explicit reviewed cutover, switch production
+   authentication off `city_user`; monitor errors; retain rollback.
+
+Do not claim production is fully RLS-isolated until the live app
+stops using its privileged connection for application queries.
+
+---
 # Critical source reconciliation: Live CITY vs GitHub branches (2026-11-27)
 
 ## Live HTTP + manifest observations
