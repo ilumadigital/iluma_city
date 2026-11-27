@@ -1,3 +1,31 @@
+## Staging auth schema inspection PASSED — 2026-11-27
+
+User-provided read-only `information_schema.columns` output confirms
+32 columns spanning Better Auth tables `account` (13), `twoFactor` (7),
+and `user` (12), with TEXT user/account IDs and expected
+credential-provider account model. The `account.updatedAt` column
+is NOT NULL with no default, as is `user.emailVerified`.
+No authentication data or secret values were exposed.
+
+### Synthetic login gate
+
+Use only `iluma-city-stage-app` and the staged DB `iluma_city_stage`,
+ensure exact DB role `city_auth_stage` without superuser/BYPASSRLS.
+Generate a fresh, random `@example.invalid` user and credential account
+**only in staging**. Better Auth normally owns password hashing;
+if populating synthetic rows directly, use an isolated test password
+and source-verified Better Auth 1.7.x default scrypt parameters
+`N=16384,r=16,p=1,dkLen=64`, `salt:hash` with NFKC, then
+**prove** it using the live image's actual sign-in endpoint.
+Store synthetic test credentials only in a root-readable file on
+the VPS (0600); do not print or paste them into chat.
+Verify unauthenticated 401, successful sign-in creates session,
+`get-session` resolves synthetic user, and `city/me` denies access
+until 2FA enrollment. The existing real staged user is never
+selected for login, edited, or reset.
+Any failure should stop and be diagnosed without touching production.
+
+---
 ## Stage actual-image restricted role HTTP compatibility PASSED — 27 Nov 2026
 
 Operator started the **exact live Docker image ID** as second staging-only
