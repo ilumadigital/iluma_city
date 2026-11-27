@@ -99,3 +99,31 @@ session/2FA compatibility and full browser-to-DB tests pass.
 - No creation of new users or organizations.
 - No public app deployment or changes to reverse proxy.
 - No Finance/BackStage integrations.
+
+### Important: introspection through the restricted LOGIN roles
+
+Postflight executed as the database administrator can use `has_table_privilege`
+against `city_crm.leads`; executing the same named-table lookup while logged
+in as `city_auth_app` raises `permission denied for schema city_crm`, because
+the auth role intentionally lacks schema USAGE. This is expected isolation,
+not a database login failure. Do **not** grant schema USAGE to make the test pass.
+
+Use these restricted-identity checks instead (password prompts handled by psql):
+
+```sql
+-- Run under city_auth_app (read only)
+SELECT current_user,
+  (SELECT count(*) FROM public."user") AS auth_users,
+  has_schema_privilege(current_user,'city_crm','USAGE') AS crm_schema_usage;
+-- Expected: city_auth_app, 1, false
+
+-- Run under city_crm_app (read only)
+SELECT current_user, current_setting('row_security') AS row_security,
+  (SELECT count(*) FROM city_crm.leads) AS visible_leads,
+  has_table_privilege(current_user,'public."user"','SELECT') AS can_read_auth_users;
+-- Expected: city_crm_app, on, 0 (no tenant), false
+```
+
+Do not interpret row counts alone as a complete proof of tenant isolation.
+CI RLS tests exercise two separate organizations and denied writes in a
+disposable PostgreSQL service.
