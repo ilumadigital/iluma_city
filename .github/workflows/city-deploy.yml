@@ -121,6 +121,47 @@ jobs:
           print('SAFE COMPOSE CONFIG: PASS')
           PY
 
+          # Check real database authentication without printing the DSN.
+          # Temporary container, no published ports, no production changes.
+          docker run --rm -i --network iluma-city-private_default \
+            --entrypoint node "iluma-city-app:$tag" -e '
+          const { Client } = require("pg");
+          let input = "";
+          process.stdin.setEncoding("utf8");
+          process.stdin.on("data", chunk => input += chunk);
+          process.stdin.on("end", async () => {
+            let client;
+            try {
+              const prefix = "CITY_CRM_DATABASE_URL=";
+              if (!input.startsWith(prefix) ||
+                  input.trimEnd().split("\n").length !== 1)
+                throw new Error("BAD_SECRET_FILE");
+              const url = input.slice(prefix.length).trim();
+              const parsed = new URL(url);
+              if (parsed.hostname !== "db" ||
+                  parsed.pathname !== "/iluma_city" ||
+                  decodeURIComponent(parsed.username) !== "city_crm_app")
+                throw new Error("WRONG_DB_TARGET");
+              client = new Client({ connectionString: url, connectionTimeoutMillis: 4000 });
+              await client.connect();
+              const identity = (await client.query(
+                "SELECT current_database() AS db,current_user AS role,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user"
+              )).rows[0];
+              if (identity?.db !== "iluma_city" ||
+                  identity?.role !== "city_crm_app" ||
+                  identity?.rolsuper !== false ||
+                  identity?.rolbypassrls !== false)
+                throw new Error("UNSAFE_DB_ROLE");
+              console.log("RESTRICTED CRM DB CONNECTION: PASS");
+            } catch {
+              console.error("STOP: CRM database credential or permission invalid");
+              process.exitCode = 1;
+            } finally {
+              await client?.end().catch(() => {});
+            }
+          });
+          ' < "$crm_env"
+
           owner_count="$(docker exec "$db" psql -X -U city_user -d iluma_city \
             -Atqc "SELECT count(*) FROM city_crm.members WHERE role='owner'")"
           [[ "$owner_count" =~ ^[1-9][0-9]*$ ]] || {
