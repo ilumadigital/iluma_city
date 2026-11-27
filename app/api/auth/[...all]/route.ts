@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 
 // Auth stays unavailable until current deployed auth schema and secrets are verified.
 async function run(req: NextRequest, method: 'GET' | 'POST') {
-  if (process.env.CITY_CRM_ENABLED !== 'true') {
+  if (process.env.CITY_AUTH_ENABLED !== 'true') {
     return NextResponse.json({ error: 'Authentication not enabled' }, { status: 503 });
   }
   try {
