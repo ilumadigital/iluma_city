@@ -1,3 +1,11 @@
+## Production login after DB-user cutover — OPERATOR CONFIRMED (2026-11-27)
+
+The operator explicitly confirmed that **normal production login with TOTP/2FA still works** following the successful live `CITY_DATABASE_URL` cutover from `city_user` to `city_auth_app`. This completes the production authentication continuity acceptance gate; no auth rollback is warranted.
+
+**Remaining MVP release tasks:** provision first CRM organization/owner, configure dedicated restricted `city_crm_app` CRM connection without modifying auth, verify Leads staging E2E, configure protected GitHub CD environment/secrets, merge/release PR #12. No new public ports or replacement of live post-cutover Compose with the repository's older template.
+
+---
+
 # ILUMA CITY — first real Leads delivery (do not blindly deploy)
 
 **Outcome:** after approved deployment, authenticated ILUMA user with 2FA
