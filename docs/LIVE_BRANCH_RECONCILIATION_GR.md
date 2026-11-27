@@ -1,3 +1,24 @@
+## Production Docker-network restricted auth connection PASSED — 2026-11-27
+
+User ran `postgres:16` psql client container on production Docker bridge
+`iluma-city-private_default` targeting `db:5432/iluma_city` using
+`city_auth_app` and its own password prompt. Results:
+- `current_database=iluma_city`, `current_user=city_auth_app`.
+- `rolsuper=false`, `rolbypassrls=false`.
+- `SELECT count(*) FROM public."user"` returned `1`.
+- `has_schema_privilege(current_user,'city_crm','USAGE')=false`.
+- Live Compose metadata: project `iluma-city-private`, service `app`,
+  working directory `/opt/iluma-city-private`, config
+  `/opt/iluma-city-private/compose.city-hetzner-private.yaml`.
+
+Production runtime STILL uses legacy `CITY_DATABASE_URL` as `city_user`
+(SUPERUSER/BYPASSRLS). Next step is READ-ONLY inspection of Compose
+effective app environment presence, DSN *username/db/host only*,
+and service-level env interpolation. Do not dump secrets or config.
+Need preserve original `BETTER_AUTH_SECRET`, URL and original production
+application image, with pre-cutover encrypted backup and rollback.
+
+---
 ## COMPLETE restricted-privilege staging 2FA challenge PASSED — 27 Nov 2026
 
 Operator ran end-to-end synthetic-login challenge using the exact live
