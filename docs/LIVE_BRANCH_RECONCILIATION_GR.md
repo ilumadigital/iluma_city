@@ -1,3 +1,23 @@
+## Staging 2FA TOTP enrollment prepared — verified 27 Nov 2026
+
+On isolated `iluma-city-stage-app`, synthetic staging user identity
+and session were verified; POST `/api/auth/two-factor/enable`
+returned HTTP 200 and both a TOTP URI and recovery codes.
+Secrets were written only to `/root/.iluma-city-stage-test-totp.json`
+with `0600 root` permissions, never printed or shared.
+
+**Not yet completed:** confirm TOTP enrollment with the
+`/api/auth/two-factor/verify-totp` endpoint, assert staging
+`user.twoFactorEnabled=true` and `twoFactor.verified=true`,
+then test fresh sign-in returning a TOTP challenge and challenge
+verification issuing a full session. Keep `trustDevice=false`.
+
+Use only the synthetic test user, private staging network and
+staging-only DB; never print TOTP secrets, codes, cookie values
+or recovery codes. Better Auth docs explain that TOTP enrollment
+normally needs explicit verification before 2FA is enabled.
+
+---
 ## Synthetic staging password login and 2FA gate PASSED — 27 Nov 2026
 
 Operator created a fresh synthetic user exclusively in `iluma_city_stage`
