@@ -50,3 +50,27 @@ persisted in PostgreSQL `city_crm.leads`.
 **Release deliberately not yet authorized by this draft PR.** No production
 environment values, passwords, recovery codes or session tokens belong
 in GitHub/chat.
+
+## CI/CD release workflow — proposed, not activated
+
+A single versioned workflow now lives at
+`.github/workflows/city-deploy.yml`:
+
+- Manual `workflow_dispatch` on `main` only; use a protected GitHub
+  environment named `production` with required reviewer approval.
+- Requires GitHub Environment secrets `CITY_DEPLOY_HOST`,
+  `CITY_DEPLOY_SSH_KEY`, and `CITY_DEPLOY_KNOWN_HOSTS`.
+- Runs TypeScript + Next build, creates `iluma-city-app:<git_sha_12>`,
+  transfers image over pinned SSH, and deploys **only** the app using
+  the existing post-cutover host Compose (never uploads old Compose).
+- Before touching the running app, insists on matching live auth
+  secret/origin/URL, restricted `city_auth_app` and `city_crm_app` URLs,
+  `CITY_CRM_ENABLED=true`, and at least one provisioned CRM owner.
+- Verifies container health + `/api/health`, attempts image-only
+  rollback on failure. Image rollback is not a DB/config rollback.
+- It is **NOT** ready to run until the main-branch PR integration,
+  protected environment, SSH secrets, real CRM URL, and owner
+  bootstrap are completed.
+- Do not run the old ad hoc `city-auth-cutover.py` a second time;
+  the completed production DB-user cutover is already verified.
+
