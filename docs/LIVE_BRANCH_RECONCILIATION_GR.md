@@ -1,3 +1,19 @@
+## Staging restore verified — 2026-11-27
+
+Operator executed isolated staging PostgreSQL restore on a Docker internal-only
+bridge `iluma-city-stage-net` with container `iluma-city-stage-pg16`, no published
+ports, restart policy `no`. Verified staging DB `iluma_city_stage` includes
+six auth tables, one user, six sessions, one 2FA row, and *no* `city_crm` schema
+(source was the verified pre-CRM migration backup).
+
+Next step is a new staging-only `city_auth_stage` LOGIN role with separate
+random password saved in a root-only permissions-restricted env file,
+granting DML solely on six authentication tables. Verify it as a client
+on the internal Docker network using the locally available PostgreSQL 16
+image. Do not run Better Auth migrations, use production passwords,
+or modify production roles, databases, app image, or environment.
+
+---
 ## Staging resources gate passed — 27 Nov 2026
 
 Operator reports VPS `/` 75 GiB, 31 GiB used, 42 GiB free (43%);
