@@ -1,3 +1,58 @@
+## Additional local live HTTP evidence — 27 Nov 2026
+
+Using direct HTTP requests inside `iluma-city-private-app-1` without cookies:
+
+| Route | HTTP | Content-Type / shape |
+|---|---:|---|
+| `/api/auth/get-session` | 200 | application/json, JSON null |
+| `/api/health` | 200 | application/json, object status/app/mode |
+| `/api/city/leads` | 404 | text/html |
+| `/api/__iluma_absent_route_probe_8294` | 404 | text/html |
+
+The get-session endpoint exists, is distinct from unknown routes,
+and returns no authenticated session when no cookies are supplied.
+This is consistent with Better Auth but does not establish the installed
+Better Auth version, plugin configuration, session validity, or 2FA flow.
+**DO NOT replace or disable the active auth handler with PR #11's
+new independently feature-gated handler until deployed code is inspected.**
+
+### Read-only dependency and route manifest fingerprint
+
+Collect module versions and route *names only* from the running app:
+
+```bash
+docker exec -i iluma-city-private-app-1 node <<'NODE'
+const fs=require('node:fs'), path=require('node:path');
+for(const name of ['better-auth','next','pg']){
+  try{
+    let dir=path.dirname(require.resolve(name)), found=false;
+    while(dir!==path.dirname(dir)){
+      const file=path.join(dir,'package.json');
+      if(fs.existsSync(file)){
+        const pkg=JSON.parse(fs.readFileSync(file,'utf8'));
+        if(pkg.name===name){console.log(name, pkg.version);found=true;break;}
+      }
+      dir=path.dirname(dir);
+    }
+    if(!found)console.log(name,'RESOLVED_VERSION_UNKNOWN');
+  }catch(e){console.log(name,'NOT_RESOLVABLE_FROM_CONTAINER_CWD');}
+}
+for(const f of ['/app/.next/server/app-paths-manifest.json',
+                 '/app/.next/server/app-path-routes-manifest.json']){
+  if(!fs.existsSync(f)){console.log(path.basename(f),'NOT_FOUND');continue;}
+  try{
+    const manifest=JSON.parse(fs.readFileSync(f,'utf8'));
+    console.log(path.basename(f), 'AUTH/CRM KEYS:',
+      Object.keys(manifest).filter(k=>/auth|city|health/.test(k)).slice(0,25).join(','));
+  }catch(e){console.log(path.basename(f),'UNREADABLE');}
+}
+NODE
+```
+
+Never print environment variable values, cookie/session payloads, database
+connection strings, auth secrets, 2FA secrets or compiled server bundle.
+
+---
 # Stop gate — Deployed CITY auth endpoint/source parity (27 Nov 2026)
 
 ## Evidence
