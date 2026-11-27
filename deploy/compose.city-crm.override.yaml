@@ -1,0 +1,9 @@
+# Versioned production CRM feature overlay.
+# Use WITH the host's already-cut-over Compose; never replace the host base file.
+# The root-owned env_file exists ONLY on Hetzner; no credentials in GitHub.
+services:
+  app:
+    env_file:
+      - /opt/iluma-city-private/.env.city-crm
+    environment:
+      CITY_CRM_ENABLED: "true"
