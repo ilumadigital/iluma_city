@@ -1,0 +1,40 @@
+name: CRM PostgreSQL isolation tests
+on:
+  pull_request:
+    paths:
+      - "db/migrations/**"
+      - "tests/crm_rls.sql"
+      - ".github/workflows/crm-db.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  postgres-rls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: iluma_city_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d iluma_city_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 8
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGDATABASE: iluma_city_test
+      PGUSER: postgres
+      PGPASSWORD: test-only-password
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check PostgreSQL client
+        run: psql --version
+      - name: Test tenant isolation and privileges
+        run: psql -X -v ON_ERROR_STOP=1 -f tests/crm_rls.sql

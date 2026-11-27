@@ -1,0 +1,195 @@
+name: CITY production release
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iluma-city-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test and build
+        run: |
+          npm install --no-audit --no-fund
+          npm run typecheck
+          npm run build
+      - name: Build immutable SHA image
+        run: |
+          set -Eeuo pipefail
+          docker build --tag "iluma-city-app:${GITHUB_SHA::12}" .
+      - name: SSH with pinned host key
+        env:
+          DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
+          DEPLOY_KEY: ${{ secrets.CITY_DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.CITY_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_KEY" && test -n "$DEPLOY_KNOWN_HOSTS"
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_city
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_city ~/.ssh/known_hosts
+          ssh-keygen -F "$DEPLOY_HOST" -f ~/.ssh/known_hosts >/dev/null
+      - name: Load image onto Hetzner (no live changes)
+        env:
+          DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
+        run: |
+          set -Eeuo pipefail
+          docker save "iluma-city-app:${GITHUB_SHA::12}" |
+            ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+              "root@$DEPLOY_HOST" docker load >/dev/null
+      - name: Install version-controlled CRM Compose overlay
+        env:
+          DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
+        run: |
+          set -Eeuo pipefail
+          scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            deploy/compose.city-crm.override.yaml \
+            "root@$DEPLOY_HOST:/opt/iluma-city-private/compose.city-crm.override.yaml"
+          ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "root@$DEPLOY_HOST" \
+            'chmod 600 /opt/iluma-city-private/compose.city-crm.override.yaml'
+      - name: Release app with image-only rollback
+        env:
+          DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
+        run: |
+          set -Eeuo pipefail
+          ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "root@$DEPLOY_HOST" "bash -s -- '${GITHUB_SHA::12}'" <<'REMOTE'
+          set -Eeuo pipefail
+          tag="$1"
+          [[ "$tag" =~ ^[a-f0-9]{12}$ ]]
+          cfg=/opt/iluma-city-private/compose.city-hetzner-private.yaml
+          overlay=/opt/iluma-city-private/compose.city-crm.override.yaml
+          crm_env=/opt/iluma-city-private/.env.city-crm
+          app=iluma-city-private-app-1
+          db=iluma-city-private-db-1
+          test "$(id -u)" -eq 0
+          test -s "$cfg" && test -s "$overlay" && test -s "$crm_env"
+          test ! -L "$crm_env"
+          test "$(stat -c %a "$crm_env")" = 600
+          test "$(stat -c %U "$crm_env")" = root
+          docker image inspect "iluma-city-app:$tag" >/dev/null
+          old="$(docker inspect -f '{{.Config.Image}}' "$app")"
+          case "$old" in iluma-city-app:*) previous="${old#iluma-city-app:}" ;; *) echo 'STOP: unexpected image'; exit 1 ;; esac
+          docker image inspect "$old" >/dev/null
+
+          # Existing post-cutover Compose is authoritative. Never overwrite it.
+          CITY_IMAGE_TAG="$tag" python3 - "$cfg" "$overlay" "$app" <<'PY'
+          import json, os, subprocess, sys
+          from urllib.parse import urlsplit, unquote
+          cfg, overlay, app = sys.argv[1:]
+          data = json.loads(subprocess.check_output(
+              ['docker','compose','-f',cfg,'-f',overlay,'config','--format','json'],
+              stderr=subprocess.DEVNULL
+          ))
+          service = data['services']['app']
+          env = service.get('environment') or {}
+          if isinstance(env, list):
+              env = dict(x.split('=', 1) for x in env if '=' in x)
+          live = json.loads(subprocess.check_output(
+              ['docker','inspect',app],stderr=subprocess.DEVNULL
+          ))[0]
+          old_env = dict(x.split('=',1) for x in live['Config']['Env'] if '=' in x)
+          for key in ('CITY_DATABASE_URL','BETTER_AUTH_SECRET','BETTER_AUTH_URL'):
+              if not env.get(key) or env[key] != old_env.get(key):
+                  raise SystemExit('STOP: live auth config does not match Compose')
+          for key, username in (('CITY_DATABASE_URL','city_auth_app'),
+                                ('CITY_CRM_DATABASE_URL','city_crm_app')):
+              p = urlsplit(env.get(key, ''))
+              if p.scheme not in ('postgres','postgresql') or p.hostname != 'db' \
+                 or p.path != '/iluma_city' or unquote(p.username or '') != username:
+                  raise SystemExit('STOP: required restricted DB role missing')
+          if str(env.get('CITY_CRM_ENABLED')).lower() != 'true':
+              raise SystemExit('STOP: CRM not enabled in Compose')
+          if service.get('image') != 'iluma-city-app:' + os.environ['CITY_IMAGE_TAG']:
+              raise SystemExit('STOP: release image mismatch')
+          print('SAFE COMPOSE CONFIG: PASS')
+          PY
+
+          # Check real database authentication without printing the DSN.
+          # Temporary container, no published ports, no production changes.
+          docker run --rm -i --network iluma-city-private_default \
+            --entrypoint node "iluma-city-app:$tag" -e '
+          const { Client } = require("pg");
+          let input = "";
+          process.stdin.setEncoding("utf8");
+          process.stdin.on("data", chunk => input += chunk);
+          process.stdin.on("end", async () => {
+            let client;
+            try {
+              const prefix = "CITY_CRM_DATABASE_URL=";
+              if (!input.startsWith(prefix) ||
+                  input.trimEnd().split("\n").length !== 1)
+                throw new Error("BAD_SECRET_FILE");
+              const url = input.slice(prefix.length).trim();
+              const parsed = new URL(url);
+              if (parsed.hostname !== "db" ||
+                  parsed.pathname !== "/iluma_city" ||
+                  decodeURIComponent(parsed.username) !== "city_crm_app")
+                throw new Error("WRONG_DB_TARGET");
+              client = new Client({ connectionString: url, connectionTimeoutMillis: 4000 });
+              await client.connect();
+              const identity = (await client.query(
+                "SELECT current_database() AS db,current_user AS role,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user"
+              )).rows[0];
+              if (identity?.db !== "iluma_city" ||
+                  identity?.role !== "city_crm_app" ||
+                  identity?.rolsuper !== false ||
+                  identity?.rolbypassrls !== false)
+                throw new Error("UNSAFE_DB_ROLE");
+              console.log("RESTRICTED CRM DB CONNECTION: PASS");
+            } catch {
+              console.error("STOP: CRM database credential or permission invalid");
+              process.exitCode = 1;
+            } finally {
+              await client?.end().catch(() => {});
+            }
+          });
+          ' < "$crm_env"
+
+          owner_count="$(docker exec "$db" psql -X -U city_user -d iluma_city \
+            -Atqc "SELECT count(*) FROM city_crm.members WHERE role='owner'")"
+          [[ "$owner_count" =~ ^[1-9][0-9]*$ ]] || {
+            echo 'STOP: CRM owner not provisioned'; exit 1;
+          }
+
+          deploy_started=0
+          rollback() {
+            status=$?
+            trap - ERR
+            if [ "$deploy_started" = 1 ]; then
+              echo 'ROLLING BACK PREVIOUS CITY IMAGE'
+              CITY_IMAGE_TAG="$previous" docker compose -f "$cfg" \
+                up -d --no-deps --no-build app ||
+                echo 'CRITICAL: image rollback command failed'
+            fi
+            exit "$status"
+          }
+          trap rollback ERR
+          deploy_started=1
+          CITY_IMAGE_TAG="$tag" docker compose -f "$cfg" -f "$overlay" up -d --no-deps --no-build app
+          healthy=0
+          for i in $(seq 1 30); do
+            state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$app")"
+            if [ "$state" = healthy ]; then healthy=1; break; fi
+            sleep 3
+          done
+          test "$healthy" = 1
+          curl -fsS --max-time 8 http://127.0.0.1:3006/api/health >/dev/null
+          echo "CITY RELEASE SUCCESS: iluma-city-app:$tag"
+          REMOTE

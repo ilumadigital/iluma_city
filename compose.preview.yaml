@@ -1,4 +1,6 @@
-# PRIVATE LOCAL PREVIEW ONLY; no auth or persistent database.
+# PRIVATE LOCAL PREVIEW ONLY; no CITY_DATABASE_URL or BETTER_AUTH_SECRET configured here.
+# UI cannot authenticate until a separate CITY Postgres and secrets are provided.
+# Not for Internet-facing production; use a dedicated auth-enabled Compose deployment.
 name: iluma-city-preview
 services:
   app:
