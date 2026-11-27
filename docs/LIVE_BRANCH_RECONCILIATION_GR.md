@@ -1,3 +1,24 @@
+## Production auth least-privilege cutover SUCCESSFUL — 2026-11-27
+
+The operator executed the already-created `/root/city-auth-cutover.py`
+despite the intervening recommendation to avoid ad hoc scripts. Verified output:
+`CUTOVER SUCCESSFUL`, actual running DB identity `city_auth_app`
+(SUPERUSER=false, BYPASSRLS=false), health HTTP 200,
+unauthenticated get-session HTTP 200, unauthenticated protected API
+HTTP 401. Backups and rollback created/validated by operator output.
+Rollback path remains held privately on server; **do not run unless
+an actual fault is observed**. This does not prove existing browser
+sessions after cutover; authenticated production login remains to be
+verified naturally as part of release. The source Compose remains
+outdated and must NOT overwrite the host post-cutover Compose.
+
+GitHub draft PR #12 now contains a single manual-release workflow
+`.github/workflows/city-deploy.yml` (targeting `main`, requiring
+protected production environment and SSH secrets). CD is proposed
+and not yet active; there has been no new production Leads deployment.
+
+---
+
 ## Production Docker-network restricted auth connection PASSED — 2026-11-27
 
 User ran `postgres:16` psql client container on production Docker bridge
