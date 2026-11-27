@@ -1,3 +1,24 @@
+## Staging TOTP enrollment verification PASSED — 27 Nov 2026
+
+Only on synthetic staged user and isolated stage app/database:
+- TOTP enrollment record found;
+- synthetic password login HTTP 200;
+- TOTP verification `POST /api/auth/two-factor/verify-totp` HTTP 200;
+- `public."user"."twoFactorEnabled"=true`;
+- matching `public."twoFactor".verified=true`;
+- `STAGING TOTP VERIFICATION: PASS`.
+
+No production rows or sessions were changed; no TOTP secrets or codes
+were shared. TOTP URI and backup codes remain in root-owned 0600 files.
+
+**Next independent gate:** fresh password sign-in for the same synthetic
+user must return `twoFactorRedirect=true` and temporary challenge cookie;
+no usable session or `/api/city/me` access before TOTP;
+successful second-factor verification must mint full session whose
+user ID matches the synthetic user and unlock `/api/city/me`.
+Keep `trustDevice=false`; never print bearer/cookie/TOTP details.
+
+---
 ## Staging 2FA TOTP enrollment prepared — verified 27 Nov 2026
 
 On isolated `iluma-city-stage-app`, synthetic staging user identity
