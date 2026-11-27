@@ -1,3 +1,39 @@
+## Live restricted-login smoke test — 27 Nov 2026
+
+The operator ran read-only PostgreSQL SQL against actual `city_auth_app`
+and `city_crm_app` accounts (not their NOLOGIN group roles):
+
+- city_auth_app: `auth_users=1`, `can_access_crm_schema=f`.
+- city_crm_app: `row_security=on`, `visible_leads=0` without tenant context,
+  `can_read_auth_users=f`.
+- A previous query invoking `has_table_privilege('city_crm.leads')` as auth
+  role raised `permission denied for schema city_crm`. This is expected;
+  the corrected schema-access check succeeded. Do NOT grant schema access.
+
+**Still not verified:** active Next.js auth version/config, Better Auth
+secret continuity, actual browser session/2FA compatibility, application
+process credentials, and protected end-to-end POST/GET Leads.
+
+### Next read-only check: only configuration presence, never values
+
+```bash
+docker exec iluma-city-private-app-1 node -e '
+for (const key of [
+  "BETTER_AUTH_SECRET", "BETTER_AUTH_URL",
+  "CITY_AUTH_DATABASE_URL", "CITY_CRM_DATABASE_URL",
+  "CITY_CRM_ENABLED", "AUTH_SECRET", "DATABASE_URL",
+  "NEXT_PUBLIC_APP_ORIGIN"
+]) console.log(key + ": " + (process.env[key] ? "SET" : "NOT SET"));
+'
+```
+
+This only inspects environment variables passed to docker exec, not
+necessarily the live process's entire runtime configuration. Absence
+does not prove an older authentication service isn't running elsewhere.
+Do not print `/proc/*/environ`, secret values, passwords, session tokens,
+or raw `.env` files. Feature flag must stay OFF until verified.
+
+---
 # Production migration result — 27 Nov 2026
 
 Operator-confirmed execution on Hetzner `iluma-city-private-db-1`, database `iluma_city`:
