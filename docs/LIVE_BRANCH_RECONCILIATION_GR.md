@@ -1,3 +1,40 @@
+## Auth least-privilege permission gate PASSED — 27 Nov 2026
+
+Operator authenticated as the REAL `city_auth_app` LOGIN role against
+database `iluma_city` and verified:
+
+- `current_user=city_auth_app` and `current_database=iluma_city`.
+- `has_schema_privilege(current_user,'city_crm','USAGE')=false`.
+- All six Better Auth tables (`account`, `rateLimit`, `session`,
+  `twoFactor`, `user`, `verification`) return true for each of
+  SELECT, INSERT, UPDATE, DELETE.
+- No production rows were modified (SELECT-only test).
+
+This proves DML permissions needed for the reviewed tables; it does not
+yet demonstrate Better Auth 1.7.27 runtime/session/2FA compatibility.
+
+### Next: isolated staging authentication compatibility
+
+1. Keep the live image and `CITY_DATABASE_URL` untouched during testing;
+   the existing live DSN uses `city_user` SUPERUSER/BYPASSRLS.
+2. Use an isolated PostgreSQL 16 clone from an authenticated, verified
+   backup (do not transfer decrypted backups through chat or GitHub).
+3. Recreate least-privilege `city_auth_app` only in the staging
+   PostgreSQL cluster with a separate staging password.
+4. Run the existing `feat/city-auth-totp` source (Better Auth 1.7.27;
+   plugins admin+twoFactor) on private staging, point its `CITY_DATABASE_URL`
+   at staged `city_auth_app` rather than `city_user`, and preserve
+   matching config only within the isolated staging test.
+5. Validate DB queries, login/password and TOTP, invalid/no-cookie 401,
+   session expiry, rate limit behavior, read/write privileges and
+   shutdown/rollback. Do not run automatic Better Auth schema migrations.
+6. Only after tests pass, plan a backup + immutable image +
+   environment cutover and health verification with immediate rollback.
+
+**Important:** The six-grants test is now complete. No new live database
+schema migration or user/role changes are required at this stage.
+
+---
 ## VERIFIED P0 runtime DB privilege exposure — 2026-11-27
 
 Operator ran a live readonly `pg` connection from the actual Next.js
