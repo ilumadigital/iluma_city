@@ -52,6 +52,17 @@ jobs:
           docker save "iluma-city-app:${GITHUB_SHA::12}" |
             ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
               "root@$DEPLOY_HOST" docker load >/dev/null
+      - name: Install version-controlled CRM Compose overlay
+        env:
+          DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
+        run: |
+          set -Eeuo pipefail
+          scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            deploy/compose.city-crm.override.yaml \
+            "root@$DEPLOY_HOST:/opt/iluma-city-private/compose.city-crm.override.yaml"
+          ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "root@$DEPLOY_HOST" \
+            'chmod 600 /opt/iluma-city-private/compose.city-crm.override.yaml'
       - name: Release app with image-only rollback
         env:
           DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
@@ -63,22 +74,27 @@ jobs:
           tag="$1"
           [[ "$tag" =~ ^[a-f0-9]{12}$ ]]
           cfg=/opt/iluma-city-private/compose.city-hetzner-private.yaml
+          overlay=/opt/iluma-city-private/compose.city-crm.override.yaml
+          crm_env=/opt/iluma-city-private/.env.city-crm
           app=iluma-city-private-app-1
           db=iluma-city-private-db-1
           test "$(id -u)" -eq 0
-          test -s "$cfg"
+          test -s "$cfg" && test -s "$overlay" && test -s "$crm_env"
+          test ! -L "$crm_env"
+          test "$(stat -c %a "$crm_env")" = 600
+          test "$(stat -c %U "$crm_env")" = root
           docker image inspect "iluma-city-app:$tag" >/dev/null
           old="$(docker inspect -f '{{.Config.Image}}' "$app")"
           case "$old" in iluma-city-app:*) previous="${old#iluma-city-app:}" ;; *) echo 'STOP: unexpected image'; exit 1 ;; esac
           docker image inspect "$old" >/dev/null
 
           # Existing post-cutover Compose is authoritative. Never overwrite it.
-          CITY_IMAGE_TAG="$tag" python3 - "$cfg" "$app" <<'PY'
+          CITY_IMAGE_TAG="$tag" python3 - "$cfg" "$overlay" "$app" <<'PY'
           import json, os, subprocess, sys
           from urllib.parse import urlsplit, unquote
-          cfg, app = sys.argv[1:]
+          cfg, overlay, app = sys.argv[1:]
           data = json.loads(subprocess.check_output(
-              ['docker','compose','-f',cfg,'config','--format','json'],
+              ['docker','compose','-f',cfg,'-f',overlay,'config','--format','json'],
               stderr=subprocess.DEVNULL
           ))
           service = data['services']['app']
@@ -125,7 +141,7 @@ jobs:
           }
           trap rollback ERR
           deploy_started=1
-          CITY_IMAGE_TAG="$tag" docker compose -f "$cfg" up -d --no-deps --no-build app
+          CITY_IMAGE_TAG="$tag" docker compose -f "$cfg" -f "$overlay" up -d --no-deps --no-build app
           healthy=0
           for i in $(seq 1 30); do
             state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$app")"
