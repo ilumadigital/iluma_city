@@ -1,3 +1,21 @@
+# Production migration result — 27 Nov 2026
+
+Operator-confirmed execution on Hetzner `iluma-city-private-db-1`, database `iluma_city`:
+- Exact SQL file checksum validated in shell before execution.
+- New pre-migration logical backup created and archive table-of-contents checked.
+- One-time migration committed successfully (`BEGIN` ... `COMMIT`).
+- Exactly five `city_crm` tables: activities, clients, leads, members, organizations.
+- `relrowsecurity=true` and `relforcerowsecurity=true` for all five tables.
+- `city_crm_app` has USAGE on schema and INSERT on `city_crm.leads`.
+- `city_auth_app` does NOT have SELECT on `city_crm.leads`.
+- Existing auth tables were not targeted by this migration.
+
+**DO NOT REAPPLY migration**. Feature remains disabled. No verification yet
+of full app-to-DB credentials, real auth session / 2FA compatibility or
+API-to-database E2E flow. Next: read-only smoke test using each restricted
+LOGIN account. Do not touch Finance, Keycloak, BackStage, or public auth rows.
+
+---
 # ILUMA CITY — Controlled CRM schema migration runbook (27 Nov 2026)
 
 ## Verified from the Hetzner DB operator
