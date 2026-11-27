@@ -1,3 +1,32 @@
+## Synthetic staging password login and 2FA gate PASSED — 27 Nov 2026
+
+Operator created a fresh synthetic user exclusively in `iluma_city_stage`
+(not a copied production user), using a Better Auth compatible scrypt
+credential, in the isolated stage backend and DB with least-privileged
+`city_auth_stage`. Verified:
+
+- synthetic user created;
+- password sign-in HTTP 200;
+- `/api/auth/get-session` HTTP 200 with session user ID matching synthetic user;
+- `/api/city/me` HTTP 403 *before* enrolling 2FA;
+- staging test credentials file `/root/.iluma-city-stage-test-user.json`
+  root-owned permissions 0600; no passwords/session cookies shared.
+
+This proves working password hashing and session creation using
+the production image with unprivileged staging DB access; does not
+yet prove TOTP enrollment/challenge or production session continuity.
+
+### Next TOTP stage
+Use only synthetic staged identity, verify no existing TOTP record and
+`twoFactorEnabled=false`, perform `POST /api/auth/two-factor/enable`
+with staged signed-in cookie and synthetic password. Confirm
+`totpURI` present without printing, and store temporary TOTP URI
+and backup codes only in root-owned 0600 file, never chat/logs.
+Default `skipVerificationOnEnable=false` means second step required.
+Version-sensitive `verify-totp` enrollment behavior must be tested
+separately before claiming complete 2FA integration.
+
+---
 ## Staging auth schema inspection PASSED — 2026-11-27
 
 User-provided read-only `information_schema.columns` output confirms
