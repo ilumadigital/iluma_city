@@ -16,6 +16,8 @@ jobs:
           node-version: '22'
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: myDATA read-only XML fixture tests
+        run: npm run test:mydata
       - name: TypeScript
         run: npm run typecheck
       - name: Build
