@@ -21,6 +21,7 @@ export function CityLeads() {
   const [form, setForm] = useState<FormState>(initial);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [changing, setChanging] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState('');
@@ -71,6 +72,34 @@ export function CityLeads() {
     } finally { setSaving(false); }
   }
 
+  async function changeStatus(lead: Lead, status: Lead['status']) {
+    if (changing || status === lead.status) return;
+    setChanging(lead.id); setError(''); setSaved('');
+    try {
+      const response = await fetch('/api/city/leads/' + encodeURIComponent(lead.id), {
+        method: 'PATCH', credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': crypto.randomUUID()
+        },
+        body: JSON.stringify({ status, expected_status: lead.status })
+      });
+      if (!response.ok) {
+        if (response.status === 409) {
+          await load();
+          throw new Error('Η κατάσταση έχει ήδη αλλάξει. Η λίστα ανανεώθηκε.');
+        }
+        throw new Error(response.status === 403
+          ? 'Δεν έχεις δικαίωμα αλλαγής κατάστασης.'
+          : 'Η αλλαγή κατάστασης απέτυχε.');
+      }
+      await load();
+      setSaved('Η κατάσταση αποθηκεύτηκε στη βάση.');
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Σφάλμα αποθήκευσης');
+    } finally { setChanging(null); }
+  }
+
   return <>
     <div className="metrics four">
       <div className="metric"><span className="eyebrow">LEADS</span><strong>{items.length}</strong><small>Αποθηκευμένα στο CITY</small></div>
@@ -95,7 +124,16 @@ export function CityLeads() {
           <table><thead><tr><th>Επιχείρηση</th><th>Πόλη</th><th>Τηλέφωνο</th><th>Πηγή</th><th>Κατάσταση</th></tr></thead>
           <tbody>{items.length ? items.map(lead => <tr key={lead.id}>
             <td><b>{lead.company_name}</b></td><td>{lead.city||'—'}</td><td>{lead.phone||'—'}</td>
-            <td>{lead.source||'—'}</td><td>{names[lead.status]}</td>
+            <td>{lead.source||'—'}</td><td>
+              <select aria-label={'Κατάσταση για ' + lead.company_name}
+                value={lead.status} disabled={changing !== null}
+                onChange={event => void changeStatus(lead, event.target.value as Lead['status'])}
+                style={{minWidth:140,padding:7,borderRadius:6}}>
+                {(Object.keys(names) as Lead['status'][]).map(status =>
+                  <option value={status} key={status}>{names[status]}</option>
+                )}
+              </select>
+            </td>
           </tr>) : <tr><td colSpan={5}>Δεν υπάρχουν Leads ακόμη.</td></tr>}</tbody></table>
         </div>}
       </div>
