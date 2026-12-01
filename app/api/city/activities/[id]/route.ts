@@ -92,9 +92,9 @@ async function mutate(req: NextRequest, context: { params: Promise<{ id: string 
             ? request.version === version
             : request.version === version &&
               request.lead_id === desired?.lead_id &&
-              request.kind === desired.kind &&
-              request.outcome === desired.outcome &&
-              request.note === desired.note;
+              request.kind === desired?.kind &&
+              request.outcome === desired?.outcome &&
+              request.note === desired?.note;
           if (previous.activity_id !== id || previous.action !== action || !sameRequest)
             throw new CityAccessError(409, 'Idempotency key reused');
           return { replayed: true };
