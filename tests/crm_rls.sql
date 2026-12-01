@@ -6,6 +6,7 @@
 CREATE ROLE city_auth_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
 CREATE ROLE city_crm_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
 \i db/migrations/0002_city_crm_foundation.sql
+\i db/migrations/0003_city_lead_status_and_quick_log.sql
 
 INSERT INTO city_crm.organizations (id,name) VALUES
  ('11111111-1111-4111-8111-111111111111','Alpha'),
@@ -104,5 +105,103 @@ BEGIN
  END;
 END $$;
 RESET ROLE;
+
+-- Release 2: status changes allowed only to writer members.
+SET ROLE city_crm_runtime;
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-sales',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+
+DO $$
+DECLARE n bigint;
+BEGIN
+ UPDATE city_crm.leads SET status='booked',updated_at=now()
+ WHERE company_name='Alpha Client' AND status='to_call';
+ GET DIAGNOSTICS n = ROW_COUNT;
+ IF n <> 1 THEN RAISE EXCEPTION 'Sales status update expected 1 row, got %',n; END IF;
+END $$;
+
+INSERT INTO city_crm.activities
+ (organization_id,actor_user_id,kind,outcome,note,idempotency_key)
+VALUES ('11111111-1111-4111-8111-111111111111',
+        'alpha-sales','call','Booked','Test conversation','alpha-activity-0001');
+
+DO $$
+DECLARE n integer;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.activities
+ WHERE outcome='Booked';
+ IF n <> 1 THEN RAISE EXCEPTION 'Expected persistent activity, got %',n; END IF;
+END $$;
+
+-- Minimal column grant must block changes to company names.
+DO $$
+BEGIN
+ BEGIN
+  UPDATE city_crm.leads SET company_name='Unexpected overwrite'
+  WHERE company_name='Alpha Client';
+  RAISE EXCEPTION 'CRM role could update an unrelated Lead field';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+COMMIT;
+
+-- Viewer cannot modify Leads or append activity, even if it sets
+-- the same organization context directly.
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-viewer',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+DO $$
+DECLARE n integer;
+BEGIN
+ UPDATE city_crm.leads SET status='lost'
+ WHERE company_name='Alpha Client';
+ GET DIAGNOSTICS n = ROW_COUNT;
+ IF n <> 0 THEN RAISE EXCEPTION 'Viewer updated a Lead'; END IF;
+END $$;
+DO $$
+BEGIN
+ BEGIN
+  INSERT INTO city_crm.activities
+    (organization_id,actor_user_id,kind,outcome,idempotency_key)
+  VALUES ('11111111-1111-4111-8111-111111111111',
+          'alpha-viewer','call','No','alpha-viewer-event-0001');
+  RAISE EXCEPTION 'Viewer wrote activity';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+COMMIT;
+
+-- A second organization sees no Alpha activities and cannot modify
+-- the Alpha Lead by supplying Alpha ID under its own tenant context.
+BEGIN;
+SELECT set_config('app.city_user_id','beta-sales',true);
+SELECT set_config('app.city_org_id','22222222-2222-4222-8222-222222222222',true);
+DO $$
+DECLARE n integer;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.activities;
+ IF n <> 0 THEN RAISE EXCEPTION 'Cross-org activity data leaked'; END IF;
+ UPDATE city_crm.leads SET status='lost'
+ WHERE company_name='Alpha Client';
+ GET DIAGNOSTICS n = ROW_COUNT;
+ IF n <> 0 THEN RAISE EXCEPTION 'Cross-org status update succeeded'; END IF;
+END $$;
+COMMIT;
+RESET ROLE;
+
+-- Auth DB role cannot read logs or acquire update privileges.
+SET ROLE city_auth_runtime;
+DO $$
+BEGIN
+ BEGIN
+  PERFORM count(*) FROM city_crm.activities;
+  RAISE EXCEPTION 'Auth DB role could SELECT activity log';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+RESET ROLE;
+
+\echo PASS: Lead status RBAC, Quick Log RLS, viewer and cross-organization restrictions
 
 \echo PASS: restricted CRM role, organization RLS and viewer read-only enforcement
