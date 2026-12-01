@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
     if (!userId) return json({ error: 'Unauthorized' }, 401);
     const data = await withCityTenant(userId, req.headers.get('x-city-organization-id'), 'read', async (client, organizationId) => {
       const rows = await client.query(
-        'SELECT id,company_name,city,phone,source,status,created_at FROM city_crm.leads WHERE organization_id=$1 ORDER BY created_at DESC LIMIT 100',
+        'SELECT id,company_name,city,phone,source,status,created_at,version FROM city_crm.leads WHERE organization_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100',
         [organizationId]
       );
       return { organization_id: organizationId, leads: rows.rows };
@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
         return { created: true, lead };
       }
       const existing = await client.query(
-        'SELECT id,company_name,city,phone,source,status,created_at FROM city_crm.leads WHERE organization_id=$1 AND idempotency_key=$2',
+        'SELECT id,company_name,city,phone,source,status,created_at,version FROM city_crm.leads WHERE organization_id=$1 AND idempotency_key=$2',
         [organizationId, key]
       );
       if (!existing.rows.length) throw new Error('IDEMPOTENCY_CONFLICT');
