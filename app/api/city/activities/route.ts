@@ -34,10 +34,10 @@ export async function GET(req: NextRequest) {
             [organizationId]
           ),
           client.query(
-            `SELECT a.id,a.lead_id,a.kind,a.outcome,a.note,a.occurred_at,l.company_name
+            `SELECT a.id,a.lead_id,a.kind,a.outcome,a.note,a.occurred_at,a.version,a.edited_at,l.company_name
              FROM city_crm.activities a
              LEFT JOIN city_crm.leads l ON l.organization_id=a.organization_id AND l.id=a.lead_id
-             WHERE a.organization_id=$1 AND a.kind IN ('call','message','status_change')
+             WHERE a.organization_id=$1 AND a.deleted_at IS NULL AND a.kind IN ('call','message','status_change')
              ORDER BY a.occurred_at DESC,a.id DESC LIMIT 100`,
             [organizationId]
           )
@@ -88,13 +88,13 @@ export async function POST(req: NextRequest) {
              (organization_id,lead_id,actor_user_id,kind,outcome,note,idempotency_key)
              VALUES ($1,$2,$3,$4,$5,$6,$7)
              ON CONFLICT (organization_id,idempotency_key) DO NOTHING
-             RETURNING id,lead_id,kind,outcome,note,occurred_at`,
+             RETURNING id,lead_id,kind,outcome,note,occurred_at,version,edited_at`,
           [organizationId, leadId, userId, kind, outcome, note || null, key]
         );
         if (inserted.rows.length) return { entry: inserted.rows[0], created: true };
 
         const existing = await client.query(
-          'SELECT id,lead_id,kind,outcome,note,occurred_at FROM city_crm.activities WHERE organization_id=$1 AND idempotency_key=$2',
+          'SELECT id,lead_id,kind,outcome,note,occurred_at,version,edited_at FROM city_crm.activities WHERE organization_id=$1 AND idempotency_key=$2',
           [organizationId, key]
         );
         if (!existing.rows.length) throw new CityAccessError(409, 'Retry conflict');

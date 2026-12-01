@@ -71,9 +71,12 @@ jobs:
           scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             db/migrations/0003_city_lead_status_and_quick_log.sql \
             "root@$DEPLOY_HOST:/opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql"
+          scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            db/migrations/0004_city_activity_crud_audit.sql \
+            "root@$DEPLOY_HOST:/opt/iluma-city-private/0004_city_activity_crud_audit.sql"
           ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             "root@$DEPLOY_HOST" \
-            'chmod 600 /opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql'
+            'chmod 600 /opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql /opt/iluma-city-private/0004_city_activity_crud_audit.sql'
       - name: Release app with image-only rollback
         env:
           DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
@@ -88,6 +91,7 @@ jobs:
           overlay=/opt/iluma-city-private/compose.city-crm.override.yaml
           crm_env=/opt/iluma-city-private/.env.city-crm
           migration=/opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql
+          migration4=/opt/iluma-city-private/0004_city_activity_crud_audit.sql
           app=iluma-city-private-app-1
           db=iluma-city-private-db-1
           test "$(id -u)" -eq 0
@@ -204,6 +208,31 @@ jobs:
           verified="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
             "SELECT has_column_privilege('city_crm_runtime','city_crm.leads','status','UPDATE') AND has_table_privilege('city_crm_runtime','city_crm.activities','SELECT')")"
           [ "$verified" = t ] || { echo 'STOP: CRM migration grants missing'; exit 1; }
+
+          # R3 additive migration: idempotent and safe to leave installed
+          # when rolling back to the R2 image. No production auth changes.
+          test -s "$migration4"
+          migration4_state="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT (to_regclass('city_crm.activity_changes') IS NOT NULL)::int + (EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='city_crm' AND policyname='city_activities_update_member'))::int")"
+          if [ "$migration4_state" = 0 ]; then
+            install -d -m 700 /root/iluma-city-db-backups
+            backup4="/root/iluma-city-db-backups/iluma_city_pre_0004_$(date -u +%Y%m%dT%H%M%SZ).dump"
+            (umask 077; docker exec "$db" pg_dump -U city_user -d iluma_city -Fc > "$backup4")
+            test -s "$backup4"
+            docker exec -i "$db" pg_restore -l < "$backup4" >/dev/null
+            echo 'CRM DB BACKUP FOR 0004: VALID'
+            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 \
+              -U city_user -d iluma_city < "$migration4"
+            echo 'CRM MIGRATION 0004: APPLIED'
+          elif [ "$migration4_state" = 2 ]; then
+            echo 'CRM MIGRATION 0004: ALREADY APPLIED'
+          else
+            echo 'STOP: partial R3 activity migration detected'; exit 1
+          fi
+
+          verified4="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT has_column_privilege('city_crm_runtime','city_crm.activities','deleted_at','UPDATE') AND has_table_privilege('city_crm_runtime','city_crm.activity_changes','INSERT') AND NOT has_table_privilege('city_crm_runtime','city_crm.activity_changes','DELETE')")"
+          [ "$verified4" = t ] || { echo 'STOP: CRUD migration grants missing'; exit 1; }
 
           deploy_started=0
           rollback() {

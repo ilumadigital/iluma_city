@@ -7,6 +7,7 @@ CREATE ROLE city_auth_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCR
 CREATE ROLE city_crm_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
 \i db/migrations/0002_city_crm_foundation.sql
 \i db/migrations/0003_city_lead_status_and_quick_log.sql
+\i db/migrations/0004_city_activity_crud_audit.sql
 
 INSERT INTO city_crm.organizations (id,name) VALUES
  ('11111111-1111-4111-8111-111111111111','Alpha'),
@@ -205,3 +206,149 @@ RESET ROLE;
 \echo PASS: Lead status RBAC, Quick Log RLS, viewer and cross-organization restrictions
 
 \echo PASS: restricted CRM role, organization RLS and viewer read-only enforcement
+
+-- Release 3: manual activity can be edited, then soft-deleted with
+-- immutable before/after audit rows. Status-change audits cannot be edited.
+SET ROLE city_crm_runtime;
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-sales',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+
+UPDATE city_crm.activities
+ SET outcome='No',note='Updated after call',version=version+1,
+     edited_at=now(),edited_by='alpha-sales'
+ WHERE idempotency_key='alpha-activity-0001';
+
+DO $$
+DECLARE n integer;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.activities
+ WHERE idempotency_key='alpha-activity-0001'
+   AND outcome='No' AND version=2 AND edited_by='alpha-sales';
+ IF n <> 1 THEN RAISE EXCEPTION 'Manual activity edit failed'; END IF;
+END $$;
+
+INSERT INTO city_crm.activity_changes
+ (organization_id,activity_id,actor_user_id,action,request_payload,before_state,after_state,idempotency_key)
+SELECT organization_id,id,'alpha-sales','edit',
+ '{"version":1}'::jsonb,
+ '{"outcome":"Booked"}'::jsonb,'{"outcome":"No"}'::jsonb,'alpha-change-edit-0001'
+FROM city_crm.activities WHERE idempotency_key='alpha-activity-0001';
+
+UPDATE city_crm.activities
+ SET deleted_at=now(),deleted_by='alpha-sales',version=version+1
+ WHERE idempotency_key='alpha-activity-0001' AND deleted_at IS NULL;
+
+DO $$
+DECLARE n integer;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.activities
+ WHERE idempotency_key='alpha-activity-0001'
+   AND deleted_at IS NOT NULL AND version=3;
+ IF n <> 1 THEN RAISE EXCEPTION 'Soft deletion did not persist'; END IF;
+END $$;
+
+INSERT INTO city_crm.activity_changes
+ (organization_id,activity_id,actor_user_id,action,request_payload,before_state,after_state,idempotency_key)
+SELECT organization_id,id,'alpha-sales','delete',
+ '{"version":2}'::jsonb,'{"deleted":false}'::jsonb,
+ '{"deleted":true}'::jsonb,'alpha-change-delete-001'
+FROM city_crm.activities WHERE idempotency_key='alpha-activity-0001';
+
+DO $$
+DECLARE n integer;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.activity_changes
+ WHERE activity_id=(SELECT id FROM city_crm.activities WHERE idempotency_key='alpha-activity-0001');
+ IF n <> 2 THEN RAISE EXCEPTION 'Expected 2 immutable change records, got %',n; END IF;
+END $$;
+
+-- Preserve separate live records to prove viewer and audit immutability.
+INSERT INTO city_crm.activities
+  (organization_id,actor_user_id,kind,outcome,note,idempotency_key)
+VALUES
+ ('11111111-1111-4111-8111-111111111111','alpha-sales','call','Booked','Active record','alpha-active-manual-001'),
+ ('11111111-1111-4111-8111-111111111111','alpha-sales','status_change','booked','Status audit','alpha-immutable-status-001');
+
+DO $$
+DECLARE n bigint;
+BEGIN
+ UPDATE city_crm.activities SET note='Forbidden audit edit'
+ WHERE idempotency_key='alpha-immutable-status-001';
+ GET DIAGNOSTICS n = ROW_COUNT;
+ IF n <> 0 THEN RAISE EXCEPTION 'Status-change audit was editable'; END IF;
+END $$;
+
+-- A deleted entry cannot be edited again (no matching UPDATE RLS policy).
+DO $$
+DECLARE n bigint;
+BEGIN
+ UPDATE city_crm.activities SET note='Forbidden after deletion'
+ WHERE idempotency_key='alpha-activity-0001';
+ GET DIAGNOSTICS n = ROW_COUNT;
+ IF n <> 0 THEN RAISE EXCEPTION 'Edited soft-deleted activity'; END IF;
+END $$;
+
+-- Audit log changes cannot be overwritten/deleted.
+DO $$
+BEGIN
+ IF has_table_privilege('city_crm_runtime','city_crm.activity_changes','UPDATE')
+    OR has_table_privilege('city_crm_runtime','city_crm.activity_changes','DELETE')
+    OR has_table_privilege('city_crm_runtime','city_crm.activities','DELETE')
+ THEN RAISE EXCEPTION 'Unsafe physical DELETE or audit UPDATE/DELETE grant'; END IF;
+END $$;
+COMMIT;
+
+-- Viewer is denied UPDATE on manual actions and INSERT on audit table.
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-viewer',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+DO $$
+DECLARE n bigint;
+BEGIN
+ UPDATE city_crm.activities SET note='Forbidden viewer edit'
+ WHERE idempotency_key='alpha-active-manual-001';
+ GET DIAGNOSTICS n = ROW_COUNT;
+ IF n <> 0 THEN RAISE EXCEPTION 'Viewer edited manual activity'; END IF;
+END $$;
+DO $$
+BEGIN
+ BEGIN
+  INSERT INTO city_crm.activity_changes
+    (organization_id,activity_id,actor_user_id,action,request_payload,before_state,after_state,idempotency_key)
+  SELECT organization_id,id,'alpha-viewer','edit','{}','{}','{}','viewer-change-0001'
+  FROM city_crm.activities WHERE idempotency_key='alpha-activity-0001';
+  RAISE EXCEPTION 'Viewer wrote immutable change audit';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+COMMIT;
+
+-- Cross-org members cannot see activity or edit/delete history.
+BEGIN;
+SELECT set_config('app.city_user_id','beta-sales',true);
+SELECT set_config('app.city_org_id','22222222-2222-4222-8222-222222222222',true);
+DO $$
+DECLARE n bigint;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.activity_changes;
+ IF n <> 0 THEN RAISE EXCEPTION 'Cross-org audit leakage'; END IF;
+ UPDATE city_crm.activities SET note='Cross-org edit'
+ WHERE idempotency_key='alpha-active-manual-001';
+ GET DIAGNOSTICS n = ROW_COUNT;
+ IF n <> 0 THEN RAISE EXCEPTION 'Cross-org activity edit succeeded'; END IF;
+END $$;
+COMMIT;
+RESET ROLE;
+
+SET ROLE city_auth_runtime;
+DO $$
+BEGIN
+ BEGIN
+  PERFORM count(*) FROM city_crm.activity_changes;
+  RAISE EXCEPTION 'Auth DB role read activity change audit';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+RESET ROLE;
+\echo PASS: R3 editable manual activities, soft deletion, audit history and RLS
