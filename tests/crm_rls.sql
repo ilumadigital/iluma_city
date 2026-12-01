@@ -10,6 +10,7 @@ CREATE ROLE city_crm_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCRE
 \i db/migrations/0004_city_activity_crud_audit.sql
 \i db/migrations/0005_city_leads_crud_audit.sql
 \i db/migrations/0006_city_clients_crud.sql
+\i db/migrations/0007_city_integration_settings.sql
 
 -- Regression: the production release preflight must check the actual
 -- least-privilege column INSERT grants, never demand table-wide INSERT.
@@ -35,6 +36,7 @@ INSERT INTO city_crm.organizations (id,name) VALUES
 
 INSERT INTO city_crm.members (organization_id,auth_user_id,role) VALUES
  ('11111111-1111-4111-8111-111111111111','alpha-sales','sales'),
+ ('11111111-1111-4111-8111-111111111111','alpha-owner','owner'),
  ('11111111-1111-4111-8111-111111111111','alpha-viewer','viewer'),
  ('22222222-2222-4222-8222-222222222222','beta-sales','sales');
 
@@ -619,3 +621,85 @@ BEGIN
 END $$;
 RESET ROLE;
 \echo PASS: R5 Clients CRUD, linked Leads, immutable audit, viewer and tenant isolation
+
+-- R7: settings are readable/writable only to owner/admin in their tenant.
+SET ROLE city_crm_runtime;
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-owner',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+INSERT INTO city_crm.integration_credentials
+  (organization_id,provider,encrypted_payload,updated_by)
+VALUES ('11111111-1111-4111-8111-111111111111','mydata',repeat('x',80),'alpha-owner');
+INSERT INTO city_crm.integration_credential_events
+  (organization_id,provider,actor_user_id,event_type)
+VALUES ('11111111-1111-4111-8111-111111111111','mydata','alpha-owner','configured');
+DO $$
+DECLARE n bigint;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.integration_credentials;
+ IF n <> 1 THEN RAISE EXCEPTION 'Owner could not read encrypted integration setting'; END IF;
+ UPDATE city_crm.integration_credentials
+   SET encrypted_payload=repeat('y',80),updated_at=now(),updated_by='alpha-owner'
+ WHERE provider='mydata';
+ GET DIAGNOSTICS n=ROW_COUNT;
+ IF n <> 1 THEN RAISE EXCEPTION 'Owner could not rotate integration credential'; END IF;
+ IF has_table_privilege('city_crm_runtime','city_crm.integration_credentials','DELETE')
+    OR has_table_privilege('city_crm_runtime','city_crm.integration_credential_events','DELETE')
+    OR has_table_privilege('city_crm_runtime','city_crm.integration_credential_events','UPDATE')
+ THEN RAISE EXCEPTION 'Unexpected settings delete or event mutation privilege'; END IF;
+END $$;
+COMMIT;
+
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-sales',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+DO $$
+DECLARE n bigint;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.integration_credentials;
+ IF n <> 0 THEN RAISE EXCEPTION 'Sales read encrypted myDATA settings'; END IF;
+ SELECT count(*) INTO n FROM city_crm.integration_credential_events;
+ IF n <> 0 THEN RAISE EXCEPTION 'Sales read settings audit'; END IF;
+ UPDATE city_crm.integration_credentials
+  SET encrypted_payload=repeat('z',80),updated_by='alpha-sales'
+ WHERE provider='mydata';
+ GET DIAGNOSTICS n=ROW_COUNT;
+ IF n <> 0 THEN RAISE EXCEPTION 'Sales changed myDATA settings'; END IF;
+END $$;
+DO $$
+BEGIN
+ BEGIN
+   INSERT INTO city_crm.integration_credentials
+    (organization_id,provider,encrypted_payload,updated_by)
+   VALUES ('11111111-1111-4111-8111-111111111111','mydata',repeat('s',80),'alpha-sales');
+   RAISE EXCEPTION 'Sales inserted myDATA secret';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+COMMIT;
+
+BEGIN;
+SELECT set_config('app.city_user_id','beta-sales',true);
+SELECT set_config('app.city_org_id','22222222-2222-4222-8222-222222222222',true);
+DO $$
+DECLARE n bigint;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.integration_credentials;
+ IF n <> 0 THEN RAISE EXCEPTION 'Cross-org secret leaked'; END IF;
+ SELECT count(*) INTO n FROM city_crm.integration_credential_events;
+ IF n <> 0 THEN RAISE EXCEPTION 'Cross-org settings audit leaked'; END IF;
+END $$;
+COMMIT;
+RESET ROLE;
+
+SET ROLE city_auth_runtime;
+DO $$
+BEGIN
+ BEGIN
+  PERFORM count(*) FROM city_crm.integration_credentials;
+  RAISE EXCEPTION 'Auth DB role read myDATA secrets';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+RESET ROLE;
+\echo PASS: R7 encrypted settings RLS, owner-only access, sales denial, tenant isolation
