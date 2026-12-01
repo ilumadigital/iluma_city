@@ -18,6 +18,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: myDATA read-only XML fixture tests
         run: npm run test:mydata
+      - name: myDATA read-only redacted diagnostic regression
+        run: npm run test:mydata:errors
       - name: Settings AES-GCM security tests
         run: npm run test:settings
       - name: TypeScript
