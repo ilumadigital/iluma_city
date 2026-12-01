@@ -1,5 +1,6 @@
 import 'server-only';
 import { parseMydataXml, type MydataPage } from '@/lib/mydata-parser';
+import type { MydataCredentials } from '@/lib/city-settings-crypto';
 
 const AADE_URL = 'https://mydatapi.aade.gr/myDATA/RequestTransmittedDocs';
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -8,21 +9,14 @@ function mark(input: string): string | null {
   return /^[0-9]{1,20}$/.test(input) ? input : null;
 }
 
-function credentials(): {user:string;key:string} {
-  const user=process.env.CITY_MYDATA_API_USERNAME || '';
-  const key=process.env.CITY_MYDATA_SUBSCRIPTION_KEY || '';
-  if (!user || !key || /[\r\n]/.test(user + key) || user.length > 180 || key.length > 512)
-    throw new Error('MYDATA_CREDENTIALS_NOT_CONFIGURED');
-  return {user,key};
-}
-
 export async function fetchMydataPage(args:{
   mark:string; dateFrom?:string; dateTo?:string;
   continuation?:{nextPartitionKey:string;nextRowKey:string}
-}):Promise<MydataPage> {
+}, credentials:MydataCredentials):Promise<MydataPage> {
   const marker=mark(args.mark);
   if (!marker) throw new Error('INVALID_MARK');
-  const {user,key}=credentials();
+  const {username:user,subscriptionKey:key}=credentials;
+  if (!user || !key || /[\r\n]/.test(user + key)) throw new Error('INVALID_MYDATA_CREDENTIALS');
   const url = new URL(AADE_URL);
   url.searchParams.set('mark',marker);
   for (const name of ['dateFrom','dateTo'] as const) {

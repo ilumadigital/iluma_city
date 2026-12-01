@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { fetchMydataPage } from '@/lib/city-mydata';
+import { decryptMydataCredentials } from '@/lib/city-settings-crypto';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -31,19 +32,27 @@ export async function GET(req:NextRequest) {
     const end=new Date(to.slice(6)+'-'+to.slice(3,5)+'-'+to.slice(0,2));
     if (start>end || end.getTime()-start.getTime()>90*86400000)
       return json({error:'Select a range up to 90 days'},400);
-    // Verify 2FA user has active owner/admin membership before any AADE call.
-    await withCityTenant(userId,req.headers.get('x-city-organization-id'),'read',
+    // Verify 2FA owner/admin, then fetch the encrypted credentials for
+    // this user's organization, never from a browser or environment input.
+    const stored=await withCityTenant(userId,req.headers.get('x-city-organization-id'),'read',
       async (db,org) => {
         const member=await db.query(
           "SELECT role FROM city_crm.members WHERE organization_id=$1 AND auth_user_id=$2 AND role IN ('owner','admin')",
           [org,userId]
         );
         if (!member.rows.length) throw new CityAccessError(403,'Requires CITY owner/admin');
-        return true;
+        const credentials=await db.query<{encrypted_payload:string}>(
+          "SELECT encrypted_payload FROM city_crm.integration_credentials WHERE organization_id=$1 AND provider='mydata'",
+          [org]
+        );
+        if (!credentials.rows.length)
+          throw new CityAccessError(409,'Configure myDATA credentials in Settings');
+        return {organization_id:org,ciphertext:credentials.rows[0].encrypted_payload};
       });
+    const credentials=decryptMydataCredentials(stored.organization_id,stored.ciphertext);
 
     // First-party server-only outbound GET; no database mutation.
-    const page=await fetchMydataPage({mark:'0',dateFrom:from,dateTo:to});
+    const page=await fetchMydataPage({mark:'0',dateFrom:from,dateTo:to},credentials);
     return json({
       source:'AADE RequestTransmittedDocs',
       mode:'READ_ONLY_PREVIEW',

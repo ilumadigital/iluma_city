@@ -80,9 +80,12 @@ jobs:
           scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             db/migrations/0006_city_clients_crud.sql \
             "root@$DEPLOY_HOST:/opt/iluma-city-private/0006_city_clients_crud.sql"
+          scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            db/migrations/0007_city_integration_settings.sql \
+            "root@$DEPLOY_HOST:/opt/iluma-city-private/0007_city_integration_settings.sql"
           ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             "root@$DEPLOY_HOST" \
-            'chmod 600 /opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql /opt/iluma-city-private/0004_city_activity_crud_audit.sql /opt/iluma-city-private/0005_city_leads_crud_audit.sql /opt/iluma-city-private/0006_city_clients_crud.sql'
+            'chmod 600 /opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql /opt/iluma-city-private/0004_city_activity_crud_audit.sql /opt/iluma-city-private/0005_city_leads_crud_audit.sql /opt/iluma-city-private/0006_city_clients_crud.sql /opt/iluma-city-private/0007_city_integration_settings.sql'
       - name: Install myDATA read-only Compose overlay
         env:
           DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
@@ -94,6 +97,28 @@ jobs:
           ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             "root@$DEPLOY_HOST" \
             'chmod 600 /opt/iluma-city-private/compose.city-mydata.readonly.override.yaml'
+      - name: Ensure root-only CITY settings encryption key exists
+        env:
+          DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
+        run: |
+          set -Eeuo pipefail
+          ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "root@$DEPLOY_HOST" "bash -s" <<'REMOTE'
+          set -Eeuo pipefail
+          keyfile=/opt/iluma-city-private/.env.city-settings
+          umask 077
+          if [ ! -e "$keyfile" ]; then
+            key=$(openssl rand -hex 32)
+            (set -C; printf 'CITY_SETTINGS_ENCRYPTION_KEY=%s\n' "$key" > "$keyfile")
+            unset key
+            chmod 600 "$keyfile"
+          fi
+          test -s "$keyfile" && test ! -L "$keyfile"
+          test "$(stat -c %a "$keyfile")" = 600
+          test "$(stat -c %U "$keyfile")" = root
+          grep -Eq '^CITY_SETTINGS_ENCRYPTION_KEY=[a-fA-F0-9]{64}$' "$keyfile"
+          echo 'CITY SETTINGS KEY: READY'
+          REMOTE
       - name: Release app with image-only rollback
         env:
           DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
@@ -108,19 +133,20 @@ jobs:
           overlay=/opt/iluma-city-private/compose.city-crm.override.yaml
           crm_env=/opt/iluma-city-private/.env.city-crm
           mydata_overlay=/opt/iluma-city-private/compose.city-mydata.readonly.override.yaml
-          mydata_env=/opt/iluma-city-private/.env.city-mydata
+          settings_env=/opt/iluma-city-private/.env.city-settings
           migration=/opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql
           migration4=/opt/iluma-city-private/0004_city_activity_crud_audit.sql
           migration5=/opt/iluma-city-private/0005_city_leads_crud_audit.sql
           migration6=/opt/iluma-city-private/0006_city_clients_crud.sql
+          migration7=/opt/iluma-city-private/0007_city_integration_settings.sql
           app=iluma-city-private-app-1
           db=iluma-city-private-db-1
           test "$(id -u)" -eq 0
           test -s "$cfg" && test -s "$overlay" && test -s "$crm_env"
-          test -s "$mydata_overlay" && test -s "$mydata_env"
-          test ! -L "$mydata_env"
-          test "$(stat -c %a "$mydata_env")" = 600
-          test "$(stat -c %U "$mydata_env")" = root
+          test -s "$mydata_overlay" && test -s "$settings_env"
+          test ! -L "$settings_env"
+          test "$(stat -c %a "$settings_env")" = 600
+          test "$(stat -c %U "$settings_env")" = root
           test ! -L "$crm_env"
           test "$(stat -c %a "$crm_env")" = 600
           test "$(stat -c %U "$crm_env")" = root
@@ -131,7 +157,7 @@ jobs:
 
           # Existing post-cutover Compose is authoritative. Never overwrite it.
           CITY_IMAGE_TAG="$tag" python3 - "$cfg" "$overlay" "$mydata_overlay" "$app" <<'PY'
-          import json, os, subprocess, sys
+          import json, os, re, subprocess, sys
           from urllib.parse import urlsplit, unquote
           cfg, overlay, mydata_overlay, app = sys.argv[1:]
           data = json.loads(subprocess.check_output(
@@ -159,8 +185,8 @@ jobs:
               raise SystemExit('STOP: CRM not enabled in Compose')
           if env.get('CITY_MYDATA_READ_ENABLED') != 'true' or env.get('CITY_MYDATA_SYNC_ENABLED') != 'false':
               raise SystemExit('STOP: read-only myDATA connector flags missing')
-          if not env.get('CITY_MYDATA_API_USERNAME') or not env.get('CITY_MYDATA_SUBSCRIPTION_KEY'):
-              raise SystemExit('STOP: root-only myDATA credentials missing')
+          if not re.fullmatch(r'[0-9a-fA-F]{64}', env.get('CITY_SETTINGS_ENCRYPTION_KEY','')):
+              raise SystemExit('STOP: root-only settings encryption key missing')
           if service.get('image') != 'iluma-city-app:' + os.environ['CITY_IMAGE_TAG']:
               raise SystemExit('STOP: release image mismatch')
           print('SAFE COMPOSE CONFIG: PASS')
@@ -314,6 +340,29 @@ jobs:
             "SELECT has_column_privilege('city_crm_runtime','city_crm.clients','organization_id','INSERT') AND has_column_privilege('city_crm_runtime','city_crm.clients','name','INSERT') AND has_column_privilege('city_crm_runtime','city_crm.clients','idempotency_key','INSERT') AND has_column_privilege('city_crm_runtime','city_crm.clients','deleted_at','UPDATE') AND has_column_privilege('city_crm_runtime','city_crm.leads','client_id','UPDATE') AND has_table_privilege('city_crm_runtime','city_crm.client_changes','INSERT') AND NOT has_table_privilege('city_crm_runtime','city_crm.clients','INSERT') AND NOT has_table_privilege('city_crm_runtime','city_crm.clients','DELETE')")"
           [ "$verified6" = t ] || { echo 'STOP: R5 Clients CRUD grants missing'; exit 1; }
 
+          # R7 encrypted Settings metadata, not plaintext credentials.
+          test -s "$migration7"
+          migration7_state="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT (to_regclass('city_crm.integration_credentials') IS NOT NULL)::int + (to_regclass('city_crm.integration_credential_events') IS NOT NULL)::int + (EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='city_crm' AND policyname='city_integration_credentials_owner_select'))::int")"
+          if [ "$migration7_state" = 0 ]; then
+            install -d -m 700 /root/iluma-city-db-backups
+            backup7="/root/iluma-city-db-backups/iluma_city_pre_0007_$(date -u +%Y%m%dT%H%M%SZ).dump"
+            (umask 077; docker exec "$db" pg_dump -U city_user -d iluma_city -Fc > "$backup7")
+            test -s "$backup7"
+            docker exec -i "$db" pg_restore -l < "$backup7" >/dev/null
+            echo 'CITY SETTINGS BACKUP: VALID'
+            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 \
+              -U city_user -d iluma_city < "$migration7"
+            echo 'CITY SETTINGS MIGRATION 0007: APPLIED'
+          elif [ "$migration7_state" = 3 ]; then
+            echo 'CITY SETTINGS MIGRATION 0007: ALREADY APPLIED'
+          else
+            echo 'STOP: partial R7 Settings migration detected'; exit 1
+          fi
+
+          verified7="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT has_table_privilege('city_crm_runtime','city_crm.integration_credentials','SELECT') AND has_column_privilege('city_crm_runtime','city_crm.integration_credentials','encrypted_payload','UPDATE') AND has_table_privilege('city_crm_runtime','city_crm.integration_credential_events','SELECT') AND NOT has_table_privilege('city_crm_runtime','city_crm.integration_credentials','DELETE')")"
+          [ "$verified7" = t ] || { echo 'STOP: encrypted settings DB grants missing'; exit 1; }
           deploy_started=0
           rollback() {
             status=$?

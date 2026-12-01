@@ -12,7 +12,8 @@ export const modules = [
  {slug:'monthly',label:'Monthly',icon:'↻',group:'Finance'},
  {slug:'renewals',label:'Renewals',icon:'◷',group:'Finance'},
  {slug:'remaining',label:'Remaining',icon:'◌',group:'Finance'},
- {slug:'year',label:'Year',icon:'▤',group:'Finance'}
+ {slug:'year',label:'Year',icon:'▤',group:'Finance'},
+ {slug:'settings',label:'Ρυθμίσεις',icon:'⚙',group:'System'}
 ] as const;
 export const moduleSlugs=modules.map(m=>m.slug);
 export type ModuleSlug=typeof modules[number]['slug'];
