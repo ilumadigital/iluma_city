@@ -34,8 +34,12 @@ export function CityMydataInvoices() {
       const query=new URLSearchParams({from,to});
       const response=await fetch('/api/city/mydata/preview?'+query.toString(),
         {method:'GET',credentials:'same-origin',cache:'no-store'});
-      const result=await response.json() as Preview & {error?:string};
-      if (!response.ok) throw new Error(result.error||'Η ανάκτηση απέτυχε.');
+      const result=await response.json() as Preview & {error?:string;code?:string;aade_http_status?:number|null};
+      if (!response.ok) {
+        const detail=[result.code||null,result.aade_http_status?('ΑΑΔΕ HTTP '+result.aade_http_status):null]
+          .filter(Boolean).join(' · ');
+        throw new Error((result.error||'Η ανάκτηση απέτυχε.')+(detail?' ('+detail+')':''));
+      }
       setData(result);
     } catch (caught) {
       setError(caught instanceof Error?caught.message:'Σφάλμα ανάγνωσης');
