@@ -77,9 +77,12 @@ jobs:
           scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             db/migrations/0005_city_leads_crud_audit.sql \
             "root@$DEPLOY_HOST:/opt/iluma-city-private/0005_city_leads_crud_audit.sql"
+          scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            db/migrations/0006_city_clients_crud.sql \
+            "root@$DEPLOY_HOST:/opt/iluma-city-private/0006_city_clients_crud.sql"
           ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             "root@$DEPLOY_HOST" \
-            'chmod 600 /opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql /opt/iluma-city-private/0004_city_activity_crud_audit.sql /opt/iluma-city-private/0005_city_leads_crud_audit.sql'
+            'chmod 600 /opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql /opt/iluma-city-private/0004_city_activity_crud_audit.sql /opt/iluma-city-private/0005_city_leads_crud_audit.sql /opt/iluma-city-private/0006_city_clients_crud.sql'
       - name: Release app with image-only rollback
         env:
           DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
@@ -96,6 +99,7 @@ jobs:
           migration=/opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql
           migration4=/opt/iluma-city-private/0004_city_activity_crud_audit.sql
           migration5=/opt/iluma-city-private/0005_city_leads_crud_audit.sql
+          migration6=/opt/iluma-city-private/0006_city_clients_crud.sql
           app=iluma-city-private-app-1
           db=iluma-city-private-db-1
           test "$(id -u)" -eq 0
@@ -262,6 +266,30 @@ jobs:
           verified5="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
             "SELECT has_column_privilege('city_crm_runtime','city_crm.leads','company_name','UPDATE') AND has_column_privilege('city_crm_runtime','city_crm.leads','deleted_at','UPDATE') AND has_table_privilege('city_crm_runtime','city_crm.lead_changes','INSERT') AND NOT has_table_privilege('city_crm_runtime','city_crm.lead_changes','DELETE')")"
           [ "$verified5" = t ] || { echo 'STOP: R4 Lead CRUD grants missing'; exit 1; }
+
+          # R5 Clients: additive migration before app cutover, backup validated.
+          test -s "$migration6"
+          migration6_state="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT (to_regclass('city_crm.client_changes') IS NOT NULL)::int + (EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='city_crm' AND policyname='city_clients_update_member'))::int + (EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='city_crm' AND table_name='clients' AND column_name='deleted_at'))::int")"
+          if [ "$migration6_state" = 0 ]; then
+            install -d -m 700 /root/iluma-city-db-backups
+            backup6="/root/iluma-city-db-backups/iluma_city_pre_0006_$(date -u +%Y%m%dT%H%M%SZ).dump"
+            (umask 077; docker exec "$db" pg_dump -U city_user -d iluma_city -Fc > "$backup6")
+            test -s "$backup6"
+            docker exec -i "$db" pg_restore -l < "$backup6" >/dev/null
+            echo 'CRM DB BACKUP FOR 0006: VALID'
+            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 \
+              -U city_user -d iluma_city < "$migration6"
+            echo 'CRM MIGRATION 0006: APPLIED'
+          elif [ "$migration6_state" = 3 ]; then
+            echo 'CRM MIGRATION 0006: ALREADY APPLIED'
+          else
+            echo 'STOP: partial R5 Clients migration detected'; exit 1
+          fi
+
+          verified6="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT has_table_privilege('city_crm_runtime','city_crm.clients','INSERT') AND has_column_privilege('city_crm_runtime','city_crm.clients','deleted_at','UPDATE') AND has_column_privilege('city_crm_runtime','city_crm.leads','client_id','UPDATE') AND has_table_privilege('city_crm_runtime','city_crm.client_changes','INSERT') AND NOT has_table_privilege('city_crm_runtime','city_crm.clients','DELETE')")"
+          [ "$verified6" = t ] || { echo 'STOP: R5 Clients CRUD grants missing'; exit 1; }
 
           deploy_started=0
           rollback() {
