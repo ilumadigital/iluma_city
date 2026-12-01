@@ -336,6 +336,29 @@ jobs:
             "SELECT has_column_privilege('city_crm_runtime','city_crm.clients','organization_id','INSERT') AND has_column_privilege('city_crm_runtime','city_crm.clients','name','INSERT') AND has_column_privilege('city_crm_runtime','city_crm.clients','idempotency_key','INSERT') AND has_column_privilege('city_crm_runtime','city_crm.clients','deleted_at','UPDATE') AND has_column_privilege('city_crm_runtime','city_crm.leads','client_id','UPDATE') AND has_table_privilege('city_crm_runtime','city_crm.client_changes','INSERT') AND NOT has_table_privilege('city_crm_runtime','city_crm.clients','INSERT') AND NOT has_table_privilege('city_crm_runtime','city_crm.clients','DELETE')")"
           [ "$verified6" = t ] || { echo 'STOP: R5 Clients CRUD grants missing'; exit 1; }
 
+          # R7 encrypted Settings metadata, not plaintext credentials.
+          test -s "$migration7"
+          migration7_state="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT (to_regclass('city_crm.integration_credentials') IS NOT NULL)::int + (to_regclass('city_crm.integration_credential_events') IS NOT NULL)::int + (EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='city_crm' AND policyname='city_integration_credentials_owner_select'))::int")"
+          if [ "$migration7_state" = 0 ]; then
+            install -d -m 700 /root/iluma-city-db-backups
+            backup7="/root/iluma-city-db-backups/iluma_city_pre_0007_$(date -u +%Y%m%dT%H%M%SZ).dump"
+            (umask 077; docker exec "$db" pg_dump -U city_user -d iluma_city -Fc > "$backup7")
+            test -s "$backup7"
+            docker exec -i "$db" pg_restore -l < "$backup7" >/dev/null
+            echo 'CITY SETTINGS BACKUP: VALID'
+            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 \
+              -U city_user -d iluma_city < "$migration7"
+            echo 'CITY SETTINGS MIGRATION 0007: APPLIED'
+          elif [ "$migration7_state" = 3 ]; then
+            echo 'CITY SETTINGS MIGRATION 0007: ALREADY APPLIED'
+          else
+            echo 'STOP: partial R7 Settings migration detected'; exit 1
+          fi
+
+          verified7="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT has_table_privilege('city_crm_runtime','city_crm.integration_credentials','SELECT') AND has_column_privilege('city_crm_runtime','city_crm.integration_credentials','encrypted_payload','UPDATE') AND has_table_privilege('city_crm_runtime','city_crm.integration_credential_events','SELECT') AND NOT has_table_privilege('city_crm_runtime','city_crm.integration_credentials','DELETE')")"
+          [ "$verified7" = t ] || { echo 'STOP: encrypted settings DB grants missing'; exit 1; }
           deploy_started=0
           rollback() {
             status=$?
