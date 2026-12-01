@@ -81,8 +81,10 @@ export function parseMydataXml(xml: string): MydataPage {
     trimValues:true
   });
   const doc = parser.parse(xml) as unknown;
-  const root = obj(obj(doc).RequestedDoc);
-  if (!Object.keys(root).length) throw new Error('UNEXPECTED_MYDATA_SCHEMA');
+  const parsed = obj(doc);
+  if (!Object.prototype.hasOwnProperty.call(parsed,'RequestedDoc'))
+    throw new Error('UNEXPECTED_MYDATA_SCHEMA');
+  const root = obj(parsed.RequestedDoc);
   const invoicesRaw = list(obj(root.invoicesDoc).invoice);
   const invoices = invoicesRaw.map(parseInvoice).filter((x):x is MydataInvoice=>x!==null);
   const cancellations:MydataCancellation[] = [];
