@@ -1,6 +1,7 @@
 import 'server-only';
 import { parseMydataXml, type MydataPage } from '@/lib/mydata-parser';
 import type { MydataCredentials } from '@/lib/city-settings-crypto';
+import { MydataReadError, categorizeHttpStatus } from '@/lib/mydata-read-errors';
 
 const AADE_URL = 'https://mydatapi.aade.gr/myDATA/RequestTransmittedDocs';
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -33,15 +34,27 @@ export async function fetchMydataPage(args:{
   }
   // Security invariant: only this fixed official GET endpoint is ever used.
   // Never send POST/PUT/PATCH/DELETE to AADE. Redirects are prohibited.
-  const response=await fetch(url,{
+  let response:Response;
+  try {
+    response=await fetch(url,{
     method:'GET',redirect:'error',cache:'no-store',
     headers:{'aade-user-id':user,'ocp-apim-subscription-key':key,'Accept':'application/xml'},
     signal:AbortSignal.timeout(15000)
-  });
-  if (!response.ok) throw new Error('MYDATA_READ_UNAVAILABLE');
+    });
+  } catch (error) {
+    // Fetch/Undici errors may carry URLs and other diagnostics; never expose them.
+    const name=error instanceof Error ? error.name : '';
+    throw new MydataReadError(name==='TimeoutError'||name==='AbortError'
+      ? 'AADE_TIMEOUT' : 'AADE_NETWORK_UNAVAILABLE');
+  }
+  if (response.status===204) return {
+    invoices:[],cancellations:[],continuation:null,
+    total_invoice_elements:0,skipped_invoice_elements:0
+  };
+  if (!response.ok) throw categorizeHttpStatus(response.status);
   if (Number(response.headers.get('content-length') || 0)>MAX_BYTES)
-    throw new Error('MYDATA_RESPONSE_TOO_LARGE');
-  if (!response.body) throw new Error('MYDATA_EMPTY_RESPONSE');
+    throw new MydataReadError('AADE_UNEXPECTED_RESPONSE');
+  if (!response.body) throw new MydataReadError('AADE_UNEXPECTED_RESPONSE');
   const reader=response.body.getReader();
   const chunks:Uint8Array[]=[];let total=0;
   try {
@@ -49,11 +62,17 @@ export async function fetchMydataPage(args:{
       const {done,value}=await reader.read();
       if (done) break;
       total+=value.byteLength;
-      if (total>MAX_BYTES) throw new Error('MYDATA_RESPONSE_TOO_LARGE');
+      if (total>MAX_BYTES) throw new MydataReadError('AADE_UNEXPECTED_RESPONSE');
       chunks.push(value);
     }
   } finally { reader.releaseLock(); }
   const out=new Uint8Array(total);let offset=0;
   for (const chunk of chunks) {out.set(chunk,offset);offset+=chunk.length;}
-  return parseMydataXml(new TextDecoder('utf-8',{fatal:true}).decode(out));
+  try {
+    return parseMydataXml(new TextDecoder('utf-8',{fatal:true}).decode(out));
+  } catch {
+    // AADE can return non-invoice response formats (or an error document).
+    // Never return raw response content to the browser or CI logs.
+    throw new MydataReadError('AADE_UNEXPECTED_RESPONSE',response.status);
+  }
 }
