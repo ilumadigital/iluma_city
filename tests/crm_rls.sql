@@ -11,6 +11,24 @@ CREATE ROLE city_crm_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCRE
 \i db/migrations/0005_city_leads_crud_audit.sql
 \i db/migrations/0006_city_clients_crud.sql
 
+-- Regression: the production release preflight must check the actual
+-- least-privilege column INSERT grants, never demand table-wide INSERT.
+DO $$
+BEGIN
+ IF NOT (
+   has_column_privilege('city_crm_runtime','city_crm.clients','organization_id','INSERT')
+   AND has_column_privilege('city_crm_runtime','city_crm.clients','name','INSERT')
+   AND has_column_privilege('city_crm_runtime','city_crm.clients','idempotency_key','INSERT')
+   AND has_column_privilege('city_crm_runtime','city_crm.clients','deleted_at','UPDATE')
+   AND has_column_privilege('city_crm_runtime','city_crm.leads','client_id','UPDATE')
+   AND has_table_privilege('city_crm_runtime','city_crm.client_changes','INSERT')
+ ) THEN RAISE EXCEPTION 'Missing R5 restricted grants'; END IF;
+ IF has_table_privilege('city_crm_runtime','city_crm.clients','INSERT')
+    OR has_table_privilege('city_crm_runtime','city_crm.clients','DELETE')
+ THEN RAISE EXCEPTION 'Unexpected broad Client table grant'; END IF;
+END $$;
+\echo PASS: R5 release preflight respects restricted column grants
+
 INSERT INTO city_crm.organizations (id,name) VALUES
  ('11111111-1111-4111-8111-111111111111','Alpha'),
  ('22222222-2222-4222-8222-222222222222','Beta');
