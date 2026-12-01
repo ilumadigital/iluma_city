@@ -1,0 +1,10 @@
+# Separate, read-only AADE connector; no GitHub credentials.
+# Merge with the host's post-cutover Compose and existing CRM overlay.
+# This file is installed by versioned GitHub Actions only.
+services:
+  app:
+    env_file:
+      - /opt/iluma-city-private/.env.city-mydata
+    environment:
+      CITY_MYDATA_READ_ENABLED: "true"
+      CITY_MYDATA_SYNC_ENABLED: "false"

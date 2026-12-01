@@ -8,6 +8,7 @@ export const modules = [
  {slug:'to-do',label:'To Do',icon:'✓',group:'Operations'},
  {slug:'ideas',label:'Ideas',icon:'✧',group:'Operations'},
  {slug:'callbacks',label:'Callbacks',icon:'↗',group:'Sales'},
+ {slug:'invoices',label:'Invoices · myDATA',icon:'▤',group:'Finance'},
  {slug:'monthly',label:'Monthly',icon:'↻',group:'Finance'},
  {slug:'renewals',label:'Renewals',icon:'◷',group:'Finance'},
  {slug:'remaining',label:'Remaining',icon:'◌',group:'Finance'},
