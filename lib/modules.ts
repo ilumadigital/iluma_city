@@ -2,6 +2,7 @@ export const modules = [
  {slug:'home',label:'Home',icon:'◫',group:'Overview'},
  {slug:'quick-log',label:'Quick Log',icon:'◉',group:'Sales'},
  {slug:'leads',label:'Leads',icon:'◎',group:'Sales'},
+ {slug:'clients',label:'Clients',icon:'▣',group:'Sales'},
  {slug:'board',label:'Board',icon:'▥',group:'Operations'},
  {slug:'calendar',label:'Calendar',icon:'▦',group:'Operations'},
  {slug:'to-do',label:'To Do',icon:'✓',group:'Operations'},
