@@ -287,8 +287,10 @@ jobs:
             echo 'STOP: partial R5 Clients migration detected'; exit 1
           fi
 
+          # R5 uses column-scoped INSERT grants, not table-wide INSERT.
+          # has_table_privilege(...,'INSERT') must stay false by design.
           verified6="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
-            "SELECT has_table_privilege('city_crm_runtime','city_crm.clients','INSERT') AND has_column_privilege('city_crm_runtime','city_crm.clients','deleted_at','UPDATE') AND has_column_privilege('city_crm_runtime','city_crm.leads','client_id','UPDATE') AND has_table_privilege('city_crm_runtime','city_crm.client_changes','INSERT') AND NOT has_table_privilege('city_crm_runtime','city_crm.clients','DELETE')")"
+            "SELECT has_column_privilege('city_crm_runtime','city_crm.clients','organization_id','INSERT') AND has_column_privilege('city_crm_runtime','city_crm.clients','name','INSERT') AND has_column_privilege('city_crm_runtime','city_crm.clients','idempotency_key','INSERT') AND has_column_privilege('city_crm_runtime','city_crm.clients','deleted_at','UPDATE') AND has_column_privilege('city_crm_runtime','city_crm.leads','client_id','UPDATE') AND has_table_privilege('city_crm_runtime','city_crm.client_changes','INSERT') AND NOT has_table_privilege('city_crm_runtime','city_crm.clients','INSERT') AND NOT has_table_privilege('city_crm_runtime','city_crm.clients','DELETE')")"
           [ "$verified6" = t ] || { echo 'STOP: R5 Clients CRUD grants missing'; exit 1; }
 
           deploy_started=0
