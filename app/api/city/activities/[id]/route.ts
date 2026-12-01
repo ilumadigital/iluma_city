@@ -111,7 +111,7 @@ async function mutate(req: NextRequest, context: { params: Promise<{ id: string 
 
         if (action === 'edit' && desired) {
           const target = await client.query(
-            'SELECT 1 FROM city_crm.leads WHERE id=$1 AND organization_id=$2',
+            'SELECT 1 FROM city_crm.leads WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL',
             [desired.lead_id, organizationId]
           );
           if (!target.rows.length) throw new CityAccessError(404, 'Lead not found');
