@@ -136,13 +136,13 @@ BEGIN
  IF n <> 1 THEN RAISE EXCEPTION 'Expected persistent activity, got %',n; END IF;
 END $$;
 
--- Minimal column grant must block changes to company names.
+-- Minimal column grant must block edits to ownership/client association.
 DO $$
 BEGIN
  BEGIN
-  UPDATE city_crm.leads SET company_name='Unexpected overwrite'
+  UPDATE city_crm.leads SET client_id=NULL
   WHERE company_name='Alpha Client';
-  RAISE EXCEPTION 'CRM role could update an unrelated Lead field';
+  RAISE EXCEPTION 'CRM role could edit the client association';
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
 END $$;
