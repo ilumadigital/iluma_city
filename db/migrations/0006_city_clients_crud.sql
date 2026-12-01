@@ -82,7 +82,7 @@ CREATE TABLE city_crm.client_changes (
   organization_id uuid NOT NULL,
   client_id uuid NOT NULL,
   actor_user_id text NOT NULL,
-  action text NOT NULL CHECK (action IN ('edit','delete','link_lead')),
+  action text NOT NULL CHECK (action IN ('create','edit','delete','link_lead')),
   request_payload jsonb NOT NULL,
   before_state jsonb NOT NULL,
   after_state jsonb NOT NULL,
