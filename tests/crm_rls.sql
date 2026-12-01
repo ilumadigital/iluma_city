@@ -9,6 +9,7 @@ CREATE ROLE city_crm_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCRE
 \i db/migrations/0003_city_lead_status_and_quick_log.sql
 \i db/migrations/0004_city_activity_crud_audit.sql
 \i db/migrations/0005_city_leads_crud_audit.sql
+\i db/migrations/0006_city_clients_crud.sql
 
 INSERT INTO city_crm.organizations (id,name) VALUES
  ('11111111-1111-4111-8111-111111111111','Alpha'),
@@ -468,3 +469,135 @@ BEGIN
 END $$;
 RESET ROLE;
 \echo PASS: R4 Lead detail edit, soft-delete, immutable audit, tenant/RBAC isolation
+
+-- R5 Clients CRUD: real PostgreSQL grants, forced RLS, linked Leads,
+-- soft-delete with immutable audit, viewer/cross-org restrictions.
+SET ROLE city_crm_runtime;
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-sales',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+
+INSERT INTO city_crm.clients (organization_id,name,email,phone,city,notes,idempotency_key)
+VALUES ('11111111-1111-4111-8111-111111111111','Alpha Customer','alpha@example.invalid','2101234567','Athens','First customer','alpha-client-create-0001');
+
+DO $$
+DECLARE n bigint;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.clients
+ WHERE name='Alpha Customer' AND version=1 AND deleted_at IS NULL;
+ IF n <> 1 THEN RAISE EXCEPTION 'Client create failed'; END IF;
+END $$;
+
+INSERT INTO city_crm.client_changes
+ (organization_id,client_id,actor_user_id,action,request_payload,before_state,after_state,idempotency_key)
+SELECT organization_id,id,'alpha-sales','create','{"name":"Alpha Customer"}','{}',
+ '{"name":"Alpha Customer"}','alpha-client-audit-create-001'
+FROM city_crm.clients WHERE name='Alpha Customer';
+
+UPDATE city_crm.clients SET name='Alpha Updated',phone='2100000000',
+ version=version+1,updated_at=now(),edited_at=now(),edited_by='alpha-sales'
+WHERE name='Alpha Customer';
+
+-- Link an active Lead to this Client: no cross-tenant FK bypass.
+UPDATE city_crm.leads
+ SET client_id=(SELECT id FROM city_crm.clients WHERE name='Alpha Updated'),
+     version=version+1,updated_at=now()
+WHERE company_name='Active R4' AND client_id IS NULL AND deleted_at IS NULL;
+
+DO $$
+DECLARE n bigint;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.leads l JOIN city_crm.clients c
+  ON l.organization_id=c.organization_id AND l.client_id=c.id
+ WHERE l.company_name='Active R4' AND c.name='Alpha Updated';
+ IF n <> 1 THEN RAISE EXCEPTION 'Client-Lead linking failed'; END IF;
+END $$;
+
+INSERT INTO city_crm.client_changes
+ (organization_id,client_id,actor_user_id,action,request_payload,before_state,after_state,idempotency_key)
+SELECT organization_id,id,'alpha-sales','link_lead','{"lead_id":"test"}','{}','{}',
+ 'alpha-client-audit-link-00001'
+FROM city_crm.clients WHERE name='Alpha Updated';
+
+UPDATE city_crm.clients SET deleted_at=now(),deleted_by='alpha-sales',
+ version=version+1,updated_at=now() WHERE name='Alpha Updated';
+
+DO $$
+DECLARE n bigint;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.clients WHERE name='Alpha Updated'
+ AND version=3 AND deleted_at IS NOT NULL AND deleted_by='alpha-sales';
+ IF n <> 1 THEN RAISE EXCEPTION 'Client archive failed'; END IF;
+
+ SELECT count(*) INTO n FROM city_crm.leads WHERE company_name='Active R4'
+ AND client_id=(SELECT id FROM city_crm.clients WHERE name='Alpha Updated');
+ IF n <> 1 THEN RAISE EXCEPTION 'Archiving Client unlinked its Lead'; END IF;
+
+ UPDATE city_crm.clients SET name='Unsafe after archive' WHERE name='Alpha Updated';
+ GET DIAGNOSTICS n = ROW_COUNT;
+ IF n <> 0 THEN RAISE EXCEPTION 'Archived Client can be edited'; END IF;
+
+ IF has_table_privilege('city_crm_runtime','city_crm.clients','DELETE')
+    OR has_table_privilege('city_crm_runtime','city_crm.client_changes','DELETE')
+    OR has_table_privilege('city_crm_runtime','city_crm.client_changes','UPDATE')
+ THEN RAISE EXCEPTION 'Unsafe client physical delete / audit grant'; END IF;
+END $$;
+COMMIT;
+
+-- Create another ACTIVE Client for authorization tests.
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-sales',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+INSERT INTO city_crm.clients (organization_id,name,idempotency_key)
+VALUES ('11111111-1111-4111-8111-111111111111','Visible Client','alpha-client-active-0002');
+COMMIT;
+
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-viewer',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+DO $$
+DECLARE n bigint;
+BEGIN
+ UPDATE city_crm.clients SET name='Viewer overwrite' WHERE name='Visible Client';
+ GET DIAGNOSTICS n = ROW_COUNT;
+ IF n <> 0 THEN RAISE EXCEPTION 'Viewer edited Client'; END IF;
+END $$;
+DO $$
+BEGIN
+ BEGIN
+  INSERT INTO city_crm.clients (organization_id,name,idempotency_key)
+  VALUES ('11111111-1111-4111-8111-111111111111','Viewer breach','alpha-viewer-client-0001');
+  RAISE EXCEPTION 'Viewer created Client';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+COMMIT;
+
+BEGIN;
+SELECT set_config('app.city_user_id','beta-sales',true);
+SELECT set_config('app.city_org_id','22222222-2222-4222-8222-222222222222',true);
+DO $$
+DECLARE n bigint;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.clients;
+ IF n <> 0 THEN RAISE EXCEPTION 'Cross-org Client leaked'; END IF;
+ SELECT count(*) INTO n FROM city_crm.client_changes;
+ IF n <> 0 THEN RAISE EXCEPTION 'Cross-org Client audit leaked'; END IF;
+ UPDATE city_crm.clients SET name='Foreign update' WHERE name='Visible Client';
+ GET DIAGNOSTICS n = ROW_COUNT;
+ IF n <> 0 THEN RAISE EXCEPTION 'Cross-org Client edit succeeded'; END IF;
+END $$;
+COMMIT;
+RESET ROLE;
+
+SET ROLE city_auth_runtime;
+DO $$
+BEGIN
+ BEGIN
+  PERFORM count(*) FROM city_crm.client_changes;
+  RAISE EXCEPTION 'Auth DB role read Client change history';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+RESET ROLE;
+\echo PASS: R5 Clients CRUD, linked Leads, immutable audit, viewer and tenant isolation
