@@ -80,9 +80,12 @@ jobs:
           scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             db/migrations/0006_city_clients_crud.sql \
             "root@$DEPLOY_HOST:/opt/iluma-city-private/0006_city_clients_crud.sql"
+          scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            db/migrations/0007_city_integration_settings.sql \
+            "root@$DEPLOY_HOST:/opt/iluma-city-private/0007_city_integration_settings.sql"
           ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             "root@$DEPLOY_HOST" \
-            'chmod 600 /opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql /opt/iluma-city-private/0004_city_activity_crud_audit.sql /opt/iluma-city-private/0005_city_leads_crud_audit.sql /opt/iluma-city-private/0006_city_clients_crud.sql'
+            'chmod 600 /opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql /opt/iluma-city-private/0004_city_activity_crud_audit.sql /opt/iluma-city-private/0005_city_leads_crud_audit.sql /opt/iluma-city-private/0006_city_clients_crud.sql /opt/iluma-city-private/0007_city_integration_settings.sql'
       - name: Install myDATA read-only Compose overlay
         env:
           DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
@@ -94,6 +97,273 @@ jobs:
           ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             "root@$DEPLOY_HOST" \
             'chmod 600 /opt/iluma-city-private/compose.city-mydata.readonly.override.yaml'
+      - name: Ensure root-only CITY settings encryption key exists
+        env:
+          DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
+        run: |
+          set -Eeuo pipefail
+          ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "root@$DEPLOY_HOST" "bash -s" <<'REMOTE'
+          set -Eeuo pipefail
+          keyfile=/opt/iluma-city-private/.env.city-settings
+          umask 077
+          if [ ! -e "$keyfile" ]; then
+            key=$(openssl rand -hex 32)
+            (set -C; printf 'CITY_SETTINGS_ENCRYPTION_KEY=%s\n' "$key" > "$keyfile")
+            unset key
+            chmod 600 "$keyfile"
+          fi
+          test -s "$keyfile" && test ! -L "$keyfile"
+          test "$(stat -c %a "$keyfile")" = 600
+          test "$(stat -c %U "$keyfile")" = root
+          grep -Eq '^CITY_SETTINGS_ENCRYPTION_KEY=[a-fA-F0-9]{64}        env:
+          DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
+        run: |
+          set -Eeuo pipefail
+          ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "root@$DEPLOY_HOST" "bash -s -- '${GITHUB_SHA::12}'" <<'REMOTE'
+          set -Eeuo pipefail
+          tag="$1"
+          [[ "$tag" =~ ^[a-f0-9]{12}$ ]]
+          cfg=/opt/iluma-city-private/compose.city-hetzner-private.yaml
+          overlay=/opt/iluma-city-private/compose.city-crm.override.yaml
+          crm_env=/opt/iluma-city-private/.env.city-crm
+          mydata_overlay=/opt/iluma-city-private/compose.city-mydata.readonly.override.yaml
+          settings_env=/opt/iluma-city-private/.env.city-settings
+          migration=/opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql
+          migration4=/opt/iluma-city-private/0004_city_activity_crud_audit.sql
+          migration5=/opt/iluma-city-private/0005_city_leads_crud_audit.sql
+          migration6=/opt/iluma-city-private/0006_city_clients_crud.sql
+          migration7=/opt/iluma-city-private/0007_city_integration_settings.sql
+          app=iluma-city-private-app-1
+          db=iluma-city-private-db-1
+          test "$(id -u)" -eq 0
+          test -s "$cfg" && test -s "$overlay" && test -s "$crm_env"
+          test -s "$mydata_overlay" && test -s "$settings_env"
+          test ! -L "$settings_env"
+          test "$(stat -c %a "$settings_env")" = 600
+          test "$(stat -c %U "$settings_env")" = root
+          test ! -L "$crm_env"
+          test "$(stat -c %a "$crm_env")" = 600
+          test "$(stat -c %U "$crm_env")" = root
+          docker image inspect "iluma-city-app:$tag" >/dev/null
+          old="$(docker inspect -f '{{.Config.Image}}' "$app")"
+          case "$old" in iluma-city-app:*) previous="${old#iluma-city-app:}" ;; *) echo 'STOP: unexpected image'; exit 1 ;; esac
+          docker image inspect "$old" >/dev/null
+
+          # Existing post-cutover Compose is authoritative. Never overwrite it.
+          CITY_IMAGE_TAG="$tag" python3 - "$cfg" "$overlay" "$mydata_overlay" "$app" <<'PY'
+          import json, os, re, subprocess, sys
+          from urllib.parse import urlsplit, unquote
+          cfg, overlay, mydata_overlay, app = sys.argv[1:]
+          data = json.loads(subprocess.check_output(
+              ['docker','compose','-f',cfg,'-f',overlay,'-f',mydata_overlay,'config','--format','json'],
+              stderr=subprocess.DEVNULL
+          ))
+          service = data['services']['app']
+          env = service.get('environment') or {}
+          if isinstance(env, list):
+              env = dict(x.split('=', 1) for x in env if '=' in x)
+          live = json.loads(subprocess.check_output(
+              ['docker','inspect',app],stderr=subprocess.DEVNULL
+          ))[0]
+          old_env = dict(x.split('=',1) for x in live['Config']['Env'] if '=' in x)
+          for key in ('CITY_DATABASE_URL','BETTER_AUTH_SECRET','BETTER_AUTH_URL'):
+              if not env.get(key) or env[key] != old_env.get(key):
+                  raise SystemExit('STOP: live auth config does not match Compose')
+          for key, username in (('CITY_DATABASE_URL','city_auth_app'),
+                                ('CITY_CRM_DATABASE_URL','city_crm_app')):
+              p = urlsplit(env.get(key, ''))
+              if p.scheme not in ('postgres','postgresql') or p.hostname != 'db' \
+                 or p.path != '/iluma_city' or unquote(p.username or '') != username:
+                  raise SystemExit('STOP: required restricted DB role missing')
+          if str(env.get('CITY_CRM_ENABLED')).lower() != 'true':
+              raise SystemExit('STOP: CRM not enabled in Compose')
+          if env.get('CITY_MYDATA_READ_ENABLED') != 'true' or env.get('CITY_MYDATA_SYNC_ENABLED') != 'false':
+              raise SystemExit('STOP: read-only myDATA connector flags missing')
+          if not re.fullmatch(r'[0-9a-fA-F]{64}', env.get('CITY_SETTINGS_ENCRYPTION_KEY','')):
+              raise SystemExit('STOP: root-only settings encryption key missing')
+          if service.get('image') != 'iluma-city-app:' + os.environ['CITY_IMAGE_TAG']:
+              raise SystemExit('STOP: release image mismatch')
+          print('SAFE COMPOSE CONFIG: PASS')
+          PY
+
+          # Check real database authentication without printing the DSN.
+          # Temporary container, no published ports, no production changes.
+          docker run --rm -i --network iluma-city-private_default \
+            --entrypoint node "iluma-city-app:$tag" -e '
+          const { Client } = require("pg");
+          let input = "";
+          process.stdin.setEncoding("utf8");
+          process.stdin.on("data", chunk => input += chunk);
+          process.stdin.on("end", async () => {
+            let client;
+            try {
+              const prefix = "CITY_CRM_DATABASE_URL=";
+              if (!input.startsWith(prefix) ||
+                  input.trimEnd().split("\n").length !== 1)
+                throw new Error("BAD_SECRET_FILE");
+              const url = input.slice(prefix.length).trim();
+              const parsed = new URL(url);
+              if (parsed.hostname !== "db" ||
+                  parsed.pathname !== "/iluma_city" ||
+                  decodeURIComponent(parsed.username) !== "city_crm_app")
+                throw new Error("WRONG_DB_TARGET");
+              client = new Client({ connectionString: url, connectionTimeoutMillis: 4000 });
+              await client.connect();
+              const identity = (await client.query(
+                "SELECT current_database() AS db,current_user AS role,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user"
+              )).rows[0];
+              if (identity?.db !== "iluma_city" ||
+                  identity?.role !== "city_crm_app" ||
+                  identity?.rolsuper !== false ||
+                  identity?.rolbypassrls !== false)
+                throw new Error("UNSAFE_DB_ROLE");
+              console.log("RESTRICTED CRM DB CONNECTION: PASS");
+            } catch {
+              console.error("STOP: CRM database credential or permission invalid");
+              process.exitCode = 1;
+            } finally {
+              await client?.end().catch(() => {});
+            }
+          });
+          ' < "$crm_env"
+
+          owner_count="$(docker exec "$db" psql -X -U city_user -d iluma_city \
+            -Atqc "SELECT count(*) FROM city_crm.members WHERE role='owner'")"
+          [[ "$owner_count" =~ ^[1-9][0-9]*$ ]] || {
+            echo 'STOP: CRM owner not provisioned'; exit 1;
+          }
+
+          # Versioned additive CRM migration, transactional, once only.
+          # Back up before modifying schema; never touch auth tables.
+          test -s "$migration"
+          applied="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT count(*) FROM pg_policies WHERE schemaname='city_crm' AND policyname IN ('city_leads_update_role','city_activities_write_member')")"
+          if [ "$applied" = 0 ]; then
+            install -d -m 700 /root/iluma-city-db-backups
+            backup="/root/iluma-city-db-backups/iluma_city_pre_0003_$(date -u +%Y%m%dT%H%M%SZ).dump"
+            (umask 077; docker exec "$db" pg_dump -U city_user -d iluma_city -Fc > "$backup")
+            test -s "$backup"
+            docker exec -i "$db" pg_restore -l < "$backup" >/dev/null
+            echo 'CRM DB BACKUP: VALID'
+            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 \
+              -U city_user -d iluma_city < "$migration"
+            echo 'CRM MIGRATION 0003: APPLIED'
+          elif [ "$applied" = 2 ]; then
+            echo 'CRM MIGRATION 0003: ALREADY APPLIED'
+          else
+            echo 'STOP: partial CRM migration detected'; exit 1
+          fi
+
+          verified="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT has_column_privilege('city_crm_runtime','city_crm.leads','status','UPDATE') AND has_table_privilege('city_crm_runtime','city_crm.activities','SELECT')")"
+          [ "$verified" = t ] || { echo 'STOP: CRM migration grants missing'; exit 1; }
+
+          # R3 additive migration: idempotent and safe to leave installed
+          # when rolling back to the R2 image. No production auth changes.
+          test -s "$migration4"
+          migration4_state="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT (to_regclass('city_crm.activity_changes') IS NOT NULL)::int + (EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='city_crm' AND policyname='city_activities_update_member'))::int")"
+          if [ "$migration4_state" = 0 ]; then
+            install -d -m 700 /root/iluma-city-db-backups
+            backup4="/root/iluma-city-db-backups/iluma_city_pre_0004_$(date -u +%Y%m%dT%H%M%SZ).dump"
+            (umask 077; docker exec "$db" pg_dump -U city_user -d iluma_city -Fc > "$backup4")
+            test -s "$backup4"
+            docker exec -i "$db" pg_restore -l < "$backup4" >/dev/null
+            echo 'CRM DB BACKUP FOR 0004: VALID'
+            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 \
+              -U city_user -d iluma_city < "$migration4"
+            echo 'CRM MIGRATION 0004: APPLIED'
+          elif [ "$migration4_state" = 2 ]; then
+            echo 'CRM MIGRATION 0004: ALREADY APPLIED'
+          else
+            echo 'STOP: partial R3 activity migration detected'; exit 1
+          fi
+
+          verified4="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT has_column_privilege('city_crm_runtime','city_crm.activities','deleted_at','UPDATE') AND has_table_privilege('city_crm_runtime','city_crm.activity_changes','INSERT') AND NOT has_table_privilege('city_crm_runtime','city_crm.activity_changes','DELETE')")"
+          [ "$verified4" = t ] || { echo 'STOP: CRUD migration grants missing'; exit 1; }
+
+          # R4 additive migration: leave original Leads and Quick Log history
+          # intact. Transactional once-only operation backed up first.
+          test -s "$migration5"
+          migration5_state="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT (to_regclass('city_crm.lead_changes') IS NOT NULL)::int + (EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='city_crm' AND policyname='city_leads_no_archived_updates'))::int + (EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='city_crm' AND table_name='leads' AND column_name='deleted_at'))::int")"
+          if [ "$migration5_state" = 0 ]; then
+            install -d -m 700 /root/iluma-city-db-backups
+            backup5="/root/iluma-city-db-backups/iluma_city_pre_0005_$(date -u +%Y%m%dT%H%M%SZ).dump"
+            (umask 077; docker exec "$db" pg_dump -U city_user -d iluma_city -Fc > "$backup5")
+            test -s "$backup5"
+            docker exec -i "$db" pg_restore -l < "$backup5" >/dev/null
+            echo 'CRM DB BACKUP FOR 0005: VALID'
+            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 \
+              -U city_user -d iluma_city < "$migration5"
+            echo 'CRM MIGRATION 0005: APPLIED'
+          elif [ "$migration5_state" = 3 ]; then
+            echo 'CRM MIGRATION 0005: ALREADY APPLIED'
+          else
+            echo 'STOP: partial R4 Lead migration detected'; exit 1
+          fi
+
+          verified5="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT has_column_privilege('city_crm_runtime','city_crm.leads','company_name','UPDATE') AND has_column_privilege('city_crm_runtime','city_crm.leads','deleted_at','UPDATE') AND has_table_privilege('city_crm_runtime','city_crm.lead_changes','INSERT') AND NOT has_table_privilege('city_crm_runtime','city_crm.lead_changes','DELETE')")"
+          [ "$verified5" = t ] || { echo 'STOP: R4 Lead CRUD grants missing'; exit 1; }
+
+          # R5 Clients: additive migration before app cutover, backup validated.
+          test -s "$migration6"
+          migration6_state="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT (to_regclass('city_crm.client_changes') IS NOT NULL)::int + (EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='city_crm' AND policyname='city_clients_update_member'))::int + (EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='city_crm' AND table_name='clients' AND column_name='deleted_at'))::int")"
+          if [ "$migration6_state" = 0 ]; then
+            install -d -m 700 /root/iluma-city-db-backups
+            backup6="/root/iluma-city-db-backups/iluma_city_pre_0006_$(date -u +%Y%m%dT%H%M%SZ).dump"
+            (umask 077; docker exec "$db" pg_dump -U city_user -d iluma_city -Fc > "$backup6")
+            test -s "$backup6"
+            docker exec -i "$db" pg_restore -l < "$backup6" >/dev/null
+            echo 'CRM DB BACKUP FOR 0006: VALID'
+            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 \
+              -U city_user -d iluma_city < "$migration6"
+            echo 'CRM MIGRATION 0006: APPLIED'
+          elif [ "$migration6_state" = 3 ]; then
+            echo 'CRM MIGRATION 0006: ALREADY APPLIED'
+          else
+            echo 'STOP: partial R5 Clients migration detected'; exit 1
+          fi
+
+          # R5 uses column-scoped INSERT grants, not table-wide INSERT.
+          # has_table_privilege(...,'INSERT') must stay false by design.
+          verified6="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT has_column_privilege('city_crm_runtime','city_crm.clients','organization_id','INSERT') AND has_column_privilege('city_crm_runtime','city_crm.clients','name','INSERT') AND has_column_privilege('city_crm_runtime','city_crm.clients','idempotency_key','INSERT') AND has_column_privilege('city_crm_runtime','city_crm.clients','deleted_at','UPDATE') AND has_column_privilege('city_crm_runtime','city_crm.leads','client_id','UPDATE') AND has_table_privilege('city_crm_runtime','city_crm.client_changes','INSERT') AND NOT has_table_privilege('city_crm_runtime','city_crm.clients','INSERT') AND NOT has_table_privilege('city_crm_runtime','city_crm.clients','DELETE')")"
+          [ "$verified6" = t ] || { echo 'STOP: R5 Clients CRUD grants missing'; exit 1; }
+
+          deploy_started=0
+          rollback() {
+            status=$?
+            trap - ERR
+            if [ "$deploy_started" = 1 ]; then
+              echo 'ROLLING BACK PREVIOUS CITY IMAGE'
+              CITY_IMAGE_TAG="$previous" docker compose -f "$cfg" -f "$overlay" -f "$mydata_overlay" \
+                up -d --no-deps --no-build app ||
+                echo 'CRITICAL: image rollback command failed'
+            fi
+            exit "$status"
+          }
+          trap rollback ERR
+          deploy_started=1
+          CITY_IMAGE_TAG="$tag" docker compose -f "$cfg" -f "$overlay" -f "$mydata_overlay" up -d --no-deps --no-build app
+          healthy=0
+          for i in $(seq 1 30); do
+            state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$app")"
+            if [ "$state" = healthy ]; then healthy=1; break; fi
+            sleep 3
+          done
+          test "$healthy" = 1
+          curl -fsS --max-time 8 http://127.0.0.1:3006/api/health >/dev/null
+          echo "CITY RELEASE SUCCESS: iluma-city-app:$tag"
+          REMOTE
+ "$keyfile"
+          echo 'CITY SETTINGS KEY: READY'
+          REMOTE
       - name: Release app with image-only rollback
         env:
           DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
