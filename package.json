@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "auth:migrate": "npx auth@1.7.27 migrate --config ./scripts/city-auth-cli.ts",
     "auth:check": "npx auth@1.7.27 check schema --config ./scripts/city-auth-cli.ts",
-    "auth:create-admin": "npx auth@1.7.27 create-admin --config ./scripts/city-auth-cli.ts"
+    "auth:create-admin": "npx auth@1.7.27 create-admin --config ./scripts/city-auth-cli.ts",
+    "test:mydata": "node --experimental-strip-types tests/mydata-parser.test.mjs"
   },
   "dependencies": {
     "next": "16.4.6",
