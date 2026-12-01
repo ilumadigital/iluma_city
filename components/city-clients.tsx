@@ -1,0 +1,241 @@
+'use client';
+
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+
+type ClientForm = {
+  name:string; email:string; phone:string; city:string; notes:string; backstage_reference:string;
+};
+type Client = ClientForm & {
+  id:string; version:number; created_at:string; linked_leads:number;
+};
+type Lead = { id:string; company_name:string };
+type LinkedLead = Lead & {client_id:string};
+type Data = {clients:Client[];unlinked_leads:Lead[];linked_leads:LinkedLead[]};
+
+const blank:ClientForm={name:'',email:'',phone:'',city:'',notes:'',backstage_reference:''};
+const fields:(keyof ClientForm)[]=['name','email','phone','city','notes','backstage_reference'];
+const labels:Record<keyof ClientForm,string>={
+  name:'Επωνυμία *', email:'Email',phone:'Τηλέφωνο',city:'Πόλη',
+  notes:'Σημειώσεις',backstage_reference:'BackStage reference (χωρίς αυτόματο συγχρονισμό)'
+};
+const limits:Record<keyof ClientForm,number>={
+  name:200,email:254,phone:60,city:120,notes:2000,backstage_reference:180
+};
+
+export function CityClients() {
+  const [data,setData]=useState<Data>({clients:[],unlinked_leads:[],linked_leads:[]});
+  const [form,setForm]=useState<ClientForm>(blank);
+  const [editForm,setEditForm]=useState<ClientForm>(blank);
+  const [showNew,setShowNew]=useState(false);
+  const [editing,setEditing]=useState<string|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [loading,setLoading]=useState(true);
+  const [selected,setSelected]=useState<Record<string,string>>({});
+  const [search,setSearch]=useState('');
+  const [error,setError]=useState('');
+  const [message,setMessage]=useState('');
+  const createKey=useRef<string|null>(null);
+
+  const refresh=useCallback(async () => {
+    try {
+      const response=await fetch('/api/city/clients',{credentials:'same-origin',cache:'no-store'});
+      if (!response.ok) throw new Error(response.status===403
+        ? 'Δεν έχεις πρόσβαση στο πελατολόγιο.' : 'Αδυναμία φόρτωσης πελατών.');
+      const next=await response.json() as Data;
+      setData(next);setError('');
+    } catch (caught) {
+      setError(caught instanceof Error?caught.message:'Σφάλμα φόρτωσης');
+    } finally {setLoading(false);}
+  },[]);
+  useEffect(()=>{void refresh();},[refresh]);
+
+  const payload=(value:ClientForm) => ({
+    name:value.name.trim(),
+    email:value.email.trim()||null,phone:value.phone.trim()||null,
+    city:value.city.trim()||null,notes:value.notes.trim()||null,
+    backstage_reference:value.backstage_reference.trim()||null
+  });
+  const failure=(status:number) =>
+    status===403?'Δεν έχεις δικαίωμα καταχώρισης.':
+    status===409?'Τα δεδομένα έχουν αλλάξει. Ανανεώθηκε η λίστα.':
+    status===404?'Η εγγραφή δεν είναι πλέον διαθέσιμη.':
+    'Η ενέργεια δεν αποθηκεύτηκε.';
+
+  async function create(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !form.name.trim()) return;
+    setBusy(true);setError('');setMessage('');
+    const key=createKey.current||crypto.randomUUID();
+    createKey.current=key;
+    try {
+      const response=await fetch('/api/city/clients',{
+        method:'POST',credentials:'same-origin',
+        headers:{'Content-Type':'application/json','Idempotency-Key':key},
+        body:JSON.stringify(payload(form))
+      });
+      if (!response.ok) throw new Error(failure(response.status));
+      createKey.current=null;setForm(blank);setShowNew(false);
+      await refresh();setMessage('Ο πελάτης αποθηκεύτηκε στην PostgreSQL.');
+    } catch(caught) {
+      setError(caught instanceof Error?caught.message:'Σφάλμα δημιουργίας');
+    } finally {setBusy(false);}
+  }
+
+  function beginEdit(client:Client) {
+    setEditing(client.id);
+    setEditForm({
+      name:client.name,email:client.email||'',phone:client.phone||'',
+      city:client.city||'',notes:client.notes||'',
+      backstage_reference:client.backstage_reference||''
+    });
+    setError('');setMessage('');
+  }
+  async function save(event:FormEvent<HTMLFormElement>,client:Client) {
+    event.preventDefault();
+    if (busy || !editForm.name.trim()) return;
+    setBusy(true);setError('');setMessage('');
+    try {
+      const response=await fetch('/api/city/clients/'+encodeURIComponent(client.id),{
+        method:'PUT',credentials:'same-origin',
+        headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},
+        body:JSON.stringify({version:client.version,...payload(editForm)})
+      });
+      if (!response.ok) {
+        if (response.status===409||response.status===404) await refresh();
+        throw new Error(failure(response.status));
+      }
+      setEditing(null);await refresh();
+      setMessage('Οι αλλαγές του πελάτη αποθηκεύτηκαν.');
+    } catch(caught) {setError(caught instanceof Error?caught.message:'Σφάλμα επεξεργασίας');}
+    finally {setBusy(false);}
+  }
+  async function archive(client:Client) {
+    if (busy || !window.confirm('Να αρχειοθετηθεί ο πελάτης; Τα συνδεδεμένα Leads και το ιστορικό παραμένουν.')) return;
+    setBusy(true);setError('');setMessage('');
+    try {
+      const response=await fetch('/api/city/clients/'+encodeURIComponent(client.id),{
+        method:'DELETE',credentials:'same-origin',
+        headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},
+        body:JSON.stringify({version:client.version})
+      });
+      if (!response.ok) {
+        if (response.status===409||response.status===404) await refresh();
+        throw new Error(failure(response.status));
+      }
+      setEditing(null);await refresh();setMessage('Ο πελάτης αρχειοθετήθηκε. Τα ιστορικά δεδομένα παραμένουν.');
+    } catch(caught) {setError(caught instanceof Error?caught.message:'Σφάλμα αρχειοθέτησης');}
+    finally {setBusy(false);}
+  }
+  async function linkLead(client:Client) {
+    const leadId=selected[client.id];
+    if (busy||!leadId) return;
+    setBusy(true);setError('');setMessage('');
+    try {
+      const response=await fetch('/api/city/clients/'+encodeURIComponent(client.id)+'/leads',{
+        method:'POST',credentials:'same-origin',
+        headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},
+        body:JSON.stringify({lead_id:leadId})
+      });
+      if (!response.ok) {
+        if (response.status===409||response.status===404) await refresh();
+        throw new Error(failure(response.status));
+      }
+      setSelected(s=>({...s,[client.id]:''}));
+      await refresh();setMessage('Το Lead συνδέθηκε με τον πελάτη.');
+    } catch(caught) {setError(caught instanceof Error?caught.message:'Σφάλμα σύνδεσης Lead');}
+    finally {setBusy(false);}
+  }
+  const visible=data.clients.filter(c=>[c.name,c.city,c.email].some(v=>(v||'').toLowerCase().includes(search.toLowerCase())));
+
+  const renderForm=(value:ClientForm,onChange:(next:ClientForm)=>void,id:string) => (
+    <div style={{display:'grid',gap:10,maxWidth:530}}>
+      {fields.map(key=><label key={key}>{labels[key]}
+        {key==='notes'?
+          <textarea rows={3} maxLength={limits[key]} value={value[key]}
+            onChange={event=>onChange({...value,[key]:event.target.value})}
+            style={{display:'block',width:'100%',padding:9}}/>:
+          <input required={key==='name'} type={key==='email'?'email':'text'}
+            maxLength={limits[key]} value={value[key]}
+            onChange={event=>onChange({...value,[key]:event.target.value})}
+            id={id+'-'+key} style={{display:'block',width:'100%',padding:9}}/>}
+      </label>)}
+    </div>
+  );
+
+  return <>
+    <div className="metrics four">
+      <div className="metric"><span className="eyebrow">CLIENTS</span><strong>{data.clients.length}</strong><small>Ενεργοί πελάτες</small></div>
+      <div className="metric"><span className="eyebrow">LINKED LEADS</span><strong>{data.linked_leads.length}</strong><small>Συνδεδεμένα ενεργά Leads</small></div>
+      <div className="metric"><span className="eyebrow">AVAILABLE LEADS</span><strong>{data.unlinked_leads.length}</strong><small>Χωρίς πελάτη</small></div>
+      <div className="metric"><span className="eyebrow">STORAGE</span><strong>DB</strong><small>PostgreSQL</small></div>
+    </div>
+    <section className="panel">
+      <header><h2>Πελατολόγιο ILUMA</h2><p>Πραγματικοί πελάτες, συνδεδεμένα Leads και ασφαλές ιστορικό.</p></header>
+      <div className="panel-body">
+        <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap'}}>
+          <button type="button" className="button button-green" disabled={busy}
+            onClick={()=>setShowNew(v=>!v)}>{showNew?'Ακύρωση':'+ Νέος Πελάτης'}</button>
+          <input aria-label="Αναζήτηση πελατών" placeholder="Αναζήτηση πελατών…"
+            value={search} onChange={e=>setSearch(e.target.value)}
+            style={{padding:9,minWidth:210}}/>
+        </div>
+        {showNew&&<form onSubmit={event=>void create(event)} style={{marginTop:18}}>
+          <h3>Νέος πελάτης</h3>
+          {renderForm(form,v=>{createKey.current=null;setForm(v);},'new')}
+          <button type="submit" className="button button-green" disabled={busy} style={{marginTop:12}}>Αποθήκευση πελάτη</button>
+        </form>}
+        {message&&<p role="status">{message}</p>}
+        {error&&<p role="alert">{error} <button type="button" onClick={()=>void refresh()}>Ανανέωση</button></p>}
+        {loading?<p>Φόρτωση πελατών…</p>:
+          <div className="scroll-x" style={{marginTop:18}}>
+            <table><thead><tr><th>Πελάτης</th><th>Επικοινωνία</th><th>Πόλη</th><th>Leads</th><th>Ενέργειες</th></tr></thead>
+              <tbody>{visible.length?visible.map(client=><Fragment key={client.id}>
+                <tr>
+                  <td><b>{client.name}</b></td>
+                  <td>{client.email||'—'}{client.phone&&<small style={{display:'block'}}>{client.phone}</small>}</td>
+                  <td>{client.city||'—'}</td>
+                  <td>{client.linked_leads}</td>
+                  <td>
+                    <div style={{display:'flex',gap:7,flexWrap:'wrap'}}>
+                      <button type="button" className="button button-outline" disabled={busy}
+                        onClick={()=>beginEdit(client)}>Επεξεργασία</button>
+                      <button type="button" className="button button-red" disabled={busy}
+                        onClick={()=>void archive(client)}>Διαγραφή</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr><td colSpan={5}>
+                  <div style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'center',padding:'8px 0'}}>
+                    <span>Συνδεδεμένα: {data.linked_leads.filter(l=>l.client_id===client.id).map(l=>l.company_name).join(', ')||'—'}</span>
+                    {data.unlinked_leads.length>0&&<>
+                      <select aria-label={'Lead για '+client.name} disabled={busy}
+                        value={selected[client.id]||''}
+                        onChange={e=>setSelected(s=>({...s,[client.id]:e.target.value}))}>
+                        <option value="">Επίλεξε Lead…</option>
+                        {data.unlinked_leads.map(lead=><option key={lead.id} value={lead.id}>{lead.company_name}</option>)}
+                      </select>
+                      <button type="button" className="button button-outline"
+                        disabled={busy||!selected[client.id]} onClick={()=>void linkLead(client)}>
+                        Σύνδεση Lead
+                      </button>
+                    </>}
+                  </div>
+                </td></tr>
+                {editing===client.id&&<tr><td colSpan={5}>
+                  <form onSubmit={event=>void save(event,client)} style={{padding:'12px 0'}}>
+                    <h3>Επεξεργασία πελάτη</h3>
+                    {renderForm(editForm,setEditForm,'edit')}
+                    <div style={{display:'flex',gap:8,marginTop:12}}>
+                      <button type="submit" className="button button-green" disabled={busy}>Αποθήκευση αλλαγών</button>
+                      <button type="button" className="button button-outline" disabled={busy}
+                        onClick={()=>setEditing(null)}>Ακύρωση</button>
+                    </div>
+                  </form>
+                </td></tr>}
+              </Fragment>):<tr><td colSpan={5}>Δεν υπάρχουν ακόμη πελάτες.</td></tr>}</tbody>
+            </table>
+          </div>}
+      </div>
+    </section>
+  </>;
+}
