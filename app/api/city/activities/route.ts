@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
       async (client, organizationId) => {
         const [leads, activities] = await Promise.all([
           client.query(
-            'SELECT id,company_name FROM city_crm.leads WHERE organization_id=$1 ORDER BY company_name,id LIMIT 500',
+            'SELECT id,company_name FROM city_crm.leads WHERE organization_id=$1 AND deleted_at IS NULL ORDER BY company_name,id LIMIT 500',
             [organizationId]
           ),
           client.query(
@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
       userId, req.headers.get('x-city-organization-id'), 'write',
       async (client, organizationId) => {
         const lead = await client.query(
-          'SELECT id FROM city_crm.leads WHERE organization_id=$1 AND id=$2',
+          'SELECT id FROM city_crm.leads WHERE organization_id=$1 AND id=$2 AND deleted_at IS NULL',
           [organizationId, leadId]
         );
         if (!lead.rows.length) throw new CityAccessError(404, 'Lead not found');

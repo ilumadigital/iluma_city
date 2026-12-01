@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 import { getVerifiedCityUserId } from '@/lib/city-session';
+import { writeLead } from '@/lib/city-lead-write';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -61,7 +62,7 @@ export async function PATCH(
             throw new CityAccessError(409, 'Idempotency key reused');
           }
           const current = await client.query(
-            'SELECT id,status,updated_at FROM city_crm.leads WHERE id=$1 AND organization_id=$2',
+            'SELECT id,status,updated_at FROM city_crm.leads WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL',
             [id, organizationId]
           );
           if (!current.rows.length) throw new CityAccessError(404, 'Lead not found');
@@ -71,12 +72,12 @@ export async function PATCH(
         // Optimistic lock ensures that concurrent editors cannot overwrite
         // a status that changed since the user loaded the Leads page.
         const changed = await client.query(
-          'UPDATE city_crm.leads SET status=$1,updated_at=now() WHERE id=$2 AND organization_id=$3 AND status=$4 RETURNING id,status,updated_at',
+          'UPDATE city_crm.leads SET status=$1,updated_at=now() WHERE id=$2 AND organization_id=$3 AND status=$4 AND deleted_at IS NULL RETURNING id,status,updated_at',
           [next, id, organizationId, previous]
         );
         if (!changed.rows.length) {
           const check = await client.query(
-            'SELECT id FROM city_crm.leads WHERE id=$1 AND organization_id=$2',
+            'SELECT id FROM city_crm.leads WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL',
             [id, organizationId]
           );
           throw new CityAccessError(check.rows.length ? 409 : 404, check.rows.length ? 'Lead status changed; reload' : 'Lead not found');
@@ -94,4 +95,14 @@ export async function PATCH(
   } catch (error) {
     return errorResponse(error);
   }
+}
+
+/** Full replacement of the editable business details, not the status. */
+export async function PUT(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  return writeLead(req, context, 'edit');
+}
+
+/** Logical deletion: retain Lead row and linked history for audit/FKs. */
+export async function DELETE(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  return writeLead(req, context, 'delete');
 }

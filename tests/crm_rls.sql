@@ -8,6 +8,7 @@ CREATE ROLE city_crm_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCRE
 \i db/migrations/0002_city_crm_foundation.sql
 \i db/migrations/0003_city_lead_status_and_quick_log.sql
 \i db/migrations/0004_city_activity_crud_audit.sql
+\i db/migrations/0005_city_leads_crud_audit.sql
 
 INSERT INTO city_crm.organizations (id,name) VALUES
  ('11111111-1111-4111-8111-111111111111','Alpha'),
@@ -135,13 +136,13 @@ BEGIN
  IF n <> 1 THEN RAISE EXCEPTION 'Expected persistent activity, got %',n; END IF;
 END $$;
 
--- Minimal column grant must block changes to company names.
+-- Minimal column grant must block edits to ownership/client association.
 DO $$
 BEGIN
  BEGIN
-  UPDATE city_crm.leads SET company_name='Unexpected overwrite'
+  UPDATE city_crm.leads SET client_id=NULL
   WHERE company_name='Alpha Client';
-  RAISE EXCEPTION 'CRM role could update an unrelated Lead field';
+  RAISE EXCEPTION 'CRM role could edit the client association';
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
 END $$;
@@ -352,3 +353,118 @@ BEGIN
 END $$;
 RESET ROLE;
 \echo PASS: R3 editable manual activities, soft deletion, audit history and RLS
+
+-- R4: edit live Lead details and logically delete without orphaning history.
+SET ROLE city_crm_runtime;
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-sales',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+
+INSERT INTO city_crm.leads (organization_id,company_name,idempotency_key)
+VALUES ('11111111-1111-4111-8111-111111111111','Active R4','alpha-active-r4-0001');
+
+UPDATE city_crm.leads
+ SET company_name='Alpha Renamed',city='Athens',version=version+1,
+     updated_at=now(),edited_at=now(),edited_by='alpha-sales'
+ WHERE company_name='Alpha Client' AND deleted_at IS NULL;
+
+DO $$
+DECLARE n integer;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.leads WHERE company_name='Alpha Renamed'
+   AND city='Athens' AND version=2 AND edited_by='alpha-sales';
+ IF n <> 1 THEN RAISE EXCEPTION 'Lead edit did not persist'; END IF;
+END $$;
+
+INSERT INTO city_crm.lead_changes
+ (organization_id,lead_id,actor_user_id,action,request_payload,before_state,after_state,idempotency_key)
+SELECT organization_id,id,'alpha-sales','edit',
+ '{"version":1}'::jsonb,'{"company_name":"Alpha Client"}'::jsonb,
+ '{"company_name":"Alpha Renamed"}'::jsonb,'alpha-lead-edit-0001'
+FROM city_crm.leads WHERE company_name='Alpha Renamed';
+
+UPDATE city_crm.leads
+ SET deleted_at=now(),deleted_by='alpha-sales',version=version+1,updated_at=now()
+ WHERE company_name='Alpha Renamed' AND deleted_at IS NULL;
+
+INSERT INTO city_crm.lead_changes
+ (organization_id,lead_id,actor_user_id,action,request_payload,before_state,after_state,idempotency_key)
+SELECT organization_id,id,'alpha-sales','delete',
+ '{"version":2}'::jsonb,'{"deleted":false}'::jsonb,
+ '{"deleted":true}'::jsonb,'alpha-lead-delete-0001'
+FROM city_crm.leads WHERE company_name='Alpha Renamed';
+
+DO $$
+DECLARE n integer;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.lead_changes WHERE
+   lead_id=(SELECT id FROM city_crm.leads WHERE company_name='Alpha Renamed');
+ IF n <> 2 THEN RAISE EXCEPTION 'Expected 2 Lead audit entries'; END IF;
+ SELECT count(*) INTO n FROM city_crm.leads WHERE company_name='Alpha Renamed'
+   AND deleted_at IS NOT NULL AND version=3;
+ IF n <> 1 THEN RAISE EXCEPTION 'Archived Lead not retained'; END IF;
+ UPDATE city_crm.leads SET status='lost' WHERE company_name='Alpha Renamed';
+ GET DIAGNOSTICS n = ROW_COUNT;
+ IF n <> 0 THEN RAISE EXCEPTION 'Archived Lead status was editable'; END IF;
+END $$;
+
+DO $$
+BEGIN
+ IF has_table_privilege('city_crm_runtime','city_crm.leads','DELETE')
+    OR has_table_privilege('city_crm_runtime','city_crm.lead_changes','DELETE')
+    OR has_table_privilege('city_crm_runtime','city_crm.lead_changes','UPDATE')
+ THEN RAISE EXCEPTION 'Unsafe Lead physical delete/audit grant'; END IF;
+END $$;
+COMMIT;
+
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-viewer',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+DO $$
+DECLARE n integer;
+BEGIN
+ UPDATE city_crm.leads SET company_name='Viewer Changed'
+ WHERE company_name='Active R4';
+ GET DIAGNOSTICS n = ROW_COUNT;
+ IF n <> 0 THEN RAISE EXCEPTION 'Viewer edited live Lead details'; END IF;
+END $$;
+DO $$
+BEGIN
+ BEGIN
+  INSERT INTO city_crm.lead_changes
+   (organization_id,lead_id,actor_user_id,action,request_payload,before_state,after_state,idempotency_key)
+  SELECT organization_id,id,'alpha-viewer','edit','{}','{}','{}','viewer-lead-audit-0001'
+  FROM city_crm.leads WHERE company_name='Active R4';
+  RAISE EXCEPTION 'Viewer inserted Lead audit';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+COMMIT;
+
+BEGIN;
+SELECT set_config('app.city_user_id','beta-sales',true);
+SELECT set_config('app.city_org_id','22222222-2222-4222-8222-222222222222',true);
+DO $$
+DECLARE n integer;
+BEGIN
+ SELECT count(*) INTO n FROM city_crm.lead_changes;
+ IF n <> 0 THEN RAISE EXCEPTION 'Cross-org Lead audit leakage'; END IF;
+ UPDATE city_crm.leads SET company_name='Cross Org'
+ WHERE company_name='Active R4';
+ GET DIAGNOSTICS n = ROW_COUNT;
+ IF n <> 0 THEN RAISE EXCEPTION 'Cross-org Lead edit succeeded'; END IF;
+END $$;
+COMMIT;
+RESET ROLE;
+
+SET ROLE city_auth_runtime;
+DO $$
+BEGIN
+ BEGIN
+  PERFORM count(*) FROM city_crm.lead_changes;
+  RAISE EXCEPTION 'Auth DB role read Lead audit';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+RESET ROLE;
+\echo PASS: R4 Lead detail edit, soft-delete, immutable audit, tenant/RBAC isolation

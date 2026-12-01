@@ -1,12 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, Fragment, type FormEvent } from 'react';
 
 type Lead = {
   id: string; company_name: string; city: string | null;
   phone: string | null; source: string | null;
   status: 'to_call' | 'retry' | 'booked' | 'qualified' | 'lost';
-  created_at: string;
+  created_at: string; version: number;
 };
 type Payload = { organization_id: string; leads: Lead[] };
 type FormState = { company_name: string; city: string; phone: string; source: string };
@@ -22,6 +22,9 @@ export function CityLeads() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [changing, setChanging] = useState<string | null>(null);
+  const [editingLeadId, setEditingLeadId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState<FormState>(initial);
+  const [savingDetails, setSavingDetails] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState('');
@@ -100,6 +103,76 @@ export function CityLeads() {
     } finally { setChanging(null); }
   }
 
+  function startLeadEdit(lead: Lead) {
+    setEditingLeadId(lead.id);
+    setEditForm({
+      company_name: lead.company_name,
+      city: lead.city || '',
+      phone: lead.phone || '',
+      source: lead.source || ''
+    });
+    setError(''); setSaved('');
+  }
+
+  function detailError(status: number) {
+    if (status === 403) return 'Δεν έχεις δικαίωμα επεξεργασίας ή διαγραφής.';
+    if (status === 404) return 'Το Lead δεν υπάρχει πλέον στη λίστα.';
+    if (status === 409) return 'Το Lead έχει αλλάξει. Η λίστα ανανεώθηκε.';
+    return 'Η ενέργεια δεν αποθηκεύτηκε.';
+  }
+
+  async function saveLeadDetails(event: FormEvent<HTMLFormElement>, lead: Lead) {
+    event.preventDefault();
+    if (saving || changing || savingDetails || !editForm.company_name.trim()) return;
+    setSavingDetails(lead.id); setError(''); setSaved('');
+    try {
+      const response = await fetch('/api/city/leads/' + encodeURIComponent(lead.id), {
+        method: 'PUT', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({
+          version: lead.version,
+          company_name: editForm.company_name.trim(),
+          city: editForm.city.trim() || null,
+          phone: editForm.phone.trim() || null,
+          source: editForm.source.trim() || null
+        })
+      });
+      if (!response.ok) {
+        const description = detailError(response.status);
+        if (response.status === 404 || response.status === 409) await load();
+        throw new Error(description);
+      }
+      setEditingLeadId(null);
+      await load();
+      setSaved('Οι αλλαγές του Lead αποθηκεύτηκαν στη βάση.');
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Σφάλμα επεξεργασίας');
+    } finally { setSavingDetails(null); }
+  }
+
+  async function removeLead(lead: Lead) {
+    if (saving || changing || savingDetails) return;
+    if (!window.confirm('Να διαγραφεί το Lead από τη λίστα; Το ιστορικό επικοινωνίας θα διατηρηθεί.')) return;
+    setSavingDetails(lead.id); setError(''); setSaved('');
+    try {
+      const response = await fetch('/api/city/leads/' + encodeURIComponent(lead.id), {
+        method: 'DELETE', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({ version: lead.version })
+      });
+      if (!response.ok) {
+        const description = detailError(response.status);
+        if (response.status === 404 || response.status === 409) await load();
+        throw new Error(description);
+      }
+      setEditingLeadId(null);
+      await load();
+      setSaved('Το Lead αφαιρέθηκε από τη λίστα. Το ιστορικό παραμένει.');
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Σφάλμα διαγραφής');
+    } finally { setSavingDetails(null); }
+  }
+
   return <>
     <div className="metrics four">
       <div className="metric"><span className="eyebrow">LEADS</span><strong>{items.length}</strong><small>Αποθηκευμένα στο CITY</small></div>
@@ -108,7 +181,7 @@ export function CityLeads() {
       <div className="metric"><span className="eyebrow">BOOKED</span><strong>{items.filter(x => x.status === 'booked').length}</strong></div>
     </div>
     <section className="panel">
-      <header><h2>Πραγματικά Leads</h2><p>Οι αλλαγές αποθηκεύονται στην PostgreSQL και παραμένουν μετά από ανανέωση.</p></header>
+      <header><h2>Πραγματικά Leads</h2><p>Δημιουργία, επεξεργασία και διαγραφή Leads, με ασφαλές ιστορικό αλλαγών.</p></header>
       <div className="panel-body">
         <button className="button button-green" type="button" onClick={() => setEditing(v => !v)}>{editing ? 'Ακύρωση' : '+ Νέο Lead'}</button>
         {editing && <form onSubmit={submit} style={{ display:'grid',gap:12,marginTop:18,maxWidth:520 }}>
@@ -121,12 +194,12 @@ export function CityLeads() {
         {saved && <p role="status">{saved}</p>}
         {error && <p role="alert">{error} <button type="button" onClick={() => void load()}>Επανάληψη</button></p>}
         {loading ? <p>Φόρτωση…</p> : <div className="scroll-x" style={{marginTop:18}}>
-          <table><thead><tr><th>Επιχείρηση</th><th>Πόλη</th><th>Τηλέφωνο</th><th>Πηγή</th><th>Κατάσταση</th></tr></thead>
-          <tbody>{items.length ? items.map(lead => <tr key={lead.id}>
+          <table><thead><tr><th>Επιχείρηση</th><th>Πόλη</th><th>Τηλέφωνο</th><th>Πηγή</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
+          <tbody>{items.length ? items.map(lead => <Fragment key={lead.id}><tr>
             <td><b>{lead.company_name}</b></td><td>{lead.city||'—'}</td><td>{lead.phone||'—'}</td>
             <td>{lead.source||'—'}</td><td>
               <select aria-label={'Κατάσταση για ' + lead.company_name}
-                value={lead.status} disabled={changing !== null}
+                value={lead.status} disabled={changing !== null || savingDetails !== null}
                 onChange={event => void changeStatus(lead, event.target.value as Lead['status'])}
                 style={{minWidth:140,padding:7,borderRadius:6}}>
                 {(Object.keys(names) as Lead['status'][]).map(status =>
@@ -134,7 +207,39 @@ export function CityLeads() {
                 )}
               </select>
             </td>
-          </tr>) : <tr><td colSpan={5}>Δεν υπάρχουν Leads ακόμη.</td></tr>}</tbody></table>
+            <td>
+              <div style={{display:'flex',gap:6}}>
+                <button className="button button-outline" type="button"
+                  disabled={savingDetails !== null || changing !== null}
+                  onClick={() => startLeadEdit(lead)}>Επεξεργασία</button>
+                <button className="button button-red" type="button"
+                  disabled={savingDetails !== null || changing !== null}
+                  onClick={() => void removeLead(lead)}>Διαγραφή</button>
+              </div>
+            </td>
+          </tr>
+          {editingLeadId === lead.id && <tr><td colSpan={6}>
+            <form onSubmit={event => void saveLeadDetails(event, lead)}
+              style={{display:'grid',gap:10,maxWidth:520,padding:'12px 0'}}>
+              <strong>Επεξεργασία Lead</strong>
+              <label>Επιχείρηση *<input required maxLength={200} value={editForm.company_name}
+                onChange={event => setEditForm(f=>({...f,company_name:event.target.value}))}/></label>
+              <label>Πόλη<input maxLength={120} value={editForm.city}
+                onChange={event => setEditForm(f=>({...f,city:event.target.value}))}/></label>
+              <label>Τηλέφωνο<input maxLength={60} value={editForm.phone}
+                onChange={event => setEditForm(f=>({...f,phone:event.target.value}))}/></label>
+              <label>Πηγή<input maxLength={120} value={editForm.source}
+                onChange={event => setEditForm(f=>({...f,source:event.target.value}))}/></label>
+              <div style={{display:'flex',gap:8}}>
+                <button type="submit" className="button button-green" disabled={savingDetails!==null}>
+                  {savingDetails===lead.id?'Αποθήκευση…':'Αποθήκευση αλλαγών'}
+                </button>
+                <button type="button" className="button button-outline" disabled={savingDetails!==null}
+                  onClick={() => setEditingLeadId(null)}>Ακύρωση</button>
+              </div>
+            </form>
+          </td></tr>}
+          </Fragment>) : <tr><td colSpan={6}>Δεν υπάρχουν Leads ακόμη.</td></tr>}</tbody></table>
         </div>}
       </div>
     </section>

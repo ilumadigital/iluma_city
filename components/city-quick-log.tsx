@@ -205,6 +205,8 @@ export function CityQuickLog() {
                   <select value={editLead} disabled={busyId !== null}
                     onChange={event => setEditLead(event.target.value)}
                     style={{display:'block',width:'100%',padding:8}}>
+                    {entry.lead_id && !leads.some(lead => lead.id === entry.lead_id) &&
+                      <option value={entry.lead_id}>{entry.company_name || 'Lead'} (αρχειοθετημένο)</option>}
                     {leads.map(lead => <option key={lead.id} value={lead.id}>{lead.company_name}</option>)}
                   </select>
                 </label>
