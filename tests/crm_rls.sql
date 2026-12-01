@@ -263,6 +263,22 @@ BEGIN
  IF n <> 2 THEN RAISE EXCEPTION 'Expected 2 immutable change records, got %',n; END IF;
 END $$;
 
+-- Preserve separate live records to prove viewer and audit immutability.
+INSERT INTO city_crm.activities
+  (organization_id,actor_user_id,kind,outcome,note,idempotency_key)
+VALUES
+ ('11111111-1111-4111-8111-111111111111','alpha-sales','call','Booked','Active record','alpha-active-manual-001'),
+ ('11111111-1111-4111-8111-111111111111','alpha-sales','status_change','booked','Status audit','alpha-immutable-status-001');
+
+DO $
+DECLARE n bigint;
+BEGIN
+ UPDATE city_crm.activities SET note='Forbidden audit edit'
+ WHERE idempotency_key='alpha-immutable-status-001';
+ GET DIAGNOSTICS n = ROW_COUNT;
+ IF n <> 0 THEN RAISE EXCEPTION 'Status-change audit was editable'; END IF;
+END $;
+
 -- A deleted entry cannot be edited again (no matching UPDATE RLS policy).
 DO $$
 DECLARE n bigint;
@@ -291,7 +307,7 @@ DO $$
 DECLARE n bigint;
 BEGIN
  UPDATE city_crm.activities SET note='Forbidden viewer edit'
- WHERE idempotency_key='alpha-activity-0001';
+ WHERE idempotency_key='alpha-active-manual-001';
  GET DIAGNOSTICS n = ROW_COUNT;
  IF n <> 0 THEN RAISE EXCEPTION 'Viewer edited manual activity'; END IF;
 END $$;
@@ -318,7 +334,7 @@ BEGIN
  SELECT count(*) INTO n FROM city_crm.activity_changes;
  IF n <> 0 THEN RAISE EXCEPTION 'Cross-org audit leakage'; END IF;
  UPDATE city_crm.activities SET note='Cross-org edit'
- WHERE idempotency_key='alpha-activity-0001';
+ WHERE idempotency_key='alpha-active-manual-001';
  GET DIAGNOSTICS n = ROW_COUNT;
  IF n <> 0 THEN RAISE EXCEPTION 'Cross-org activity edit succeeded'; END IF;
 END $$;
