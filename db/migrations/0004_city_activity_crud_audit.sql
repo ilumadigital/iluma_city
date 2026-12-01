@@ -58,10 +58,14 @@ CREATE POLICY city_activities_update_member ON city_crm.activities
     )
   );
 
+-- Tie audit rows to the same organization as their parent activity.
+ALTER TABLE city_crm.activities
+  ADD CONSTRAINT city_activities_org_id_unique UNIQUE (organization_id,id);
+
 CREATE TABLE city_crm.activity_changes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id uuid NOT NULL REFERENCES city_crm.organizations(id),
-  activity_id uuid NOT NULL REFERENCES city_crm.activities(id),
+  activity_id uuid NOT NULL,
   actor_user_id text NOT NULL,
   action text NOT NULL CHECK (action IN ('edit','delete')),
   request_payload jsonb NOT NULL,
@@ -69,6 +73,7 @@ CREATE TABLE city_crm.activity_changes (
   after_state jsonb NOT NULL,
   idempotency_key text NOT NULL CHECK (char_length(idempotency_key) BETWEEN 16 AND 128),
   created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (organization_id,activity_id) REFERENCES city_crm.activities(organization_id,id),
   UNIQUE (organization_id,idempotency_key)
 );
 CREATE INDEX city_activity_changes_by_activity
