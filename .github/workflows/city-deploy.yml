@@ -108,7 +108,7 @@ jobs:
           overlay=/opt/iluma-city-private/compose.city-crm.override.yaml
           crm_env=/opt/iluma-city-private/.env.city-crm
           mydata_overlay=/opt/iluma-city-private/compose.city-mydata.readonly.override.yaml
-          mydata_env=/opt/iluma-city-private/.env.city-mydata
+          settings_env=/opt/iluma-city-private/.env.city-settings
           migration=/opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql
           migration4=/opt/iluma-city-private/0004_city_activity_crud_audit.sql
           migration5=/opt/iluma-city-private/0005_city_leads_crud_audit.sql
@@ -117,10 +117,10 @@ jobs:
           db=iluma-city-private-db-1
           test "$(id -u)" -eq 0
           test -s "$cfg" && test -s "$overlay" && test -s "$crm_env"
-          test -s "$mydata_overlay" && test -s "$mydata_env"
-          test ! -L "$mydata_env"
-          test "$(stat -c %a "$mydata_env")" = 600
-          test "$(stat -c %U "$mydata_env")" = root
+          test -s "$mydata_overlay" && test -s "$settings_env"
+          test ! -L "$settings_env"
+          test "$(stat -c %a "$settings_env")" = 600
+          test "$(stat -c %U "$settings_env")" = root
           test ! -L "$crm_env"
           test "$(stat -c %a "$crm_env")" = 600
           test "$(stat -c %U "$crm_env")" = root
@@ -131,7 +131,7 @@ jobs:
 
           # Existing post-cutover Compose is authoritative. Never overwrite it.
           CITY_IMAGE_TAG="$tag" python3 - "$cfg" "$overlay" "$mydata_overlay" "$app" <<'PY'
-          import json, os, subprocess, sys
+          import json, os, re, subprocess, sys
           from urllib.parse import urlsplit, unquote
           cfg, overlay, mydata_overlay, app = sys.argv[1:]
           data = json.loads(subprocess.check_output(
@@ -159,8 +159,8 @@ jobs:
               raise SystemExit('STOP: CRM not enabled in Compose')
           if env.get('CITY_MYDATA_READ_ENABLED') != 'true' or env.get('CITY_MYDATA_SYNC_ENABLED') != 'false':
               raise SystemExit('STOP: read-only myDATA connector flags missing')
-          if not env.get('CITY_MYDATA_API_USERNAME') or not env.get('CITY_MYDATA_SUBSCRIPTION_KEY'):
-              raise SystemExit('STOP: root-only myDATA credentials missing')
+          if not re.fullmatch(r'[0-9a-fA-F]{64}', env.get('CITY_SETTINGS_ENCRYPTION_KEY','')):
+              raise SystemExit('STOP: root-only settings encryption key missing')
           if service.get('image') != 'iluma-city-app:' + os.environ['CITY_IMAGE_TAG']:
               raise SystemExit('STOP: release image mismatch')
           print('SAFE COMPOSE CONFIG: PASS')
