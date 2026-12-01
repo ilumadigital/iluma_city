@@ -13,7 +13,7 @@ CREATE ROLE city_crm_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCRE
 
 -- Regression: the production release preflight must check the actual
 -- least-privilege column INSERT grants, never demand table-wide INSERT.
-DO $
+DO $$
 BEGIN
  IF NOT (
    has_column_privilege('city_crm_runtime','city_crm.clients','organization_id','INSERT')
@@ -26,7 +26,7 @@ BEGIN
  IF has_table_privilege('city_crm_runtime','city_crm.clients','INSERT')
     OR has_table_privilege('city_crm_runtime','city_crm.clients','DELETE')
  THEN RAISE EXCEPTION 'Unexpected broad Client table grant'; END IF;
-END $;
+END $$;
 \echo PASS: R5 release preflight respects restricted column grants
 
 INSERT INTO city_crm.organizations (id,name) VALUES
