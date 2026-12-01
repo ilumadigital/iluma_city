@@ -137,13 +137,13 @@ BEGIN
  IF n <> 1 THEN RAISE EXCEPTION 'Expected persistent activity, got %',n; END IF;
 END $$;
 
--- Minimal column grant must block edits to ownership/client association.
+-- Minimal column grant must still block edits to tenant ownership.
 DO $$
 BEGIN
  BEGIN
-  UPDATE city_crm.leads SET client_id=NULL
+  UPDATE city_crm.leads SET organization_id='22222222-2222-4222-8222-222222222222'
   WHERE company_name='Alpha Client';
-  RAISE EXCEPTION 'CRM role could edit the client association';
+  RAISE EXCEPTION 'CRM role could edit Lead tenant ownership';
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
 END $$;
