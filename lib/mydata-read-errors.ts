@@ -8,7 +8,8 @@ export type MydataReadErrorCode =
   | 'AADE_NETWORK_UNAVAILABLE'
   | 'AADE_TIMEOUT'
   | 'AADE_UNEXPECTED_RESPONSE'
-  | 'CITY_CREDENTIALS_UNREADABLE';
+  | 'CITY_CREDENTIALS_UNREADABLE'
+  | 'CITY_PREVIEW_ERROR';
 
 export class MydataReadError extends Error {
   readonly code: MydataReadErrorCode;
@@ -31,7 +32,7 @@ export function categorizeHttpStatus(status: number): MydataReadError {
 
 export function safeMydataError(error: unknown): { code: MydataReadErrorCode; message: string; httpStatus: number; aadeHttpStatus: number | null } {
   const diagnosed=error instanceof MydataReadError
-    ? error : new MydataReadError('AADE_UNEXPECTED_RESPONSE');
+    ? error : new MydataReadError('CITY_PREVIEW_ERROR');
   const messages: Record<MydataReadErrorCode,string> = {
     AADE_AUTH_REJECTED: 'Η ΑΑΔΕ απέρριψε την πρόσβαση. Έλεγξε το API Username και το Subscription Key στις Ρυθμίσεις.',
     AADE_REQUEST_REJECTED: 'Η ΑΑΔΕ απέρριψε το αίτημα ανάγνωσης. Χρειάζεται έλεγχος παραμέτρων ή δικαιωμάτων API.',
@@ -40,10 +41,11 @@ export function safeMydataError(error: unknown): { code: MydataReadErrorCode; me
     AADE_NETWORK_UNAVAILABLE: 'Ο διακομιστής CITY δεν μπόρεσε να συνδεθεί με την ΑΑΔΕ.',
     AADE_TIMEOUT: 'Η ΑΑΔΕ δεν απάντησε εγκαίρως στην ανάγνωση.',
     AADE_UNEXPECTED_RESPONSE: 'Η ΑΑΔΕ επέστρεψε απάντηση που δεν αναγνωρίζει ακόμη το CITY.',
-    CITY_CREDENTIALS_UNREADABLE: 'Το CITY δεν μπόρεσε να διαβάσει τις αποθηκευμένες ρυθμίσεις myDATA.'
+    CITY_CREDENTIALS_UNREADABLE: 'Το CITY δεν μπόρεσε να αποκρυπτογραφήσει τις αποθηκευμένες ρυθμίσεις myDATA.',
+    CITY_PREVIEW_ERROR: 'Η υπηρεσία προεπισκόπησης του CITY δεν είναι προσωρινά διαθέσιμη.'
   };
   const httpStatus=diagnosed.code==='AADE_RATE_LIMITED'?429:
     diagnosed.code==='AADE_TIMEOUT'?504:
-    diagnosed.code==='CITY_CREDENTIALS_UNREADABLE'?503:502;
+    (diagnosed.code==='CITY_CREDENTIALS_UNREADABLE'||diagnosed.code==='CITY_PREVIEW_ERROR')?503:502;
   return {code:diagnosed.code,message:messages[diagnosed.code],httpStatus,aadeHttpStatus:diagnosed.upstreamStatus};
 }
