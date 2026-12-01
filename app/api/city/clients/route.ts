@@ -1,0 +1,88 @@
+import type { NextRequest } from 'next/server';
+import { NextResponse } from 'next/server';
+import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
+import { getVerifiedCityUserId } from '@/lib/city-session';
+import { clientChangeKey, sameClientDetails, validateClientDetails } from '@/lib/city-client-fields';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const json = (body: unknown, status = 200) =>
+  NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+function fail(error: unknown) {
+  if (error instanceof CityAccessError) return json({ error: error.message }, error.status);
+  if (error instanceof SyntaxError) return json({ error: 'Malformed JSON' }, 400);
+  return json({ error: 'Service unavailable' }, 503);
+}
+
+export async function GET(req: NextRequest) {
+  if (process.env.CITY_CRM_ENABLED !== 'true') return json({ error: 'CRM disabled' },503);
+  try {
+    const userId = await getVerifiedCityUserId(req);
+    if (!userId) return json({ error: 'Unauthorized' },401);
+    const data = await withCityTenant(userId,req.headers.get('x-city-organization-id'),'read',
+      async (db,org) => {
+        const clients = await db.query(
+          "SELECT c.id,c.name,c.email,c.phone,c.city,c.notes,c.backstage_reference,c.version,c.created_at, " +
+          "(SELECT count(*)::int FROM city_crm.leads l WHERE l.organization_id=c.organization_id " +
+          "AND l.client_id=c.id AND l.deleted_at IS NULL) AS linked_leads " +
+          "FROM city_crm.clients c WHERE c.organization_id=$1 AND c.deleted_at IS NULL " +
+          "ORDER BY c.created_at DESC,c.id DESC LIMIT 200",
+          [org]
+        );
+        const available = await db.query(
+          'SELECT id,company_name FROM city_crm.leads WHERE organization_id=$1 AND deleted_at IS NULL AND client_id IS NULL ORDER BY company_name,id LIMIT 200',
+          [org]
+        );
+        const links = await db.query(
+          'SELECT l.client_id,l.id,l.company_name FROM city_crm.leads l JOIN city_crm.clients c ON c.organization_id=l.organization_id AND c.id=l.client_id WHERE l.organization_id=$1 AND l.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY l.company_name LIMIT 500',
+          [org]
+        );
+        return { organization_id:org,clients:clients.rows,unlinked_leads:available.rows,linked_leads:links.rows };
+      });
+    return json(data);
+  } catch (error) { return fail(error); }
+}
+
+export async function POST(req: NextRequest) {
+  if (process.env.CITY_CRM_ENABLED !== 'true') return json({ error: 'CRM disabled' },503);
+  try {
+    const userId = await getVerifiedCityUserId(req);
+    if (!userId) return json({ error: 'Unauthorized' },401);
+    if (req.headers.get('origin') !== process.env.BETTER_AUTH_URL)
+      return json({ error: 'Invalid origin' },403);
+    if (!(req.headers.get('content-type') || '').startsWith('application/json'))
+      return json({ error: 'JSON required' },415);
+    if (Number(req.headers.get('content-length') || 0) > 16000)
+      return json({ error: 'Payload too large' },413);
+    const key = clientChangeKey(req.headers.get('idempotency-key'));
+    const raw: unknown = await req.json();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+      return json({ error: 'Invalid JSON body' },400);
+    const details = validateClientDetails(raw as Record<string,unknown>);
+    const saved = await withCityTenant(userId,req.headers.get('x-city-organization-id'),'write',
+      async (db,org) => {
+        const created = await db.query(
+          'INSERT INTO city_crm.clients (organization_id,name,email,phone,city,notes,backstage_reference,idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id,name,email,phone,city,notes,backstage_reference,version,created_at',
+          [org,details.name,details.email,details.phone,details.city,details.notes,details.backstage_reference,key]
+        );
+        if (created.rows.length) {
+          const value = created.rows[0];
+          await db.query(
+            'INSERT INTO city_crm.client_changes (organization_id,client_id,actor_user_id,action,request_payload,before_state,after_state,idempotency_key) VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8)',
+            [org,value.id,userId,'create',JSON.stringify(details),'{}',JSON.stringify(value),key]
+          );
+          return { client:value,created:true };
+        }
+        const original = await db.query(
+          'SELECT id,name,email,phone,city,notes,backstage_reference,version,created_at,deleted_at FROM city_crm.clients WHERE organization_id=$1 AND idempotency_key=$2',
+          [org,key]
+        );
+        if (!original.rows.length || original.rows[0].deleted_at !== null ||
+            !sameClientDetails(original.rows[0],details))
+          throw new CityAccessError(409, 'Idempotency key reused');
+        return { client:original.rows[0],created:false };
+      });
+    return json(saved.client,saved.created ? 201 : 200);
+  } catch (error) { return fail(error); }
+}
