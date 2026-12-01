@@ -112,30 +112,30 @@ BEGIN;
 SELECT set_config('app.city_user_id','alpha-sales',true);
 SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
 
-DO $
+DO $$
 DECLARE n bigint;
 BEGIN
  UPDATE city_crm.leads SET status='booked',updated_at=now()
  WHERE company_name='Alpha Client' AND status='to_call';
  GET DIAGNOSTICS n = ROW_COUNT;
  IF n <> 1 THEN RAISE EXCEPTION 'Sales status update expected 1 row, got %',n; END IF;
-END $;
+END $$;
 
 INSERT INTO city_crm.activities
  (organization_id,actor_user_id,kind,outcome,note,idempotency_key)
 VALUES ('11111111-1111-4111-8111-111111111111',
         'alpha-sales','call','Booked','Test conversation','alpha-activity-0001');
 
-DO $
+DO $$
 DECLARE n integer;
 BEGIN
  SELECT count(*) INTO n FROM city_crm.activities
  WHERE outcome='Booked';
  IF n <> 1 THEN RAISE EXCEPTION 'Expected persistent activity, got %',n; END IF;
-END $;
+END $$;
 
 -- Minimal column grant must block changes to company names.
-DO $
+DO $$
 BEGIN
  BEGIN
   UPDATE city_crm.leads SET company_name='Unexpected overwrite'
@@ -143,7 +143,7 @@ BEGIN
   RAISE EXCEPTION 'CRM role could update an unrelated Lead field';
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
-END $;
+END $$;
 COMMIT;
 
 -- Viewer cannot modify Leads or append activity, even if it sets
@@ -151,15 +151,15 @@ COMMIT;
 BEGIN;
 SELECT set_config('app.city_user_id','alpha-viewer',true);
 SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
-DO $
+DO $$
 DECLARE n integer;
 BEGIN
  UPDATE city_crm.leads SET status='lost'
  WHERE company_name='Alpha Client';
  GET DIAGNOSTICS n = ROW_COUNT;
  IF n <> 0 THEN RAISE EXCEPTION 'Viewer updated a Lead'; END IF;
-END $;
-DO $
+END $$;
+DO $$
 BEGIN
  BEGIN
   INSERT INTO city_crm.activities
@@ -169,7 +169,7 @@ BEGIN
   RAISE EXCEPTION 'Viewer wrote activity';
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
-END $;
+END $$;
 COMMIT;
 
 -- A second organization sees no Alpha activities and cannot modify
@@ -177,7 +177,7 @@ COMMIT;
 BEGIN;
 SELECT set_config('app.city_user_id','beta-sales',true);
 SELECT set_config('app.city_org_id','22222222-2222-4222-8222-222222222222',true);
-DO $
+DO $$
 DECLARE n integer;
 BEGIN
  SELECT count(*) INTO n FROM city_crm.activities;
@@ -186,20 +186,20 @@ BEGIN
  WHERE company_name='Alpha Client';
  GET DIAGNOSTICS n = ROW_COUNT;
  IF n <> 0 THEN RAISE EXCEPTION 'Cross-org status update succeeded'; END IF;
-END $;
+END $$;
 COMMIT;
 RESET ROLE;
 
 -- Auth DB role cannot read logs or acquire update privileges.
 SET ROLE city_auth_runtime;
-DO $
+DO $$
 BEGIN
  BEGIN
   PERFORM count(*) FROM city_crm.activities;
   RAISE EXCEPTION 'Auth DB role could SELECT activity log';
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
-END $;
+END $$;
 RESET ROLE;
 
 \echo PASS: Lead status RBAC, Quick Log RLS, viewer and cross-organization restrictions
