@@ -63,6 +63,17 @@ jobs:
           ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             "root@$DEPLOY_HOST" \
             'chmod 600 /opt/iluma-city-private/compose.city-crm.override.yaml'
+      - name: Transfer versioned additive CRM migration
+        env:
+          DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
+        run: |
+          set -Eeuo pipefail
+          scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            db/migrations/0003_city_lead_status_and_quick_log.sql \
+            "root@$DEPLOY_HOST:/opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql"
+          ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "root@$DEPLOY_HOST" \
+            'chmod 600 /opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql'
       - name: Release app with image-only rollback
         env:
           DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
@@ -76,6 +87,7 @@ jobs:
           cfg=/opt/iluma-city-private/compose.city-hetzner-private.yaml
           overlay=/opt/iluma-city-private/compose.city-crm.override.yaml
           crm_env=/opt/iluma-city-private/.env.city-crm
+          migration=/opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql
           app=iluma-city-private-app-1
           db=iluma-city-private-db-1
           test "$(id -u)" -eq 0
@@ -168,13 +180,38 @@ jobs:
             echo 'STOP: CRM owner not provisioned'; exit 1;
           }
 
+          # Versioned additive CRM migration, transactional, once only.
+          # Back up before modifying schema; never touch auth tables.
+          test -s "$migration"
+          applied="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT count(*) FROM pg_policies WHERE schemaname='city_crm' AND policyname IN ('city_leads_update_role','city_activities_write_member')")"
+          if [ "$applied" = 0 ]; then
+            install -d -m 700 /root/iluma-city-db-backups
+            backup="/root/iluma-city-db-backups/iluma_city_pre_0003_$(date -u +%Y%m%dT%H%M%SZ).dump"
+            (umask 077; docker exec "$db" pg_dump -U city_user -d iluma_city -Fc > "$backup")
+            test -s "$backup"
+            docker exec -i "$db" pg_restore -l < "$backup" >/dev/null
+            echo 'CRM DB BACKUP: VALID'
+            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 \
+              -U city_user -d iluma_city < "$migration"
+            echo 'CRM MIGRATION 0003: APPLIED'
+          elif [ "$applied" = 2 ]; then
+            echo 'CRM MIGRATION 0003: ALREADY APPLIED'
+          else
+            echo 'STOP: partial CRM migration detected'; exit 1
+          fi
+
+          verified="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT has_column_privilege('city_crm_runtime','city_crm.leads','status','UPDATE') AND has_table_privilege('city_crm_runtime','city_crm.activities','SELECT')")"
+          [ "$verified" = t ] || { echo 'STOP: CRM migration grants missing'; exit 1; }
+
           deploy_started=0
           rollback() {
             status=$?
             trap - ERR
             if [ "$deploy_started" = 1 ]; then
               echo 'ROLLING BACK PREVIOUS CITY IMAGE'
-              CITY_IMAGE_TAG="$previous" docker compose -f "$cfg" \
+              CITY_IMAGE_TAG="$previous" docker compose -f "$cfg" -f "$overlay" \
                 up -d --no-deps --no-build app ||
                 echo 'CRITICAL: image rollback command failed'
             fi
