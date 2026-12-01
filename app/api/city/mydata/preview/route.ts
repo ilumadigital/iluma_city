@@ -4,6 +4,7 @@ import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { fetchMydataPage } from '@/lib/city-mydata';
 import { decryptMydataCredentials } from '@/lib/city-settings-crypto';
+import { MydataReadError, safeMydataError } from '@/lib/mydata-read-errors';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -49,7 +50,12 @@ export async function GET(req:NextRequest) {
           throw new CityAccessError(409,'Configure myDATA credentials in Settings');
         return {organization_id:org,ciphertext:credentials.rows[0].encrypted_payload};
       });
-    const credentials=decryptMydataCredentials(stored.organization_id,stored.ciphertext);
+    let credentials;
+    try {
+      credentials=decryptMydataCredentials(stored.organization_id,stored.ciphertext);
+    } catch {
+      throw new MydataReadError('CITY_CREDENTIALS_UNREADABLE');
+    }
 
     // First-party server-only outbound GET; no database mutation.
     const page=await fetchMydataPage({mark:'0',dateFrom:from,dateTo:to},credentials);
@@ -64,7 +70,12 @@ export async function GET(req:NextRequest) {
     });
   } catch(error) {
     if (error instanceof CityAccessError) return json({error:error.message},error.status);
-    // Never return or log upstream XML, credentials or sensitive error details.
-    return json({error:'Unable to read myDATA. Confirm API credentials and access.'},502);
+    // Strictly coded, redacted diagnostic: no raw error messages, XML or secrets.
+    const diagnostic=safeMydataError(error);
+    return json({
+      error:diagnostic.message,
+      code:diagnostic.code,
+      aade_http_status:diagnostic.aadeHttpStatus
+    },diagnostic.httpStatus);
   }
 }
