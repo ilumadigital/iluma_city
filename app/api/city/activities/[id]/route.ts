@@ -32,7 +32,7 @@ function validKey(req: NextRequest): string {
 }
 
 function readVersion(value: unknown): number {
-  if (!Number.isSafeInteger(value) || typeof value !== 'number' || value < 1)
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
     throw new CityAccessError(400, 'Invalid activity version');
   return value;
 }
