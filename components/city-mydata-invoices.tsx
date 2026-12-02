@@ -34,9 +34,9 @@ export function CityMydataInvoices() {
       const query=new URLSearchParams({from,to});
       const response=await fetch('/api/city/mydata/preview?'+query.toString(),
         {method:'GET',credentials:'same-origin',cache:'no-store'});
-      const result=await response.json() as Preview & {error?:string;code?:string;aade_http_status?:number|null};
+      const result=await response.json() as Preview & {error?:string;code?:string;aade_http_status?:number|null;aade_business_error_code?:string|null};
       if (!response.ok) {
-        const detail=[result.code||null,result.aade_http_status?('ΑΑΔΕ HTTP '+result.aade_http_status):null]
+        const detail=[result.code||null,result.aade_http_status?('ΑΑΔΕ HTTP '+result.aade_http_status):null,result.aade_business_error_code?('Κωδικός σφάλματος ΑΑΔΕ '+result.aade_business_error_code):null]
           .filter(Boolean).join(' · ');
         throw new Error((result.error||'Η ανάκτηση απέτυχε.')+(detail?' ('+detail+')':''));
       }
