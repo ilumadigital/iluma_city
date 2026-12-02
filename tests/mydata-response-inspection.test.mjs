@@ -13,7 +13,7 @@ assert.ok(!JSON.stringify(safe).includes('Confidential server message'));
 assert.deepEqual(inspectMydataResponse('<RequestedDoc/>'),{shape:'AADE_UNSUPPORTED_REQUESTED_DOC',aadeErrorCode:null,rootElement:'RequestedDoc'});
 assert.deepEqual(inspectMydataResponse('<html><body>Private data</body></html>'),{shape:'AADE_UNKNOWN_XML_DOCUMENT',aadeErrorCode:null,rootElement:'html'});
 assert.deepEqual(inspectMydataResponse('<html>broken'),{shape:'AADE_NON_XML_RESPONSE',aadeErrorCode:null,rootElement:null});
-assert.deepEqual(inspectMydataResponse('<!DOCTYPE x><ResponseDoc/>'),{shape:'AADE_NON_XML_RESPONSE',aadeErrorCode:null});
+assert.deepEqual(inspectMydataResponse('<!DOCTYPE x><ResponseDoc/>'),{shape:'AADE_NON_XML_RESPONSE',aadeErrorCode:null,rootElement:null});
 const xmlNoError='<ResponseDoc><response><statusCode>TechnicalError</statusCode><errors><error><code>credential-key-secret</code></error></errors></response></ResponseDoc>';
 assert.deepEqual(inspectMydataResponse(xmlNoError),{shape:'AADE_APPLICATION_ERROR',aadeErrorCode:null,rootElement:'ResponseDoc'});
 assert.equal(new MydataReadError('AADE_APPLICATION_ERROR',200,'SECRET!').aadeErrorCode,null);
