@@ -12,6 +12,7 @@ CREATE ROLE city_crm_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCRE
 \i db/migrations/0006_city_clients_crud.sql
 \i db/migrations/0007_city_integration_settings.sql
 \i db/migrations/0008_city_client_billing_profiles.sql
+\i db/migrations/0009_city_client_vat_checks.sql
 
 -- Regression: the production release preflight must check the actual
 -- least-privilege column INSERT grants, never demand table-wide INSERT.
@@ -763,3 +764,44 @@ END $$;
 COMMIT;
 RESET ROLE;
 \echo PASS: Timologio identity deduplication and billing profile access
+
+SET ROLE city_crm_runtime;
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-owner',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+INSERT INTO city_crm.client_vat_checks (organization_id,provider,subject_key,request_id)
+VALUES ('11111111-1111-4111-8111-111111111111','vies',repeat('a',64),'e420ed02-c7e8-4903-8b2d-2ff162c49548');
+DO $$
+DECLARE reserved uuid;
+BEGIN
+ INSERT INTO city_crm.client_vat_checks (organization_id,provider,subject_key,request_id)
+ VALUES ('11111111-1111-4111-8111-111111111111','vies',repeat('a',64),'b1a337d6-cc77-4642-90fb-ef22131d782a')
+ ON CONFLICT (organization_id,provider,subject_key) DO UPDATE
+ SET request_id=EXCLUDED.request_id,requested_at=EXCLUDED.requested_at,result=NULL
+ WHERE client_vat_checks.requested_at <= now() - interval '24 hours'
+ RETURNING request_id INTO reserved;
+ IF reserved IS NOT NULL THEN RAISE EXCEPTION 'Duplicate same-day VAT lookup was reserved'; END IF;
+ UPDATE city_crm.client_vat_checks SET result='{"status":"valid"}'
+ WHERE request_id='e420ed02-c7e8-4903-8b2d-2ff162c49548';
+ IF NOT EXISTS (SELECT 1 FROM city_crm.client_vat_checks WHERE result->>'status'='valid')
+ THEN RAISE EXCEPTION 'Owner could not record the VAT lookup'; END IF;
+END $$;
+COMMIT;
+
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-sales',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+DO $$
+BEGIN
+ IF EXISTS (SELECT 1 FROM city_crm.client_vat_checks)
+ THEN RAISE EXCEPTION 'Sales read VAT lookup results'; END IF;
+ BEGIN
+  INSERT INTO city_crm.client_vat_checks (organization_id,provider,subject_key,request_id)
+  VALUES ('11111111-1111-4111-8111-111111111111','bizlist',repeat('b',64),'b1a337d6-cc77-4642-90fb-ef22131d782a');
+  RAISE EXCEPTION 'Sales reserved a VAT lookup';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+COMMIT;
+RESET ROLE;
+\echo PASS: VAT lookup reservation, refresh prevention and role isolation

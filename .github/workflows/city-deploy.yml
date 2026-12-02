@@ -86,9 +86,12 @@ jobs:
           scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             db/migrations/0008_city_client_billing_profiles.sql \
             "root@$DEPLOY_HOST:/opt/iluma-city-private/0008_city_client_billing_profiles.sql"
+          scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            db/migrations/0009_city_client_vat_checks.sql \
+            "root@$DEPLOY_HOST:/opt/iluma-city-private/0009_city_client_vat_checks.sql"
           ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             "root@$DEPLOY_HOST" \
-            'chmod 600 /opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql /opt/iluma-city-private/0004_city_activity_crud_audit.sql /opt/iluma-city-private/0005_city_leads_crud_audit.sql /opt/iluma-city-private/0006_city_clients_crud.sql /opt/iluma-city-private/0007_city_integration_settings.sql /opt/iluma-city-private/0008_city_client_billing_profiles.sql'
+            'chmod 600 /opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql /opt/iluma-city-private/0004_city_activity_crud_audit.sql /opt/iluma-city-private/0005_city_leads_crud_audit.sql /opt/iluma-city-private/0006_city_clients_crud.sql /opt/iluma-city-private/0007_city_integration_settings.sql /opt/iluma-city-private/0008_city_client_billing_profiles.sql /opt/iluma-city-private/0009_city_client_vat_checks.sql'
       - name: Install myDATA read-only Compose overlay
         env:
           DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
@@ -143,6 +146,7 @@ jobs:
           migration6=/opt/iluma-city-private/0006_city_clients_crud.sql
           migration7=/opt/iluma-city-private/0007_city_integration_settings.sql
           migration8=/opt/iluma-city-private/0008_city_client_billing_profiles.sql
+          migration9=/opt/iluma-city-private/0009_city_client_vat_checks.sql
           app=iluma-city-private-app-1
           db=iluma-city-private-db-1
           test "$(id -u)" -eq 0
@@ -384,6 +388,23 @@ jobs:
           verified8="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
             "SELECT relrowsecurity AND relforcerowsecurity AND has_table_privilege('city_crm_runtime',oid,'SELECT') AND has_table_privilege('city_crm_runtime',oid,'INSERT') AND NOT has_table_privilege('city_crm_runtime',oid,'UPDATE') AND NOT has_table_privilege('city_crm_runtime',oid,'DELETE') FROM pg_class WHERE oid=to_regclass('city_crm.client_billing_profiles')")"
           [ "$verified8" = t ] || { echo 'STOP: client billing DB security check failed'; exit 1; }
+
+          test -s "$migration9"
+          migration9_exists="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT to_regclass('city_crm.client_vat_checks') IS NOT NULL")"
+          if [ "$migration9_exists" = f ]; then
+            install -d -m 700 /root/iluma-city-db-backups
+            backup9="/root/iluma-city-db-backups/iluma_city_pre_0009_$(date -u +%Y%m%dT%H%M%SZ).dump"
+            (umask 077; docker exec "$db" pg_dump -U city_user -d iluma_city -Fc > "$backup9")
+            test -s "$backup9"
+            docker exec -i "$db" pg_restore -l < "$backup9" >/dev/null
+            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 \
+              -U city_user -d iluma_city < "$migration9"
+            echo 'CITY VAT LOOKUP MIGRATION 0009: APPLIED'
+          fi
+          verified9="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT relrowsecurity AND relforcerowsecurity AND has_table_privilege('city_crm_runtime',oid,'SELECT') AND has_column_privilege('city_crm_runtime',oid,'request_id','INSERT') AND has_column_privilege('city_crm_runtime',oid,'result','UPDATE') AND NOT has_table_privilege('city_crm_runtime',oid,'UPDATE') AND NOT has_table_privilege('city_crm_runtime',oid,'DELETE') FROM pg_class WHERE oid=to_regclass('city_crm.client_vat_checks')")"
+          [ "$verified9" = t ] || { echo 'STOP: VAT lookup DB security check failed'; exit 1; }
           deploy_started=0
           rollback() {
             status=$?
