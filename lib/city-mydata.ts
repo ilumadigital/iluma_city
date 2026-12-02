@@ -2,6 +2,7 @@ import 'server-only';
 import { parseMydataXml, type MydataPage } from '@/lib/mydata-parser';
 import type { MydataCredentials } from '@/lib/city-settings-crypto';
 import { MydataReadError, categorizeHttpStatus } from '@/lib/mydata-read-errors';
+import { inspectMydataResponse } from '@/lib/mydata-response-inspection';
 
 const AADE_URL = 'https://mydatapi.aade.gr/myDATA/RequestTransmittedDocs';
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -68,11 +69,18 @@ export async function fetchMydataPage(args:{
   } finally { reader.releaseLock(); }
   const out=new Uint8Array(total);let offset=0;
   for (const chunk of chunks) {out.set(chunk,offset);offset+=chunk.length;}
+  let xml:string;
   try {
-    return parseMydataXml(new TextDecoder('utf-8',{fatal:true}).decode(out));
+    xml=new TextDecoder('utf-8',{fatal:true}).decode(out);
   } catch {
-    // AADE can return non-invoice response formats (or an error document).
-    // Never return raw response content to the browser or CI logs.
-    throw new MydataReadError('AADE_UNEXPECTED_RESPONSE',response.status);
+    throw new MydataReadError('AADE_NON_XML_RESPONSE',response.status);
+  }
+  try {
+    return parseMydataXml(xml);
+  } catch {
+    // AADE may return a ResponseDoc containing a business error with HTTP 200.
+    // Inspect only whitelisted structure and bounded numeric error code.
+    const inspection=inspectMydataResponse(xml);
+    throw new MydataReadError(inspection.shape,response.status,inspection.aadeErrorCode);
   }
 }
