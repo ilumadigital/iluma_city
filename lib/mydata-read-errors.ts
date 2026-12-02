@@ -8,17 +8,23 @@ export type MydataReadErrorCode =
   | 'AADE_NETWORK_UNAVAILABLE'
   | 'AADE_TIMEOUT'
   | 'AADE_UNEXPECTED_RESPONSE'
+  | 'AADE_APPLICATION_ERROR'
+  | 'AADE_UNSUPPORTED_REQUESTED_DOC'
+  | 'AADE_NON_XML_RESPONSE'
+  | 'AADE_UNKNOWN_XML_DOCUMENT'
   | 'CITY_CREDENTIALS_UNREADABLE'
   | 'CITY_PREVIEW_ERROR';
 
 export class MydataReadError extends Error {
   readonly code: MydataReadErrorCode;
   readonly upstreamStatus: number | null;
-  constructor(code: MydataReadErrorCode, upstreamStatus: number | null = null) {
+  readonly aadeErrorCode: string | null;
+  constructor(code: MydataReadErrorCode, upstreamStatus: number | null = null, aadeErrorCode: string | null = null) {
     super(code);
     this.name = 'MydataReadError';
     this.code = code;
     this.upstreamStatus = upstreamStatus;
+    this.aadeErrorCode = aadeErrorCode && /^\d{1,6}$/.test(aadeErrorCode) ? aadeErrorCode : null;
   }
 }
 
@@ -30,7 +36,7 @@ export function categorizeHttpStatus(status: number): MydataReadError {
   return new MydataReadError('AADE_UNEXPECTED_RESPONSE',status);
 }
 
-export function safeMydataError(error: unknown): { code: MydataReadErrorCode; message: string; httpStatus: number; aadeHttpStatus: number | null } {
+export function safeMydataError(error: unknown): { code: MydataReadErrorCode; message: string; httpStatus: number; aadeHttpStatus: number | null; aadeBusinessErrorCode: string | null } {
   const diagnosed=error instanceof MydataReadError
     ? error : new MydataReadError('CITY_PREVIEW_ERROR');
   const messages: Record<MydataReadErrorCode,string> = {
@@ -41,11 +47,15 @@ export function safeMydataError(error: unknown): { code: MydataReadErrorCode; me
     AADE_NETWORK_UNAVAILABLE: 'Ο διακομιστής CITY δεν μπόρεσε να συνδεθεί με την ΑΑΔΕ.',
     AADE_TIMEOUT: 'Η ΑΑΔΕ δεν απάντησε εγκαίρως στην ανάγνωση.',
     AADE_UNEXPECTED_RESPONSE: 'Η ΑΑΔΕ επέστρεψε απάντηση που δεν αναγνωρίζει ακόμη το CITY.',
+    AADE_APPLICATION_ERROR: 'Η ΑΑΔΕ επέστρεψε μήνυμα εφαρμογής αντί για λίστα παραστατικών.',
+    AADE_UNSUPPORTED_REQUESTED_DOC: 'Η ΑΑΔΕ επέστρεψε RequestedDoc με μορφή που δεν υποστηρίζει ακόμη το CITY.',
+    AADE_NON_XML_RESPONSE: 'Η ΑΑΔΕ επέστρεψε μη έγκυρο XML ή διαφορετικό περιεχόμενο.',
+    AADE_UNKNOWN_XML_DOCUMENT: 'Η ΑΑΔΕ επέστρεψε έγκυρο XML αλλά όχι αναγνωρισμένο RequestedDoc.',
     CITY_CREDENTIALS_UNREADABLE: 'Το CITY δεν μπόρεσε να αποκρυπτογραφήσει τις αποθηκευμένες ρυθμίσεις myDATA.',
     CITY_PREVIEW_ERROR: 'Η υπηρεσία προεπισκόπησης του CITY δεν είναι προσωρινά διαθέσιμη.'
   };
   const httpStatus=diagnosed.code==='AADE_RATE_LIMITED'?429:
     diagnosed.code==='AADE_TIMEOUT'?504:
     (diagnosed.code==='CITY_CREDENTIALS_UNREADABLE'||diagnosed.code==='CITY_PREVIEW_ERROR')?503:502;
-  return {code:diagnosed.code,message:messages[diagnosed.code],httpStatus,aadeHttpStatus:diagnosed.upstreamStatus};
+  return {code:diagnosed.code,message:messages[diagnosed.code],httpStatus,aadeHttpStatus:diagnosed.upstreamStatus,aadeBusinessErrorCode:diagnosed.aadeErrorCode};
 }
