@@ -81,6 +81,6 @@ export async function fetchMydataPage(args:{
     // AADE may return a ResponseDoc containing a business error with HTTP 200.
     // Inspect only whitelisted structure and bounded numeric error code.
     const inspection=inspectMydataResponse(xml);
-    throw new MydataReadError(inspection.shape,response.status,inspection.aadeErrorCode);
+    throw new MydataReadError(inspection.shape,response.status,inspection.aadeErrorCode,inspection.rootElement);
   }
 }

@@ -19,12 +19,14 @@ export class MydataReadError extends Error {
   readonly code: MydataReadErrorCode;
   readonly upstreamStatus: number | null;
   readonly aadeErrorCode: string | null;
-  constructor(code: MydataReadErrorCode, upstreamStatus: number | null = null, aadeErrorCode: string | null = null) {
+  readonly xmlRootElement: string | null;
+  constructor(code: MydataReadErrorCode, upstreamStatus: number | null = null, aadeErrorCode: string | null = null, xmlRootElement: string | null = null) {
     super(code);
     this.name = 'MydataReadError';
     this.code = code;
     this.upstreamStatus = upstreamStatus;
     this.aadeErrorCode = aadeErrorCode && /^\d{1,6}$/.test(aadeErrorCode) ? aadeErrorCode : null;
+    this.xmlRootElement = xmlRootElement && /^[A-Za-z][A-Za-z0-9_.-]{0,39}$/.test(xmlRootElement) && !/[0-9]{6}/.test(xmlRootElement) ? xmlRootElement : null;
   }
 }
 
@@ -36,7 +38,7 @@ export function categorizeHttpStatus(status: number): MydataReadError {
   return new MydataReadError('AADE_UNEXPECTED_RESPONSE',status);
 }
 
-export function safeMydataError(error: unknown): { code: MydataReadErrorCode; message: string; httpStatus: number; aadeHttpStatus: number | null; aadeBusinessErrorCode: string | null } {
+export function safeMydataError(error: unknown): { code: MydataReadErrorCode; message: string; httpStatus: number; aadeHttpStatus: number | null; aadeBusinessErrorCode: string | null; aadeXmlRootElement: string | null } {
   const diagnosed=error instanceof MydataReadError
     ? error : new MydataReadError('CITY_PREVIEW_ERROR');
   const messages: Record<MydataReadErrorCode,string> = {
@@ -57,5 +59,5 @@ export function safeMydataError(error: unknown): { code: MydataReadErrorCode; me
   const httpStatus=diagnosed.code==='AADE_RATE_LIMITED'?429:
     diagnosed.code==='AADE_TIMEOUT'?504:
     (diagnosed.code==='CITY_CREDENTIALS_UNREADABLE'||diagnosed.code==='CITY_PREVIEW_ERROR')?503:502;
-  return {code:diagnosed.code,message:messages[diagnosed.code],httpStatus,aadeHttpStatus:diagnosed.upstreamStatus,aadeBusinessErrorCode:diagnosed.aadeErrorCode};
+  return {code:diagnosed.code,message:messages[diagnosed.code],httpStatus,aadeHttpStatus:diagnosed.upstreamStatus,aadeBusinessErrorCode:diagnosed.aadeErrorCode,aadeXmlRootElement:diagnosed.xmlRootElement};
 }
