@@ -76,7 +76,8 @@ export async function GET(req:NextRequest) {
       error:diagnostic.message,
       code:diagnostic.code,
       aade_http_status:diagnostic.aadeHttpStatus,
-      aade_business_error_code:diagnostic.aadeBusinessErrorCode
+      aade_business_error_code:diagnostic.aadeBusinessErrorCode,
+      aade_xml_root_element:diagnostic.aadeXmlRootElement
     },diagnostic.httpStatus);
   }
 }
