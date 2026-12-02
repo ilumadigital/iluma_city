@@ -13,7 +13,8 @@
     "auth:create-admin": "npx auth@1.7.27 create-admin --config ./scripts/city-auth-cli.ts",
     "test:mydata": "node --experimental-strip-types tests/mydata-parser.test.mjs",
     "test:settings": "node --experimental-strip-types tests/city-settings-crypto.test.mjs",
-    "test:mydata:errors": "node --experimental-strip-types tests/mydata-read-errors.test.mjs"
+    "test:mydata:errors": "node --experimental-strip-types tests/mydata-read-errors.test.mjs",
+    "test:mydata:response": "node --experimental-strip-types tests/mydata-response-inspection.test.mjs"
   },
   "dependencies": {
     "next": "16.4.6",
