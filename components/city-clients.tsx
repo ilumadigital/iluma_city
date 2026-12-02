@@ -1,16 +1,18 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { CityTimologioImport } from './city-timologio-import';
 
 type ClientForm = {
   name:string; email:string; phone:string; city:string; notes:string; backstage_reference:string;
 };
 type Client = ClientForm & {
   id:string; version:number; created_at:string; linked_leads:number;
+  timologio_customer_code:string|null; vat_country:string|null; vat_number:string|null;
 };
 type Lead = { id:string; company_name:string };
 type LinkedLead = Lead & {client_id:string};
-type Data = {clients:Client[];unlinked_leads:Lead[];linked_leads:LinkedLead[]};
+type Data = {clients:Client[];unlinked_leads:Lead[];linked_leads:LinkedLead[];can_import_timologio:boolean};
 
 const blank:ClientForm={name:'',email:'',phone:'',city:'',notes:'',backstage_reference:''};
 const fields:(keyof ClientForm)[]=['name','email','phone','city','notes','backstage_reference'];
@@ -23,10 +25,11 @@ const limits:Record<keyof ClientForm,number>={
 };
 
 export function CityClients() {
-  const [data,setData]=useState<Data>({clients:[],unlinked_leads:[],linked_leads:[]});
+  const [data,setData]=useState<Data>({clients:[],unlinked_leads:[],linked_leads:[],can_import_timologio:false});
   const [form,setForm]=useState<ClientForm>(blank);
   const [editForm,setEditForm]=useState<ClientForm>(blank);
   const [showNew,setShowNew]=useState(false);
+  const [showImport,setShowImport]=useState(false);
   const [editing,setEditing]=useState<string|null>(null);
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(true);
@@ -35,19 +38,25 @@ export function CityClients() {
   const [error,setError]=useState('');
   const [message,setMessage]=useState('');
   const createKey=useRef<string|null>(null);
+  const clientRequest=useRef(0);
 
   const refresh=useCallback(async () => {
+    const request=++clientRequest.current;
     try {
-      const response=await fetch('/api/city/clients',{credentials:'same-origin',cache:'no-store'});
+      const query=new URLSearchParams({q:search.trim()});
+      const response=await fetch('/api/city/clients?'+query,{credentials:'same-origin',cache:'no-store'});
       if (!response.ok) throw new Error(response.status===403
         ? 'Δεν έχεις πρόσβαση στο πελατολόγιο.' : 'Αδυναμία φόρτωσης πελατών.');
       const next=await response.json() as Data;
-      setData(next);setError('');
+      if (request===clientRequest.current) {setData(next);setError('');}
     } catch (caught) {
-      setError(caught instanceof Error?caught.message:'Σφάλμα φόρτωσης');
-    } finally {setLoading(false);}
-  },[]);
-  useEffect(()=>{void refresh();},[refresh]);
+      if (request===clientRequest.current) setError(caught instanceof Error?caught.message:'Σφάλμα φόρτωσης');
+    } finally {if (request===clientRequest.current) setLoading(false);}
+  },[search]);
+  useEffect(()=>{
+    const timer=setTimeout(()=>void refresh(),search?250:0);
+    return ()=>clearTimeout(timer);
+  },[refresh,search]);
 
   const payload=(value:ClientForm) => ({
     name:value.name.trim(),
@@ -145,7 +154,7 @@ export function CityClients() {
     } catch(caught) {setError(caught instanceof Error?caught.message:'Σφάλμα σύνδεσης Lead');}
     finally {setBusy(false);}
   }
-  const visible=data.clients.filter(c=>[c.name,c.city,c.email].some(v=>(v||'').toLowerCase().includes(search.toLowerCase())));
+  const visible=data.clients;
 
   const renderForm=(value:ClientForm,onChange:(next:ClientForm)=>void,id:string) => (
     <div style={{display:'grid',gap:10,maxWidth:530}}>
@@ -164,7 +173,7 @@ export function CityClients() {
 
   return <>
     <div className="metrics four">
-      <div className="metric"><span className="eyebrow">CLIENTS</span><strong>{data.clients.length}</strong><small>Ενεργοί πελάτες</small></div>
+      <div className="metric"><span className="eyebrow">CLIENTS</span><strong>{data.clients.length}</strong><small>Πελάτες στη λίστα</small></div>
       <div className="metric"><span className="eyebrow">LINKED LEADS</span><strong>{data.linked_leads.length}</strong><small>Συνδεδεμένα ενεργά Leads</small></div>
       <div className="metric"><span className="eyebrow">AVAILABLE LEADS</span><strong>{data.unlinked_leads.length}</strong><small>Χωρίς πελάτη</small></div>
       <div className="metric"><span className="eyebrow">STORAGE</span><strong>DB</strong><small>PostgreSQL</small></div>
@@ -175,10 +184,15 @@ export function CityClients() {
         <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap'}}>
           <button type="button" className="button button-green" disabled={busy}
             onClick={()=>setShowNew(v=>!v)}>{showNew?'Ακύρωση':'+ Νέος Πελάτης'}</button>
+          {data.can_import_timologio&&!showImport&&<button type="button" className="button button-outline" disabled={busy}
+            onClick={()=>setShowImport(true)}>Εισαγωγή από timologio</button>}
           <input aria-label="Αναζήτηση πελατών" placeholder="Αναζήτηση πελατών…"
             value={search} onChange={e=>setSearch(e.target.value)}
             style={{padding:9,minWidth:210}}/>
         </div>
+        {showImport&&<CityTimologioImport onClose={()=>setShowImport(false)} onImported={result=>{
+          setShowImport(false);setMessage(result);void refresh();
+        }} />}
         {showNew&&<form onSubmit={event=>void create(event)} style={{marginTop:18}}>
           <h3>Νέος πελάτης</h3>
           {renderForm(form,v=>{createKey.current=null;setForm(v);},'new')}
@@ -191,7 +205,9 @@ export function CityClients() {
             <table><thead><tr><th>Πελάτης</th><th>Επικοινωνία</th><th>Πόλη</th><th>Leads</th><th>Ενέργειες</th></tr></thead>
               <tbody>{visible.length?visible.map(client=><Fragment key={client.id}>
                 <tr>
-                  <td><b>{client.name}</b></td>
+                  <td><b>{client.name}</b>{client.vat_number&&<small style={{display:'block'}}>
+                    {['ΑΦΜ',client.vat_country,client.vat_number].filter(Boolean).join(' ')}
+                  </small>}</td>
                   <td>{client.email||'—'}{client.phone&&<small style={{display:'block'}}>{client.phone}</small>}</td>
                   <td>{client.city||'—'}</td>
                   <td>{client.linked_leads}</td>
@@ -232,7 +248,7 @@ export function CityClients() {
                     </div>
                   </form>
                 </td></tr>}
-              </Fragment>):<tr><td colSpan={5}>Δεν υπάρχουν ακόμη πελάτες.</td></tr>}</tbody>
+              </Fragment>):<tr><td colSpan={5}>{search?'Δεν βρέθηκαν πελάτες.':'Δεν υπάρχουν ακόμη πελάτες.'}</td></tr>}</tbody>
             </table>
           </div>}
       </div>

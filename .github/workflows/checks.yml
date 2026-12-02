@@ -24,6 +24,8 @@ jobs:
         run: npm run test:mydata:errors
       - name: Settings AES-GCM security tests
         run: npm run test:settings
+      - name: Timologio customer import fixtures
+        run: npm run test:timologio-clients
       - name: TypeScript
         run: npm run typecheck
       - name: Build
