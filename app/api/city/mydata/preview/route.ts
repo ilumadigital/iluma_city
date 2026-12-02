@@ -75,7 +75,8 @@ export async function GET(req:NextRequest) {
     return json({
       error:diagnostic.message,
       code:diagnostic.code,
-      aade_http_status:diagnostic.aadeHttpStatus
+      aade_http_status:diagnostic.aadeHttpStatus,
+      aade_business_error_code:diagnostic.aadeBusinessErrorCode
     },diagnostic.httpStatus);
   }
 }
