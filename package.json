@@ -15,7 +15,8 @@
     "test:settings": "node --experimental-strip-types tests/city-settings-crypto.test.mjs",
     "test:mydata:errors": "node --experimental-strip-types tests/mydata-read-errors.test.mjs",
     "test:mydata:response": "node --experimental-strip-types tests/mydata-response-inspection.test.mjs",
-    "test:timologio-clients": "node --experimental-strip-types tests/timologio-clients.test.mjs"
+    "test:timologio-clients": "node --experimental-strip-types tests/timologio-clients.test.mjs",
+    "test:city-gemi": "node --experimental-strip-types tests/city-gemi.test.mjs"
   },
   "dependencies": {
     "better-auth": "1.7.27",

@@ -18,6 +18,20 @@ assert.equal(normalizeTimologioClient(raw[1]).vatCountry, null);
 assert.equal(normalizeTimologioClient(raw[1]).vatNumber, 'AB123450');
 assert.equal(normalizeTimologioClient(raw[2]).vatNumber, null);
 assert.equal(normalizeTimologioClient(raw[3]), null);
+
+// Exact timologio export headings reported by ILUMA, with synthetic customer data.
+const currentExport = [
+  ['Πελάτες', null, null, null, null, null],
+  ['#', 'Κωδικός Πελάτη', 'Τύπος Πελάτη', 'ΑΦΜ Πελάτη', 'Επωνυμία', 'Διεύθυνση'],
+  [1, '007', 'Ημεδαπή επιχείρηση', '012340000', 'Δοκιμή Δέλτα', 'Δείγμα 1']
+];
+const currentRows = readTimologioRows(currentExport);
+assert.equal(currentRows[0][0], 3);
+assert.deepEqual(normalizeTimologioClient(currentRows[0]), {
+  code: '007', name: 'Δοκιμή Δέλτα', city: null, address: 'Δείγμα 1',
+  vatCountry: 'GR', vatNumber: '012340000'
+});
+
 assert.throws(() => readTimologioRows([['ΜΑΡΚ', 'Καθαρή αξία'], ['123', 30]]), /TIMOLOGIO_HEADERS/);
 assert.throws(() => readTimologioRows([sheet[1]]), /TIMOLOGIO_ROW_COUNT/);
 const noProfile = { id: 'existing', name: 'ΔΟΚΙΜΗ  ΔΕΛΤΑ', city: 'Αθήνα', archived: false,

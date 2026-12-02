@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { CityTimologioImport } from './city-timologio-import';
+import { CityGemiLookup } from './city-gemi-lookup';
 
 type ClientForm = {
   name:string; email:string; phone:string; city:string; notes:string; backstage_reference:string;
@@ -12,7 +13,7 @@ type Client = ClientForm & {
 };
 type Lead = { id:string; company_name:string };
 type LinkedLead = Lead & {client_id:string};
-type Data = {clients:Client[];unlinked_leads:Lead[];linked_leads:LinkedLead[];can_import_timologio:boolean};
+type Data = {clients:Client[];unlinked_leads:Lead[];linked_leads:LinkedLead[];can_import_timologio:boolean;can_lookup_gemi:boolean};
 
 const blank:ClientForm={name:'',email:'',phone:'',city:'',notes:'',backstage_reference:''};
 const fields:(keyof ClientForm)[]=['name','email','phone','city','notes','backstage_reference'];
@@ -25,11 +26,12 @@ const limits:Record<keyof ClientForm,number>={
 };
 
 export function CityClients() {
-  const [data,setData]=useState<Data>({clients:[],unlinked_leads:[],linked_leads:[],can_import_timologio:false});
+  const [data,setData]=useState<Data>({clients:[],unlinked_leads:[],linked_leads:[],can_import_timologio:false,can_lookup_gemi:false});
   const [form,setForm]=useState<ClientForm>(blank);
   const [editForm,setEditForm]=useState<ClientForm>(blank);
   const [showNew,setShowNew]=useState(false);
   const [showImport,setShowImport]=useState(false);
+  const [showGemi,setShowGemi]=useState(false);
   const [editing,setEditing]=useState<string|null>(null);
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(true);
@@ -186,6 +188,8 @@ export function CityClients() {
             onClick={()=>setShowNew(v=>!v)}>{showNew?'Ακύρωση':'+ Νέος Πελάτης'}</button>
           {data.can_import_timologio&&!showImport&&<button type="button" className="button button-outline" disabled={busy}
             onClick={()=>setShowImport(true)}>Εισαγωγή από timologio</button>}
+          {data.can_lookup_gemi&&!showGemi&&<button type="button" className="button button-outline"
+            onClick={()=>setShowGemi(true)}>Αναζήτηση στο ΓΕΜΗ</button>}
           <input aria-label="Αναζήτηση πελατών" placeholder="Αναζήτηση πελατών…"
             value={search} onChange={e=>setSearch(e.target.value)}
             style={{padding:9,minWidth:210}}/>
@@ -193,6 +197,7 @@ export function CityClients() {
         {showImport&&<CityTimologioImport onClose={()=>setShowImport(false)} onImported={result=>{
           setShowImport(false);setMessage(result);void refresh();
         }} />}
+        {showGemi&&<CityGemiLookup onClose={()=>setShowGemi(false)} />}
         {showNew&&<form onSubmit={event=>void create(event)} style={{marginTop:18}}>
           <h3>Νέος πελάτης</h3>
           {renderForm(form,v=>{createKey.current=null;setForm(v);},'new')}

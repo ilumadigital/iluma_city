@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { clientChangeKey, sameClientDetails, validateClientDetails } from '@/lib/city-client-fields';
+import { gemiKeyForOrganization } from '@/lib/city-gemi';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -44,8 +45,9 @@ export async function GET(req: NextRequest) {
           'SELECT l.client_id,l.id,l.company_name FROM city_crm.leads l JOIN city_crm.clients c ON c.organization_id=l.organization_id AND c.id=l.client_id WHERE l.organization_id=$1 AND l.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY l.company_name LIMIT 500',
           [org]
         );
+        const isAdmin=role==='owner'||role==='admin';
         return { organization_id:org,clients:clients.rows,unlinked_leads:available.rows,linked_leads:links.rows,
-          can_import_timologio:role==='owner'||role==='admin' };
+          can_import_timologio:isAdmin,can_lookup_gemi:isAdmin&&!!gemiKeyForOrganization(org) };
       });
     return json(data);
   } catch (error) { return fail(error); }

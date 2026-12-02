@@ -26,6 +26,8 @@ jobs:
         run: npm run test:settings
       - name: Timologio customer import fixtures
         run: npm run test:timologio-clients
+      - name: GEMI company lookup fixtures
+        run: npm run test:city-gemi
       - name: TypeScript
         run: npm run typecheck
       - name: Build
