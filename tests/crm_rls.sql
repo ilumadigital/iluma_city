@@ -13,6 +13,7 @@ CREATE ROLE city_crm_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCRE
 \i db/migrations/0007_city_integration_settings.sql
 \i db/migrations/0008_city_client_billing_profiles.sql
 \i db/migrations/0009_city_client_vat_checks.sql
+\i db/migrations/0010_city_client_registry_import.sql
 
 -- Regression: the production release preflight must check the actual
 -- least-privilege column INSERT grants, never demand table-wide INSERT.
@@ -797,7 +798,7 @@ BEGIN
  THEN RAISE EXCEPTION 'Sales read VAT lookup results'; END IF;
  BEGIN
   INSERT INTO city_crm.client_vat_checks (organization_id,provider,subject_key,request_id)
-  VALUES ('11111111-1111-4111-8111-111111111111','bizlist',repeat('b',64),'b1a337d6-cc77-4642-90fb-ef22131d782a');
+  VALUES ('11111111-1111-4111-8111-111111111111','gemi',repeat('b',64),'b1a337d6-cc77-4642-90fb-ef22131d782a');
   RAISE EXCEPTION 'Sales reserved a VAT lookup';
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
@@ -805,3 +806,22 @@ END $$;
 COMMIT;
 RESET ROLE;
 \echo PASS: VAT lookup reservation, refresh prevention and role isolation
+
+SET ROLE city_crm_runtime;
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-owner',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+INSERT INTO city_crm.client_billing_profiles
+ (organization_id,client_id,vat_country,vat_number,billing_address,created_by,registry_source,registry_data)
+SELECT organization_id,id,'GR','091230000','Fixture address','alpha-owner','gemi','{"registration":"001234567890"}'
+FROM city_crm.clients WHERE idempotency_key='test-billing-client-b';
+DO $$
+BEGIN
+ UPDATE city_crm.client_billing_profiles
+ SET registry_data='{"registration":"001234567890","name":"Fixture"}'
+ WHERE vat_number='091230000' AND timologio_customer_code IS NULL;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Registry import without a timologio code did not persist'; END IF;
+END $$;
+COMMIT;
+RESET ROLE;
+\echo PASS: registry import can enrich an organization client without minting a timologio code
