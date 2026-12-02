@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { clientChangeKey, sameClientDetails, validateClientDetails } from '@/lib/city-client-fields';
-import { bizListKeyFor } from '@/lib/city-vat-providers';
+import { gemiKeyFor } from '@/lib/city-vat-providers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,13 +26,13 @@ export async function GET(req: NextRequest) {
       async (db,org,role) => {
         const clients = await db.query(
           "SELECT c.id,c.name,c.email,c.phone,c.city,c.notes,c.backstage_reference,c.version,c.created_at, " +
-          "b.timologio_customer_code,b.vat_country,b.vat_number, " +
+          "b.timologio_customer_code,b.vat_country,b.vat_number,b.billing_address,b.registry_source,b.registry_data, " +
           "(SELECT count(*)::int FROM city_crm.leads l WHERE l.organization_id=c.organization_id " +
           "AND l.client_id=c.id AND l.deleted_at IS NULL) AS linked_leads " +
           "FROM city_crm.clients c LEFT JOIN city_crm.client_billing_profiles b " +
           "ON b.organization_id=c.organization_id AND b.client_id=c.id " +
           "WHERE c.organization_id=$1 AND c.deleted_at IS NULL AND ($2='' OR EXISTS (" +
-          "SELECT 1 FROM unnest(ARRAY[c.name,c.city,c.email,b.vat_number,b.timologio_customer_code]) AS field " +
+          "SELECT 1 FROM unnest(ARRAY[c.name,c.city,c.email,b.vat_number,b.timologio_customer_code,b.registry_data->>'registration']) AS field " +
           "WHERE strpos(lower(field),lower($2))>0)) " +
           "ORDER BY c.created_at DESC,c.id DESC LIMIT 200",
           [org,search]
@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
         );
         const isAdmin=role==='owner'||role==='admin';
         return { organization_id:org,clients:clients.rows,unlinked_leads:available.rows,linked_leads:links.rows,
-          can_import_timologio:isAdmin,vat_lookup:isAdmin?{bizlist:!!bizListKeyFor(org)}:null };
+          can_import_timologio:isAdmin,vat_lookup:isAdmin?{gemi:!!gemiKeyFor(org)}:null };
       });
     return json(data);
   } catch (error) { return fail(error); }

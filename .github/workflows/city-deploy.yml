@@ -89,9 +89,12 @@ jobs:
           scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             db/migrations/0009_city_client_vat_checks.sql \
             "root@$DEPLOY_HOST:/opt/iluma-city-private/0009_city_client_vat_checks.sql"
+          scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            db/migrations/0010_city_client_registry_import.sql \
+            "root@$DEPLOY_HOST:/opt/iluma-city-private/0010_city_client_registry_import.sql"
           ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             "root@$DEPLOY_HOST" \
-            'chmod 600 /opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql /opt/iluma-city-private/0004_city_activity_crud_audit.sql /opt/iluma-city-private/0005_city_leads_crud_audit.sql /opt/iluma-city-private/0006_city_clients_crud.sql /opt/iluma-city-private/0007_city_integration_settings.sql /opt/iluma-city-private/0008_city_client_billing_profiles.sql /opt/iluma-city-private/0009_city_client_vat_checks.sql'
+            'chmod 600 /opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql /opt/iluma-city-private/0004_city_activity_crud_audit.sql /opt/iluma-city-private/0005_city_leads_crud_audit.sql /opt/iluma-city-private/0006_city_clients_crud.sql /opt/iluma-city-private/0007_city_integration_settings.sql /opt/iluma-city-private/0008_city_client_billing_profiles.sql /opt/iluma-city-private/0009_city_client_vat_checks.sql /opt/iluma-city-private/0010_city_client_registry_import.sql'
       - name: Install myDATA read-only Compose overlay
         env:
           DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
@@ -147,6 +150,7 @@ jobs:
           migration7=/opt/iluma-city-private/0007_city_integration_settings.sql
           migration8=/opt/iluma-city-private/0008_city_client_billing_profiles.sql
           migration9=/opt/iluma-city-private/0009_city_client_vat_checks.sql
+          migration10=/opt/iluma-city-private/0010_city_client_registry_import.sql
           app=iluma-city-private-app-1
           db=iluma-city-private-db-1
           test "$(id -u)" -eq 0
@@ -405,6 +409,23 @@ jobs:
           verified9="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
             "SELECT relrowsecurity AND relforcerowsecurity AND has_table_privilege('city_crm_runtime',oid,'SELECT') AND has_column_privilege('city_crm_runtime',oid,'request_id','INSERT') AND has_column_privilege('city_crm_runtime',oid,'result','UPDATE') AND NOT has_table_privilege('city_crm_runtime',oid,'UPDATE') AND NOT has_table_privilege('city_crm_runtime',oid,'DELETE') FROM pg_class WHERE oid=to_regclass('city_crm.client_vat_checks')")"
           [ "$verified9" = t ] || { echo 'STOP: VAT lookup DB security check failed'; exit 1; }
+
+          test -s "$migration10"
+          migration10_exists="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT to_regclass('city_crm.city_client_vat_check_request') IS NOT NULL")"
+          if [ "$migration10_exists" = f ]; then
+            install -d -m 700 /root/iluma-city-db-backups
+            backup10="/root/iluma-city-db-backups/iluma_city_pre_0010_$(date -u +%Y%m%dT%H%M%SZ).dump"
+            (umask 077; docker exec "$db" pg_dump -U city_user -d iluma_city -Fc > "$backup10")
+            test -s "$backup10"
+            docker exec -i "$db" pg_restore -l < "$backup10" >/dev/null
+            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 \
+              -U city_user -d iluma_city < "$migration10"
+            echo 'CITY REGISTRY IMPORT MIGRATION 0010: APPLIED'
+          fi
+          verified10="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT has_column_privilege('city_crm_runtime','city_crm.client_billing_profiles','registry_data','UPDATE') AND NOT has_table_privilege('city_crm_runtime','city_crm.client_billing_profiles','UPDATE') AND NOT has_table_privilege('city_crm_runtime','city_crm.client_billing_profiles','DELETE')")"
+          [ "$verified10" = t ] || { echo 'STOP: registry import DB security check failed'; exit 1; }
           deploy_started=0
           rollback() {
             status=$?

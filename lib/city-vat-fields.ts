@@ -5,9 +5,9 @@ export const viesCountries = [
 type ViesCountry = typeof viesCountries[number];
 
 export type VatIdentity = { country: ViesCountry; vat: string };
-export type VatProvider = 'vies' | 'bizlist';
+export type VatProvider = 'vies' | 'gemi';
 export type VatLookupStatus = 'valid' | 'invalid' | 'found' | 'not_found' | 'needs_review'
-  | 'unavailable' | 'insufficient_credits' | 'pending';
+  | 'unavailable' | 'pending';
 export type VatLookupResult = {
   status: VatLookupStatus;
   name?: string | null;
@@ -15,7 +15,23 @@ export type VatLookupResult = {
   registration?: string | null;
   legalType?: string | null;
   requestDate?: string | null;
+  city?: string | null;
+  postcode?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  website?: string | null;
+  title?: string | null;
+  latinName?: string | null;
+  companyStatus?: string | null;
+  euid?: string | null;
+  incorporatedAt?: string | null;
+  registeredActivity?: string | null;
 };
+export type RegistryLookup = { identity: VatIdentity; source: VatProvider; result: VatLookupResult };
+
+export function canImportRegistry(lookup: RegistryLookup): boolean {
+  return lookup.source === 'gemi' ? lookup.result.status === 'found' : lookup.result.status === 'valid';
+}
 
 export function normalizeVat(countryInput: unknown, value: unknown): VatIdentity | null {
   if (typeof countryInput !== 'string' || typeof value !== 'string' || value.length > 32) return null;
@@ -29,9 +45,3 @@ export function normalizeVat(countryInput: unknown, value: unknown): VatIdentity
   return { country, vat };
 }
 
-export function compareVatField(a: string | null | undefined, b: string | null | undefined) {
-  if (!a || !b) return 'unavailable';
-  const normalize = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '')
-    .toUpperCase().replace(/[^\p{L}\p{N}]+/gu, '');
-  return normalize(a) === normalize(b) ? 'matches' : 'different';
-}

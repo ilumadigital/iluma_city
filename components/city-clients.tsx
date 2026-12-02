@@ -2,7 +2,8 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { CityTimologioImport } from './city-timologio-import';
-import { CityVatLookup } from './city-vat-lookup';
+import { CityRegistryDetails, CityVatLookup } from './city-vat-lookup';
+import type { VatLookupResult } from '@/lib/city-vat-fields';
 
 type ClientForm = {
   name:string; email:string; phone:string; city:string; notes:string; backstage_reference:string;
@@ -10,10 +11,11 @@ type ClientForm = {
 type Client = ClientForm & {
   id:string; version:number; created_at:string; linked_leads:number;
   timologio_customer_code:string|null; vat_country:string|null; vat_number:string|null;
+  billing_address:string|null; registry_source:'gemi'|'vies'|null; registry_data:VatLookupResult|null;
 };
 type Lead = { id:string; company_name:string };
 type LinkedLead = Lead & {client_id:string};
-type Data = {clients:Client[];unlinked_leads:Lead[];linked_leads:LinkedLead[];can_import_timologio:boolean;vat_lookup:{bizlist:boolean}|null};
+type Data = {clients:Client[];unlinked_leads:Lead[];linked_leads:LinkedLead[];can_import_timologio:boolean;vat_lookup:{gemi:boolean}|null};
 
 const blank:ClientForm={name:'',email:'',phone:'',city:'',notes:'',backstage_reference:''};
 const fields:(keyof ClientForm)[]=['name','email','phone','city','notes','backstage_reference'];
@@ -198,7 +200,9 @@ export function CityClients() {
           setShowImport(false);setMessage(result);void refresh();
         }} />}
         {vatLookup&&data.vat_lookup&&<CityVatLookup initialCountry={vatLookup.country} initialVat={vatLookup.vat}
-          bizListEnabled={data.vat_lookup.bizlist} onClose={()=>setVatLookup(null)} />}
+          gemiEnabled={data.vat_lookup.gemi} onClose={()=>setVatLookup(null)} onImported={result=>{
+            setVatLookup(null);setMessage(result);void refresh();
+          }} />}
         {showNew&&<form onSubmit={event=>void create(event)} style={{marginTop:18}}>
           <h3>Νέος πελάτης</h3>
           {renderForm(form,v=>{createKey.current=null;setForm(v);},'new')}
@@ -213,9 +217,12 @@ export function CityClients() {
                 <tr>
                   <td><b>{client.name}</b>{client.vat_number&&<small style={{display:'block'}}>
                     {['ΑΦΜ',client.vat_country,client.vat_number].filter(Boolean).join(' ')}
-                  </small>}</td>
+                  </small>}
+                  {client.registry_data&&<details><summary>{client.registry_source==='gemi'?'Στοιχεία ΓΕΜΗ':'Στοιχεία VIES'}</summary>
+                    <CityRegistryDetails result={client.registry_data} />
+                  </details>}</td>
                   <td>{client.email||'—'}{client.phone&&<small style={{display:'block'}}>{client.phone}</small>}</td>
-                  <td>{client.city||'—'}</td>
+                  <td>{client.city||'—'}{client.billing_address&&<small style={{display:'block'}}>{client.billing_address}</small>}</td>
                   <td>{client.linked_leads}</td>
                   <td>
                     <div style={{display:'flex',gap:7,flexWrap:'wrap'}}>
