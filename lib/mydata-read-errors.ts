@@ -9,11 +9,15 @@ export type MydataReadErrorCode =
   | 'AADE_TIMEOUT'
   | 'AADE_UNEXPECTED_RESPONSE'
   | 'AADE_APPLICATION_ERROR'
+  | 'AADE_STRING_RESPONSE'
+  | 'AADE_EMPTY_STRING_RESPONSE'
   | 'AADE_UNSUPPORTED_REQUESTED_DOC'
   | 'AADE_NON_XML_RESPONSE'
   | 'AADE_UNKNOWN_XML_DOCUMENT'
   | 'CITY_CREDENTIALS_UNREADABLE'
   | 'CITY_PREVIEW_ERROR';
+
+const publicXmlRoots = new Set(['RequestedDoc', 'ResponseDoc', 'string', 'html']);
 
 export class MydataReadError extends Error {
   readonly code: MydataReadErrorCode;
@@ -26,7 +30,7 @@ export class MydataReadError extends Error {
     this.code = code;
     this.upstreamStatus = upstreamStatus;
     this.aadeErrorCode = aadeErrorCode && /^\d{1,6}$/.test(aadeErrorCode) ? aadeErrorCode : null;
-    this.xmlRootElement = xmlRootElement && /^[A-Za-z][A-Za-z0-9_.-]{0,39}$/.test(xmlRootElement) && !/[0-9]{6}/.test(xmlRootElement) ? xmlRootElement : null;
+    this.xmlRootElement = xmlRootElement && publicXmlRoots.has(xmlRootElement) ? xmlRootElement : null;
   }
 }
 
@@ -50,6 +54,8 @@ export function safeMydataError(error: unknown): { code: MydataReadErrorCode; me
     AADE_TIMEOUT: 'Η ΑΑΔΕ δεν απάντησε εγκαίρως στην ανάγνωση.',
     AADE_UNEXPECTED_RESPONSE: 'Η ΑΑΔΕ επέστρεψε απάντηση που δεν αναγνωρίζει ακόμη το CITY.',
     AADE_APPLICATION_ERROR: 'Η ΑΑΔΕ επέστρεψε μήνυμα εφαρμογής αντί για λίστα παραστατικών.',
+    AADE_STRING_RESPONSE: 'Η ΑΑΔΕ επέστρεψε κείμενο αντί για λίστα παραστατικών.',
+    AADE_EMPTY_STRING_RESPONSE: 'Η ΑΑΔΕ επέστρεψε κενό περιεχόμενο χωρίς λίστα παραστατικών.',
     AADE_UNSUPPORTED_REQUESTED_DOC: 'Η ΑΑΔΕ επέστρεψε RequestedDoc με μορφή που δεν υποστηρίζει ακόμη το CITY.',
     AADE_NON_XML_RESPONSE: 'Η ΑΑΔΕ επέστρεψε μη έγκυρο XML ή διαφορετικό περιεχόμενο.',
     AADE_UNKNOWN_XML_DOCUMENT: 'Η ΑΑΔΕ επέστρεψε έγκυρο XML αλλά όχι αναγνωρισμένο RequestedDoc.',

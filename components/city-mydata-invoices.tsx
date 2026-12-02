@@ -68,7 +68,7 @@ export function CityMydataInvoices() {
           <div className="metrics four" style={{marginTop:18}}>
             <div className="metric"><span className="eyebrow">MYDATA RECORDS</span><strong>{data.total_invoice_elements}</strong><small>Παραστατικά σε αυτό το τμήμα</small></div>
             <div className="metric"><span className="eyebrow">CANCELLATIONS</span><strong>{data.cancellations}</strong><small>Ακυρώσεις</small></div>
-            <div className="metric"><span className="eyebrow">UNRECOGNIZED</span><strong>{data.skipped_invoice_elements}</strong><small>Για έλεγχο μορφής</small></div>
+            <div className="metric"><span className="eyebrow">SKIPPED</span><strong>{data.skipped_invoice_elements}</strong><small>Μη έγκυρα ή διπλά παραστατικά</small></div>
             <div className="metric"><span className="eyebrow">PAGES</span><strong>{data.has_more?'+' : '1'}</strong><small>{data.has_more?'Υπάρχουν και άλλα δεδομένα':'Πλήρες πρώτο τμήμα'}</small></div>
           </div>
           <div className="scroll-x" style={{marginTop:18}}>
@@ -82,7 +82,10 @@ export function CityMydataInvoices() {
                 <td>{formatCurrency(item.net)}</td><td>{formatCurrency(item.vat)}</td>
                 <td><b>{formatCurrency(item.gross)}</b></td>
                 <td>{item.mark}{item.cancelled_by_mark&&<small> · Ακυρωμένο</small>}</td>
-              </tr>):<tr><td colSpan={8}>Δεν επιστράφηκαν παραστατικά για αυτό το διάστημα.</td></tr>}</tbody>
+              </tr>):<tr><td colSpan={8}>{data.total_invoice_elements > 0
+                ? 'Η ΑΑΔΕ επέστρεψε εγγραφές, αλλά καμία δεν μπορούσε να εμφανιστεί.'
+                : data.has_more ? 'Δεν υπάρχουν παραστατικά στο πρώτο τμήμα.'
+                : 'Δεν επιστράφηκαν παραστατικά για αυτό το διάστημα.'}</td></tr>}</tbody>
             </table>
           </div>
           {data.has_more&&<p>Η προεπισκόπηση δείχνει μόνο το πρώτο τμήμα. Ο τελικός συγχρονισμός θα υποστηρίζει σελιδοποίηση και αποφυγή διπλοεγγραφών.</p>}
