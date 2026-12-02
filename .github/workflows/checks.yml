@@ -26,6 +26,8 @@ jobs:
         run: npm run test:settings
       - name: Timologio customer import fixtures
         run: npm run test:timologio-clients
+      - name: VIES and BizList response fixtures
+        run: npm run test:city-vat
       - name: TypeScript
         run: npm run typecheck
       - name: Build

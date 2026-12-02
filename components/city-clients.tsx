@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { CityTimologioImport } from './city-timologio-import';
+import { CityVatLookup } from './city-vat-lookup';
 
 type ClientForm = {
   name:string; email:string; phone:string; city:string; notes:string; backstage_reference:string;
@@ -12,7 +13,7 @@ type Client = ClientForm & {
 };
 type Lead = { id:string; company_name:string };
 type LinkedLead = Lead & {client_id:string};
-type Data = {clients:Client[];unlinked_leads:Lead[];linked_leads:LinkedLead[];can_import_timologio:boolean};
+type Data = {clients:Client[];unlinked_leads:Lead[];linked_leads:LinkedLead[];can_import_timologio:boolean;vat_lookup:{bizlist:boolean}|null};
 
 const blank:ClientForm={name:'',email:'',phone:'',city:'',notes:'',backstage_reference:''};
 const fields:(keyof ClientForm)[]=['name','email','phone','city','notes','backstage_reference'];
@@ -25,11 +26,12 @@ const limits:Record<keyof ClientForm,number>={
 };
 
 export function CityClients() {
-  const [data,setData]=useState<Data>({clients:[],unlinked_leads:[],linked_leads:[],can_import_timologio:false});
+  const [data,setData]=useState<Data>({clients:[],unlinked_leads:[],linked_leads:[],can_import_timologio:false,vat_lookup:null});
   const [form,setForm]=useState<ClientForm>(blank);
   const [editForm,setEditForm]=useState<ClientForm>(blank);
   const [showNew,setShowNew]=useState(false);
   const [showImport,setShowImport]=useState(false);
+  const [vatLookup,setVatLookup]=useState<{country:string;vat:string}|null>(null);
   const [editing,setEditing]=useState<string|null>(null);
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(true);
@@ -186,6 +188,8 @@ export function CityClients() {
             onClick={()=>setShowNew(v=>!v)}>{showNew?'Ακύρωση':'+ Νέος Πελάτης'}</button>
           {data.can_import_timologio&&!showImport&&<button type="button" className="button button-outline" disabled={busy}
             onClick={()=>setShowImport(true)}>Εισαγωγή από timologio</button>}
+          {data.vat_lookup&&!vatLookup&&<button type="button" className="button button-outline"
+            onClick={()=>setVatLookup({country:'EL',vat:''})}>Έλεγχος ΑΦΜ</button>}
           <input aria-label="Αναζήτηση πελατών" placeholder="Αναζήτηση πελατών…"
             value={search} onChange={e=>setSearch(e.target.value)}
             style={{padding:9,minWidth:210}}/>
@@ -193,6 +197,8 @@ export function CityClients() {
         {showImport&&<CityTimologioImport onClose={()=>setShowImport(false)} onImported={result=>{
           setShowImport(false);setMessage(result);void refresh();
         }} />}
+        {vatLookup&&data.vat_lookup&&<CityVatLookup initialCountry={vatLookup.country} initialVat={vatLookup.vat}
+          bizListEnabled={data.vat_lookup.bizlist} onClose={()=>setVatLookup(null)} />}
         {showNew&&<form onSubmit={event=>void create(event)} style={{marginTop:18}}>
           <h3>Νέος πελάτης</h3>
           {renderForm(form,v=>{createKey.current=null;setForm(v);},'new')}
@@ -213,6 +219,11 @@ export function CityClients() {
                   <td>{client.linked_leads}</td>
                   <td>
                     <div style={{display:'flex',gap:7,flexWrap:'wrap'}}>
+                      {data.vat_lookup&&client.vat_number&&!vatLookup&&<button type="button"
+                        className="button button-outline"
+                        onClick={()=>setVatLookup({country:client.vat_country??'',vat:client.vat_number!})}>
+                        Έλεγχος ΑΦΜ
+                      </button>}
                       <button type="button" className="button button-outline" disabled={busy}
                         onClick={()=>beginEdit(client)}>Επεξεργασία</button>
                       <button type="button" className="button button-red" disabled={busy}
