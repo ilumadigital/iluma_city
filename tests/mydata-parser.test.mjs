@@ -12,4 +12,15 @@ assert.throws(()=>parseMydataXml('<!DOCTYPE x><RequestedDoc/>'),/UNSAFE_XML_RESP
 assert.throws(()=>parseMydataXml('<RequestedDoc>'),/INVALID_MYDATA_XML/);
 assert.throws(()=>parseMydataXml('<unexpected/>'),/UNEXPECTED_MYDATA_SCHEMA/);
 assert.equal(parseMydataXml('<RequestedDoc/>').total_invoice_elements,0);
+assert.throws(() => parseMydataXml('<RequestedDoc>Upstream error</RequestedDoc>'), /UNEXPECTED_MYDATA_SCHEMA/);
+assert.throws(() => parseMydataXml('<RequestedDoc><invoicesDoc>Upstream error</invoicesDoc></RequestedDoc>'), /UNEXPECTED_MYDATA_SCHEMA/);
+assert.throws(() => parseMydataXml('<RequestedDoc><continuationToken><nextRowKey>r1</nextRowKey></continuationToken></RequestedDoc>'), /INVALID_MYDATA_PAGINATION/);
+const invoice = sample.match(/<inv:invoice>[\s\S]*?<\/inv:invoice>/)[0];
+const duplicate = invoice.replace('123456789012345', '000123456789012345');
+const invalidDate = invoice.replace('2026-11-28', '2026-11-31').replace('123456789012345', '8888888');
+const invalidMark = invoice.replace('123456789012345', '0');
+const repeated = parseMydataXml(sample.replace('</req:invoicesDoc>', duplicate + invalidDate + invalidMark + '</req:invoicesDoc>'));
+assert.equal(repeated.total_invoice_elements, 4);
+assert.equal(repeated.skipped_invoice_elements, 3);
+assert.deepEqual(repeated.invoices, parsed.invoices);
 console.log('PASS: Namespaced myDATA XML parsing, cancellation, paging and unsafe XML denials');

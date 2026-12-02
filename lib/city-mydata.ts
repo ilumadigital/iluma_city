@@ -1,14 +1,20 @@
 import 'server-only';
-import { parseMydataXml, type MydataPage } from '@/lib/mydata-parser';
+import { MAX_MYDATA_XML_BYTES, type MydataPage } from '@/lib/mydata-parser';
 import type { MydataCredentials } from '@/lib/city-settings-crypto';
 import { MydataReadError, categorizeHttpStatus } from '@/lib/mydata-read-errors';
-import { inspectMydataResponse } from '@/lib/mydata-response-inspection';
+import { parseMydataResponse } from '@/lib/mydata-response-inspection';
 
 const AADE_URL = 'https://mydatapi.aade.gr/myDATA/RequestTransmittedDocs';
-const MAX_BYTES = 8 * 1024 * 1024;
+const compatibleContentTypes = new Set(['', 'text/plain', 'application/octet-stream']);
 
 function mark(input: string): string | null {
   return /^[0-9]{1,20}$/.test(input) ? input : null;
+}
+
+function transportError(error: unknown, status: number | null = null): MydataReadError {
+  const name = error instanceof Error ? error.name : '';
+  return new MydataReadError(name === 'TimeoutError' || name === 'AbortError'
+    ? 'AADE_TIMEOUT' : 'AADE_NETWORK_UNAVAILABLE', status);
 }
 
 export async function fetchMydataPage(args:{
@@ -38,49 +44,59 @@ export async function fetchMydataPage(args:{
   let response:Response;
   try {
     response=await fetch(url,{
-    method:'GET',redirect:'error',cache:'no-store',
-    headers:{'aade-user-id':user,'ocp-apim-subscription-key':key,'Accept':'application/xml'},
-    signal:AbortSignal.timeout(15000)
+      method:'GET',redirect:'error',cache:'no-store',
+      headers:{'aade-user-id':user,'ocp-apim-subscription-key':key,'Accept':'application/xml, text/xml;q=0.9'},
+      signal:AbortSignal.timeout(15000)
     });
   } catch (error) {
     // Fetch/Undici errors may carry URLs and other diagnostics; never expose them.
-    const name=error instanceof Error ? error.name : '';
-    throw new MydataReadError(name==='TimeoutError'||name==='AbortError'
-      ? 'AADE_TIMEOUT' : 'AADE_NETWORK_UNAVAILABLE');
+    throw transportError(error);
   }
   if (response.status===204) return {
     invoices:[],cancellations:[],continuation:null,
     total_invoice_elements:0,skipped_invoice_elements:0
   };
-  if (!response.ok) throw categorizeHttpStatus(response.status);
-  if (Number(response.headers.get('content-length') || 0)>MAX_BYTES)
-    throw new MydataReadError('AADE_UNEXPECTED_RESPONSE');
-  if (!response.body) throw new MydataReadError('AADE_UNEXPECTED_RESPONSE');
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => {});
+    throw categorizeHttpStatus(response.status);
+  }
+  const mediaType = (response.headers.get('content-type') ?? '').split(';', 1)[0].trim().toLowerCase();
+  const isXml = mediaType === 'application/xml' || mediaType === 'text/xml' || mediaType.endsWith('+xml');
+  if (!isXml && !compatibleContentTypes.has(mediaType)) {
+    void response.body?.cancel().catch(() => {});
+    throw new MydataReadError('AADE_NON_XML_RESPONSE', response.status);
+  }
+  if (Number(response.headers.get('content-length')) > MAX_MYDATA_XML_BYTES) {
+    void response.body?.cancel().catch(() => {});
+    throw new MydataReadError('AADE_UNEXPECTED_RESPONSE', response.status);
+  }
+  if (!response.body) throw new MydataReadError('AADE_NON_XML_RESPONSE', response.status);
   const reader=response.body.getReader();
-  const chunks:Uint8Array[]=[];let total=0;
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let total = 0;
+  let xml = '';
+  let complete = false;
   try {
-    while (true) {
-      const {done,value}=await reader.read();
-      if (done) break;
-      total+=value.byteLength;
-      if (total>MAX_BYTES) throw new MydataReadError('AADE_UNEXPECTED_RESPONSE');
-      chunks.push(value);
+    for (;;) {
+      const { done, value } = await reader.read().catch(error => {
+        throw transportError(error, response.status);
+      });
+      if (done) {
+        complete = true;
+        xml += decoder.decode();
+        break;
+      }
+      total += value.byteLength;
+      if (total > MAX_MYDATA_XML_BYTES)
+        throw new MydataReadError('AADE_UNEXPECTED_RESPONSE', response.status);
+      xml += decoder.decode(value, { stream: true });
     }
-  } finally { reader.releaseLock(); }
-  const out=new Uint8Array(total);let offset=0;
-  for (const chunk of chunks) {out.set(chunk,offset);offset+=chunk.length;}
-  let xml:string;
-  try {
-    xml=new TextDecoder('utf-8',{fatal:true}).decode(out);
-  } catch {
-    throw new MydataReadError('AADE_NON_XML_RESPONSE',response.status);
+  } catch (error) {
+    if (error instanceof MydataReadError) throw error;
+    throw new MydataReadError('AADE_NON_XML_RESPONSE', response.status);
+  } finally {
+    if (!complete) void reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
-  try {
-    return parseMydataXml(xml);
-  } catch {
-    // AADE may return a ResponseDoc containing a business error with HTTP 200.
-    // Inspect only whitelisted structure and bounded numeric error code.
-    const inspection=inspectMydataResponse(xml);
-    throw new MydataReadError(inspection.shape,response.status,inspection.aadeErrorCode,inspection.rootElement);
-  }
+  return parseMydataResponse(xml, response.status);
 }

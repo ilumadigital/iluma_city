@@ -1,8 +1,46 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 
-const MAX_BYTES = 8 * 1024 * 1024;
+export const MAX_MYDATA_XML_BYTES = 8 * 1024 * 1024;
+const MAX_XML_DEPTH = 64;
+
+const xmlEntities: Readonly<Record<string, string>> = {
+  amp: '&', lt: '<', gt: '>', apos: "'", quot: '"'
+};
+
+function decodeXmlText(value: string): string {
+  return value.replace(/&(amp|lt|gt|apos|quot|#\d{1,7}|#x[0-9a-fA-F]{1,6});/g, (entity, name: string) => {
+    if (!name.startsWith('#')) return xmlEntities[name];
+    const code = name.startsWith('#x') ? parseInt(name.slice(2), 16) : Number(name.slice(1));
+    if (code === 9 || code === 10 || code === 13
+      || (code >= 0x20 && code <= 0xd7ff)
+      || (code >= 0xe000 && code <= 0xfffd)
+      || (code >= 0x10000 && code <= 0x10ffff)) return String.fromCodePoint(code);
+    throw new Error('INVALID_MYDATA_XML');
+  });
+}
+
+const xmlParser = new XMLParser({
+  ignoreAttributes: true,
+  ignoreDeclaration: true,
+  ignorePiTags: true,
+  removeNSPrefix: true,
+  parseTagValue: false,
+  // Decode only predefined XML references. The parser leaves CDATA literal.
+  entityDecoder: {
+    decode: decodeXmlText,
+    addInputEntities() {},
+    setExternalEntities() {},
+    reset() {},
+    setXmlVersion() {}
+  },
+  maxNestedTags: MAX_XML_DEPTH
+});
 
 type Node = Record<string, unknown>;
+const requestedDocMembers = new Set([
+  'continuationToken', 'invoicesDoc', 'cancelledInvoicesDoc',
+  'incomeClassificationsDoc', 'expensesClassificationsDoc', 'paymentMethodsDoc'
+]);
 export type MydataInvoice = {
   mark: string; uid: string | null;
   issuer_vat: string; counterpart_vat: string | null;
@@ -32,13 +70,20 @@ function list(input: unknown): unknown[] {
 }
 function mark(input: unknown): string | null {
   const value = text(input);
-  return /^[0-9]{1,20}$/.test(value) ? value : null;
+  return /^[0-9]{1,20}$/.test(value) && /[1-9]/.test(value)
+    ? value.replace(/^0+/, '') : null;
 }
 function money(input: unknown): string | null {
   const value = text(input);
   if (!/^-?[0-9]{1,13}(?:\.[0-9]{1,2})?$/.test(value)) return null;
   return value;
 }
+function isIssueDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + 'T00:00:00Z');
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 function parseInvoice(input: unknown): MydataInvoice | null {
   const item = obj(input);
   const issuer = obj(item.issuer);
@@ -53,7 +98,7 @@ function parseInvoice(input: unknown): MydataInvoice | null {
   const vat = money(summary.totalVatAmount);
   const gross = money(summary.totalGrossValue);
   if (!invoiceMark || !/^[0-9]{9}$/.test(issuerVat) ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(issueDate) ||
+      !isIssueDate(issueDate) ||
       !type || type.length > 12 || !net || !vat || !gross) return null;
   const partyVat = text(counterpart.vatNumber);
   const partyName = text(counterpart.name);
@@ -68,34 +113,47 @@ function parseInvoice(input: unknown): MydataInvoice | null {
   };
 }
 
-export function parseMydataXml(xml: string): MydataPage {
-  if (!xml || xml.length > MAX_BYTES || /<!DOCTYPE|<!ENTITY/i.test(xml))
+export function parseMydataDocument(xml: string): { root: string; value: unknown } {
+  if (Buffer.byteLength(xml, 'utf8') > MAX_MYDATA_XML_BYTES || /<!DOCTYPE|<!ENTITY/i.test(xml))
     throw new Error('UNSAFE_XML_RESPONSE');
-  const valid = XMLValidator.validate(xml);
-  if (valid !== true) throw new Error('INVALID_MYDATA_XML');
-  const parser = new XMLParser({
-    ignoreAttributes:true,
-    removeNSPrefix:true,
-    parseTagValue:false, parseAttributeValue:false,
-    processEntities:false,
-    trimValues:true
-  });
-  const doc = parser.parse(xml) as unknown;
-  const parsed = obj(doc);
-  if (!Object.prototype.hasOwnProperty.call(parsed,'RequestedDoc'))
+  if (XMLValidator.validate(xml) !== true) throw new Error('INVALID_MYDATA_XML');
+  const parsed = obj(xmlParser.parse(xml));
+  const roots = Object.keys(parsed);
+  const root = roots[0];
+  if (roots.length !== 1 || root.startsWith('#') || Array.isArray(parsed[root]))
+    throw new Error('INVALID_MYDATA_XML');
+  return { root, value: parsed[root] };
+}
+
+export function parseMydataXml(xml: string): MydataPage {
+  const { root, value } = parseMydataDocument(xml);
+  if (root !== 'RequestedDoc') throw new Error('UNEXPECTED_MYDATA_SCHEMA');
+  return parseRequestedDoc(value);
+}
+
+export function parseRequestedDoc(value: unknown): MydataPage {
+  const root = container(value);
+  if (Object.keys(root).some(key => !requestedDocMembers.has(key)))
     throw new Error('UNEXPECTED_MYDATA_SCHEMA');
-  const root = obj(parsed.RequestedDoc);
-  const invoicesRaw = list(obj(root.invoicesDoc).invoice);
-  const invoices = invoicesRaw.map(parseInvoice).filter((x):x is MydataInvoice=>x!==null);
+  const invoicesRaw = list(docItems(root.invoicesDoc, 'invoice'));
+  const seen = new Set<string>();
+  const invoices: MydataInvoice[] = [];
+  for (const raw of invoicesRaw) {
+    const invoice = parseInvoice(raw);
+    if (!invoice || seen.has(invoice.mark)) continue;
+    seen.add(invoice.mark);
+    invoices.push(invoice);
+  }
   const cancellations:MydataCancellation[] = [];
-  for (const raw of list(obj(root.cancelledInvoicesDoc).cancelledInvoice)) {
+  for (const raw of list(docItems(root.cancelledInvoicesDoc, 'cancelledInvoice'))) {
     const event=obj(raw);
     const original=mark(event.invoiceMark), cancellation=mark(event.cancellationMark);
     if (original && cancellation) cancellations.push({invoice_mark:original,cancellation_mark:cancellation});
   }
-  const token=obj(root.continuationToken);
+  const token = container(root.continuationToken);
   const pk=text(token.nextPartitionKey), rk=text(token.nextRowKey);
-  if ((pk && !rk) || (rk && !pk)) throw new Error('INVALID_MYDATA_PAGINATION');
+  if (root.continuationToken !== undefined && (!pk || !rk))
+    throw new Error('INVALID_MYDATA_PAGINATION');
   if (pk && (pk.length > 120 || rk.length > 120)) throw new Error('INVALID_MYDATA_PAGINATION');
   return {
     invoices,cancellations,
@@ -103,5 +161,17 @@ export function parseMydataXml(xml: string): MydataPage {
     total_invoice_elements:invoicesRaw.length,
     skipped_invoice_elements:invoicesRaw.length-invoices.length
   };
+}
+
+function container(value: unknown): Node {
+  if (value === undefined || value === '') return {};
+  if (!isObj(value)) throw new Error('UNEXPECTED_MYDATA_SCHEMA');
+  return value;
+}
+
+function docItems(value: unknown, element: string): unknown {
+  const doc = container(value);
+  if (Object.keys(doc).some(key => key !== element)) throw new Error('UNEXPECTED_MYDATA_SCHEMA');
+  return doc[element];
 }
 
