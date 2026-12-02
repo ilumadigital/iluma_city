@@ -11,6 +11,7 @@ CREATE ROLE city_crm_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCRE
 \i db/migrations/0005_city_leads_crud_audit.sql
 \i db/migrations/0006_city_clients_crud.sql
 \i db/migrations/0007_city_integration_settings.sql
+\i db/migrations/0008_city_client_billing_profiles.sql
 
 -- Regression: the production release preflight must check the actual
 -- least-privilege column INSERT grants, never demand table-wide INSERT.
@@ -703,3 +704,62 @@ BEGIN
 END $$;
 RESET ROLE;
 \echo PASS: R7 encrypted settings RLS, owner-only access, sales denial, tenant isolation
+
+SET ROLE city_crm_runtime;
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-owner',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+INSERT INTO city_crm.clients (organization_id,name,idempotency_key)
+VALUES ('11111111-1111-4111-8111-111111111111','Billing fixture A','test-billing-client-a'),
+       ('11111111-1111-4111-8111-111111111111','Billing fixture B','test-billing-client-b');
+INSERT INTO city_crm.client_billing_profiles
+ (organization_id,client_id,timologio_customer_code,vat_country,vat_number,created_by)
+SELECT organization_id,id,'sample-1','GR','012340000','alpha-owner'
+FROM city_crm.clients WHERE idempotency_key='test-billing-client-a';
+DO $$
+BEGIN
+ IF (SELECT count(*) FROM city_crm.client_billing_profiles WHERE vat_number='012340000') <> 1
+ THEN RAISE EXCEPTION 'Owner could not read the imported billing profile'; END IF;
+ BEGIN
+  INSERT INTO city_crm.client_billing_profiles
+   (organization_id,client_id,timologio_customer_code,vat_country,vat_number,created_by)
+  SELECT organization_id,id,'sample-2','GR','012340000','alpha-owner'
+  FROM city_crm.clients WHERE idempotency_key='test-billing-client-b';
+  RAISE EXCEPTION 'Duplicate tax identity was accepted';
+ EXCEPTION WHEN unique_violation THEN NULL;
+ END;
+ IF has_table_privilege('city_crm_runtime','city_crm.client_billing_profiles','UPDATE')
+ OR has_table_privilege('city_crm_runtime','city_crm.client_billing_profiles','DELETE')
+ THEN RAISE EXCEPTION 'Unexpected billing profile mutation grants'; END IF;
+END $$;
+COMMIT;
+
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-sales',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+DO $$
+BEGIN
+ IF EXISTS (SELECT 1 FROM city_crm.client_billing_profiles)
+ THEN RAISE EXCEPTION 'Sales read billing profiles'; END IF;
+ BEGIN
+  INSERT INTO city_crm.client_billing_profiles
+   (organization_id,client_id,timologio_customer_code,created_by)
+  SELECT organization_id,id,'sales-attempt','alpha-sales'
+  FROM city_crm.clients WHERE idempotency_key='test-billing-client-b';
+  RAISE EXCEPTION 'Sales inserted a billing profile';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+COMMIT;
+
+BEGIN;
+SELECT set_config('app.city_user_id','beta-sales',true);
+SELECT set_config('app.city_org_id','22222222-2222-4222-8222-222222222222',true);
+DO $$
+BEGIN
+ IF EXISTS (SELECT 1 FROM city_crm.client_billing_profiles)
+ THEN RAISE EXCEPTION 'Cross-organization billing data leaked'; END IF;
+END $$;
+COMMIT;
+RESET ROLE;
+\echo PASS: Timologio identity deduplication and billing profile access

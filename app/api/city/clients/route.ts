@@ -20,15 +20,21 @@ export async function GET(req: NextRequest) {
   try {
     const userId = await getVerifiedCityUserId(req);
     if (!userId) return json({ error: 'Unauthorized' },401);
+    const search = (req.nextUrl.searchParams.get('q') ?? '').trim().slice(0, 200);
     const data = await withCityTenant(userId,req.headers.get('x-city-organization-id'),'read',
-      async (db,org) => {
+      async (db,org,role) => {
         const clients = await db.query(
           "SELECT c.id,c.name,c.email,c.phone,c.city,c.notes,c.backstage_reference,c.version,c.created_at, " +
+          "b.timologio_customer_code,b.vat_country,b.vat_number, " +
           "(SELECT count(*)::int FROM city_crm.leads l WHERE l.organization_id=c.organization_id " +
           "AND l.client_id=c.id AND l.deleted_at IS NULL) AS linked_leads " +
-          "FROM city_crm.clients c WHERE c.organization_id=$1 AND c.deleted_at IS NULL " +
+          "FROM city_crm.clients c LEFT JOIN city_crm.client_billing_profiles b " +
+          "ON b.organization_id=c.organization_id AND b.client_id=c.id " +
+          "WHERE c.organization_id=$1 AND c.deleted_at IS NULL AND ($2='' OR EXISTS (" +
+          "SELECT 1 FROM unnest(ARRAY[c.name,c.city,c.email,b.vat_number,b.timologio_customer_code]) AS field " +
+          "WHERE strpos(lower(field),lower($2))>0)) " +
           "ORDER BY c.created_at DESC,c.id DESC LIMIT 200",
-          [org]
+          [org,search]
         );
         const available = await db.query(
           'SELECT id,company_name FROM city_crm.leads WHERE organization_id=$1 AND deleted_at IS NULL AND client_id IS NULL ORDER BY company_name,id LIMIT 200',
@@ -38,7 +44,8 @@ export async function GET(req: NextRequest) {
           'SELECT l.client_id,l.id,l.company_name FROM city_crm.leads l JOIN city_crm.clients c ON c.organization_id=l.organization_id AND c.id=l.client_id WHERE l.organization_id=$1 AND l.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY l.company_name LIMIT 500',
           [org]
         );
-        return { organization_id:org,clients:clients.rows,unlinked_leads:available.rows,linked_leads:links.rows };
+        return { organization_id:org,clients:clients.rows,unlinked_leads:available.rows,linked_leads:links.rows,
+          can_import_timologio:role==='owner'||role==='admin' };
       });
     return json(data);
   } catch (error) { return fail(error); }

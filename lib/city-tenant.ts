@@ -15,7 +15,7 @@ export async function withCityTenant<T>(
   authUserId: string,
   requestedOrganization: string | null,
   mode: 'read' | 'write',
-  operation: (client: PoolClient, organizationId: string) => Promise<T>
+  operation: (client: PoolClient, organizationId: string, role: Role) => Promise<T>
 ): Promise<T> {
   if (!authUserId) throw new CityAccessError(401, 'Unauthorized');
   if (requestedOrganization && !uuidRe.test(requestedOrganization)) {
@@ -49,7 +49,7 @@ export async function withCityTenant<T>(
       throw new CityAccessError(403, 'Insufficient role');
     }
     await client.query("SELECT set_config('app.city_org_id',$1,true)", [organization_id]);
-    const result = await operation(client, organization_id);
+    const result = await operation(client, organization_id, role);
     await client.query('COMMIT');
     return result;
   } catch (error) {

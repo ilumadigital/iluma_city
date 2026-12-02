@@ -14,22 +14,24 @@
     "test:mydata": "node --experimental-strip-types tests/mydata-parser.test.mjs",
     "test:settings": "node --experimental-strip-types tests/city-settings-crypto.test.mjs",
     "test:mydata:errors": "node --experimental-strip-types tests/mydata-read-errors.test.mjs",
-    "test:mydata:response": "node --experimental-strip-types tests/mydata-response-inspection.test.mjs"
+    "test:mydata:response": "node --experimental-strip-types tests/mydata-response-inspection.test.mjs",
+    "test:timologio-clients": "node --experimental-strip-types tests/timologio-clients.test.mjs"
   },
   "dependencies": {
+    "better-auth": "1.7.27",
+    "fast-xml-parser": "5.12.1",
     "next": "16.4.6",
+    "pg": "^8.16.3",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "better-auth": "1.7.27",
-    "pg": "^8.16.3",
     "react-qr-code": "^2.0.18",
-    "fast-xml-parser": "5.12.1"
+    "read-excel-file": "9.3.20"
   },
   "devDependencies": {
-    "typescript": "^5.9.0",
     "@types/node": "^22.0.0",
+    "@types/pg": "^8.15.5",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
-    "@types/pg": "^8.15.5"
+    "typescript": "^5.9.0"
   }
 }
