@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
         );
         if (previous.rows.length) return { clientId: previous.rows[0].client_id, outcome: 'already_imported' };
         const cached = await db.query<{ result: RegistryLookup }>(
-          'SELECT result FROM city_crm.client_vat_checks WHERE organization_id=$1 AND request_id=$2 ' +
+          "SELECT result FROM city_crm.client_vat_checks WHERE organization_id=$1 AND request_id=$2 AND provider='vies' " +
           "AND requested_at > now() - interval '24 hours'",
           [org, approvalId]
         );

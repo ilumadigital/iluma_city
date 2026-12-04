@@ -11,7 +11,7 @@ function record(input: unknown): JsonRecord {
 function field(value: unknown, maxLength: number): string | null {
   if (typeof value !== 'string') return null;
   const text = value.trim();
-  return text && !/^[-–—]+$/.test(text) ? text.slice(0, maxLength) : null;
+  return text && !/^(?:[-–—]+|N\/A)$/i.test(text) ? text.slice(0, maxLength) : null;
 }
 
 async function providerJson(url: string, init: RequestInit, maxBytes: number) {
