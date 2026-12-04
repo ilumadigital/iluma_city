@@ -2,7 +2,7 @@
 // Never import this helper into a client component.
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
-export type MydataCredentials = { username: string; subscriptionKey: string };
+export type MydataCredentials = { username: string; subscriptionKey: string; issuerVat?: string };
 
 function encryptionKey(): Buffer {
   const raw = process.env.CITY_SETTINGS_ENCRYPTION_KEY || '';
@@ -48,5 +48,7 @@ export function decryptMydataCredentials(organizationId:string, encrypted:string
   const values=decoded as Record<string,unknown>;
   if (typeof values.username!=='string' || typeof values.subscriptionKey!=='string')
     throw new Error('INVALID_CIPHER');
-  return {username:values.username,subscriptionKey:values.subscriptionKey};
+  const {issuerVat}=values;
+  return {username:values.username,subscriptionKey:values.subscriptionKey,
+    ...(typeof issuerVat==='string' && /^\d{9}$/.test(issuerVat) && issuerVat!=='000000000' ? {issuerVat} : {})};
 }

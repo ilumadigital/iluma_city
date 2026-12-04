@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type KeyboardEvent } from 'react';
+import { CityMydataIssuerSetting } from './city-mydata-issuer-setting';
 import { customerVatOptions, selectIssuedInvoices, type BillingClient,
   type MydataSource, type PeriodInvoice } from '@/lib/mydata-client-matches';
 
@@ -9,15 +10,31 @@ type Preview = {
   invoices: PeriodInvoice[];
   clients: BillingClient[];
   sources: Record<MydataSource, ReadStatus>;
+  issuer_vat:string|null;
 };
 const sourceLabels = { transmitted:'Δικές μας διαβιβάσεις', received:'Διαβιβάσεις τρίτων' };
 const rowsPerPage = 30;
 const amount = new Intl.NumberFormat('el-GR',{style:'currency',currency:'EUR'});
 
-function isoDay(offset: number) {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() + offset);
-  return d.toISOString().slice(0,10);
+const presets = {
+  recent:'Τελευταίες 30 ημέρες', month:'Τρέχων μήνας',
+  previous:'Προηγούμενος μήνας', year:'Φέτος', custom:'Άλλο διάστημα'
+};
+type Period = keyof typeof presets;
+function presetRange(period: Exclude<Period,'custom'>) {
+  const today = new Date();
+  const day = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Athens',year:'numeric',month:'2-digit',day:'2-digit'})
+    .format(today);
+  const date = new Date(day+'T00:00:00Z');
+  const iso = (value:Date)=>value.toISOString().slice(0,10);
+  if (period==='month') return {from:day.slice(0,7)+'-01',to:day};
+  if (period==='year') return {from:day.slice(0,4)+'-01-01',to:day};
+  if (period==='previous') {
+    const year=date.getUTCFullYear(), month=date.getUTCMonth();
+    return {from:iso(new Date(Date.UTC(year,month-1,1))),to:iso(new Date(Date.UTC(year,month,0)))};
+  }
+  date.setUTCDate(date.getUTCDate()-29);
+  return {from:iso(date),to:day};
 }
 
 function greekVat(value: string) {
@@ -26,67 +43,121 @@ function greekVat(value: string) {
 }
 
 export function CityMydataInvoices() {
-  const [from,setFrom] = useState(()=>isoDay(-30));
-  const [to,setTo] = useState(()=>isoDay(0));
-  const [issuer,setIssuer] = useState('');
-  const [inputVat,setInputVat] = useState('');
-  const [selection,setSelection] = useState('');
+  const [period,setPeriod] = useState<Period>('recent');
+  const [range,setRange] = useState(()=>presetRange('recent'));
+  const [custom,setCustom] = useState(range);
+  const [query,setQuery] = useState('');
+  const [selection,setSelection] = useState<BillingClient|null>(null);
+  const [open,setOpen] = useState(false);
+  const [active,setActive] = useState(-1);
   const [page,setPage] = useState(0);
+  const [version,setVersion] = useState(0);
   const [data,setData] = useState<Preview|null>(null);
-  const [busy,setBusy] = useState(false);
+  const [busy,setBusy] = useState(true);
   const [error,setError] = useState('');
-  const ownVat = greekVat(issuer);
-  const manualVat = greekVat(inputVat);
-  const options = customerVatOptions(data?.clients ?? [],inputVat);
-  const selectedClient = data?.clients.find(client=>client.id===selection);
-  const buyer = selection==='vat' && manualVat
-    ? {vat_country:'GR',vat_number:manualVat} : selectedClient;
-  const filtering = Boolean(buyer && ownVat);
-  const rows = data ? (buyer && ownVat ? selectIssuedInvoices(data.invoices,ownVat,buyer) : data.invoices) : [];
+  const manualVat = greekVat(query);
+  const options = customerVatOptions(data?.clients ?? [],query);
+  const exact = manualVat ? options.filter(({client})=>client.vat_country==='GR' && client.vat_number===manualVat) : [];
+  const buyer = selection ?? (manualVat ? exact[0]?.client ??
+    {id:'manual',name:manualVat,vat_country:'GR',vat_number:manualVat} : null);
+  const choices = options.slice(0,12);
+  const filtering = Boolean(data?.issuer_vat && buyer);
+  const rows = data ? (buyer && data.issuer_vat
+    ? selectIssuedInvoices(data.invoices,data.issuer_vat,buyer) : data.invoices).slice().reverse() : [];
 
-  async function check(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy || !from || !to || from > to) return;
-    setBusy(true);setError('');setData(null);setPage(0);setSelection('');setInputVat('');
-    try {
-      const query = new URLSearchParams({from,to,view:'period'});
-      const response = await fetch('/api/city/mydata/preview?'+query.toString(),
-        {method:'GET',credentials:'same-origin',cache:'no-store'});
-      const result = await response.json() as Preview & {
-        error?:string;code?:string;aade_http_status?:number;aade_business_error_code?:string;aade_xml_root_element?:string
-      };
-      if (!response.ok) {
-        const detail = [result.code,result.aade_http_status && 'ΑΑΔΕ HTTP '+result.aade_http_status,
-          result.aade_business_error_code,result.aade_xml_root_element && 'XML '+result.aade_xml_root_element]
-          .filter(Boolean).join(' · ');
-        throw new Error((result.error||'Η ανάκτηση απέτυχε.')+(detail?' ('+detail+')':''));
-      }
-      setData(result);
-    } catch (caught) {
-      setError(caught instanceof Error?caught.message:'Σφάλμα ανάγνωσης');
-    } finally {setBusy(false);}
+  useEffect(()=>{
+    const controller = new AbortController();
+    setBusy(true);setError('');setData(null);setPage(0);
+    async function read() {
+      try {
+        const query = new URLSearchParams({...range,view:'period'});
+        const response = await fetch('/api/city/mydata/preview?'+query.toString(),
+          {credentials:'same-origin',cache:'no-store',signal:controller.signal});
+        const result = await response.json() as Preview & {
+          error?:string;code?:string;aade_http_status?:number;aade_business_error_code?:string;aade_xml_root_element?:string
+        };
+        if (!response.ok) {
+          const detail = [result.code,result.aade_http_status && 'ΑΑΔΕ HTTP '+result.aade_http_status,
+            result.aade_business_error_code,result.aade_xml_root_element && 'XML '+result.aade_xml_root_element]
+            .filter(Boolean).join(' · ');
+          throw new Error((result.error||'Η ανάκτηση απέτυχε.')+(detail?' ('+detail+')':''));
+        }
+        if (!controller.signal.aborted) setData(result);
+      } catch (caught) {
+        if (!controller.signal.aborted) setError(caught instanceof Error?caught.message:'Σφάλμα ανάγνωσης');
+      } finally {if (!controller.signal.aborted) setBusy(false);}
+    }
+    void read();
+    return ()=>controller.abort();
+  },[range,version]);
+
+  function choose(client:BillingClient) {
+    setSelection(client);setQuery(client.name);setOpen(false);setActive(-1);setPage(0);
+  }
+
+  function searchKey(event:KeyboardEvent<HTMLInputElement>) {
+    if (event.key==='Escape') {setOpen(false);setActive(-1);}
+    if (event.key==='ArrowDown' || event.key==='ArrowUp') {
+      event.preventDefault();setOpen(true);
+      const delta=event.key==='ArrowDown'?1:-1;
+      setActive(index=>Math.max(0,Math.min(choices.length-1,index+delta)));
+    }
+    if (event.key==='Enter' && open && choices[active]) {
+      event.preventDefault();choose(choices[active].client);
+    }
   }
 
   return <section className="panel">
-    <header><h2>ΑΑΔΕ myDATA · Παραστατικά περιόδου</h2>
-      <p>Δες τις διαβιβάσεις της περιόδου και φίλτραρε τα παραστατικά που εξέδωσες προς πελάτη.</p>
-    </header>
+    <header><h2>ΑΑΔΕ myDATA · Παραστατικά</h2></header>
     <div className="panel-body">
-      <form onSubmit={check} style={{display:'flex',gap:12,alignItems:'flex-end',flexWrap:'wrap'}}>
-        <label>Από
-          <input type="date" required value={from} disabled={busy}
-            onChange={event=>{setFrom(event.target.value);setData(null);setError('');}}
-            style={{display:'block',padding:10}}/>
+      <div style={{display:'flex',gap:12,alignItems:'flex-end',flexWrap:'wrap'}}>
+        <label>Περίοδος
+          <select value={period} onChange={event=>{
+            const selected=event.target.value as Period;
+            setPeriod(selected);
+            if (selected==='custom') setCustom(range);
+            else setRange(presetRange(selected));
+          }} style={{display:'block',padding:10}}>
+            {Object.entries(presets).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+          </select>
         </label>
-        <label>Έως
-          <input type="date" required value={to} min={from||undefined} disabled={busy}
-            onChange={event=>{setTo(event.target.value);setData(null);setError('');}}
-            style={{display:'block',padding:10}}/>
-        </label>
-        <button className="button button-green" disabled={busy||!from||!to||from>to}>
-          {busy?'Ανάκτηση…':'Ανάγνωση myDATA'}
-        </button>
-      </form>
+        <div style={{position:'relative',minWidth:'min(300px,100%)'}}>
+          <label htmlFor="invoice-client-search" style={{display:'block'}}>Πελάτης</label>
+          <div style={{display:'flex',gap:6}}>
+            <input id="invoice-client-search" role="combobox" aria-autocomplete="list"
+              aria-expanded={open&&choices.length>0} aria-controls="invoice-client-results"
+              aria-activedescendant={open&&choices[active]?'invoice-option-'+active:undefined}
+              placeholder="Όνομα ή ΑΦΜ" value={query} maxLength={200} disabled={!data}
+              onFocus={()=>setOpen(true)} onBlur={()=>{setOpen(false);setActive(-1);}}
+              onChange={event=>{setQuery(event.target.value);setSelection(null);setOpen(true);setActive(-1);setPage(0);}}
+              onKeyDown={searchKey} style={{padding:10,flex:1,minWidth:0}}/>
+            {query&&<button type="button" className="button button-outline" aria-label="Καθαρισμός πελάτη"
+              onClick={()=>{setSelection(null);setQuery('');setActive(-1);setPage(0);}}>×</button>}
+          </div>
+          <ul id="invoice-client-results" role="listbox" aria-label="Πελάτες" hidden={!open||!choices.length}
+            style={{position:'absolute',top:'100%',left:0,right:0,zIndex:4,margin:0,padding:4,listStyle:'none',
+              maxHeight:290,overflow:'auto',background:'Canvas',color:'CanvasText',border:'1px solid #8886',borderRadius:8}}>
+            {choices.map(({client,difference},index)=><li key={client.id} id={'invoice-option-'+index}
+              role="option" aria-selected={active===index}
+              onPointerDown={event=>event.preventDefault()} onClick={()=>choose(client)}
+              style={{padding:'8px 10px',cursor:'pointer',background:active===index?'#679f8c30':undefined}}>
+              <strong>{client.name}</strong><br/><small>{client.vat_country}{client.vat_number}
+                {difference>0&&' · '+difference+' ψηφία διαφορά'}</small>
+            </li>)}
+          </ul>
+        </div>
+        <button type="button" className="button button-outline" disabled={busy}
+          onClick={()=>setVersion(value=>value+1)}>Ανανέωση</button>
+      </div>
+      {period==='custom'&&<form onSubmit={event=>{event.preventDefault();setRange(custom);}}
+        style={{display:'flex',gap:12,alignItems:'flex-end',flexWrap:'wrap',marginTop:12}}>
+        <label>Από<input required type="date" value={custom.from}
+          onChange={event=>setCustom({...custom,from:event.target.value})} style={{display:'block',padding:9}}/></label>
+        <label>Έως<input required type="date" min={custom.from||undefined} value={custom.to}
+          onChange={event=>setCustom({...custom,to:event.target.value})} style={{display:'block',padding:9}}/></label>
+        <button className="button button-green" disabled={!custom.from||!custom.to||custom.from>custom.to}>Εφαρμογή</button>
+      </form>}
+      {busy&&<p role="status">Ανάκτηση παραστατικών…</p>}
       {error&&<p role="alert">{error}</p>}
       {data&&<>
         {(['transmitted','received'] as const).map(source=>{
@@ -95,35 +166,11 @@ export function CityMydataInvoices() {
             {sourceLabels[source]} · {status.error ?? 'Μερική ανάκτηση. Μικρότερο διάστημα μπορεί να εμφανίσει περισσότερα παραστατικά.'}
           </p>;
         })}
-        <fieldset style={{marginTop:18}}>
-          <legend>Παραστατικά που εξέδωσα προς πελάτη</legend>
-          <div style={{display:'flex',gap:12,alignItems:'flex-end',flexWrap:'wrap'}}>
-            <label>Δικό μου ΑΦΜ εκδότη
-              <input inputMode="numeric" maxLength={14} value={issuer}
-                onChange={event=>{setIssuer(event.target.value);setPage(0);}}
-                style={{display:'block',padding:9}}/>
-            </label>
-            <label>Αναζήτηση ΑΦΜ πελάτη
-              <input maxLength={34} value={inputVat}
-                onChange={event=>{setInputVat(event.target.value);setSelection('');setPage(0);}}
-                style={{display:'block',padding:9}}/>
-            </label>
-            <label>Πελάτης CITY
-              <select value={selection} onChange={event=>{setSelection(event.target.value);setPage(0);}}
-                style={{display:'block',padding:9,maxWidth:360}}>
-                <option value="">Όλα τα παραστατικά</option>
-                {options.map(({client,difference})=><option key={client.id} value={client.id}>
-                  {client.name} · {client.vat_country}{client.vat_number}
-                  {inputVat.trim() ? difference ? ' · Διαφορά '+difference+' ψηφίων' : ' · Ακριβής αντιστοιχία' : ''}
-                </option>)}
-                {manualVat&&<option value="vat">Απευθείας φίλτρο ΑΦΜ · {manualVat}</option>}
-              </select>
-            </label>
-          </div>
-          {inputVat.trim()&&!options.length&&<p>Δεν βρέθηκε πελάτης του CITY με αυτό ή κοντινό ΑΦΜ.</p>}
-          {buyer&&!ownVat&&<p role="status">Συμπλήρωσε το δικό σου ΑΦΜ εκδότη για να φιλτραριστούν τα τιμολόγια του πελάτη.</p>}
-          {selectedClient&&<p>Το φίλτρο χρησιμοποιεί το αποθηκευμένο ΑΦΜ του πελάτη {selectedClient.vat_country}{selectedClient.vat_number}.</p>}
-        </fieldset>
+        {query.trim()&&!buyer&&!options.length&&<p role="status">Δεν βρέθηκε πελάτης.</p>}
+        {buyer&&!data.issuer_vat&&<div style={{marginTop:12}}>
+          <p>Όρισε μία φορά το ΑΦΜ της εταιρείας σου για να φιλτράρεις τα εξερχόμενα.</p>
+          <CityMydataIssuerSetting onSaved={vat=>setData(current=>current?{...current,issuer_vat:vat}:current)}/>
+        </div>}
         <p role="status">{rows.length} {filtering?'παραστατικά προς τον επιλεγμένο λήπτη':'παραστατικά περιόδου'}.
           {Object.values(data.sources).some(s=>s.skipped>0)&&' Η ΑΑΔΕ επέστρεψε και μη αναγνώσιμες ή διπλές εγγραφές.'}</p>
         <div className="scroll-x" style={{marginTop:12}}>
