@@ -73,7 +73,7 @@ const all = mergeMydataPeriod({
 assert.equal(all.length,4);
 assert.equal(all.find(row=>row.mark==='10').source,'received');
 assert.equal(all.find(row=>row.mark===original.mark).cancelled_by_mark,'100');
-assert.deepEqual(selectIssuedInvoices(all,original.issuer_vat,buyer).map(row=>row.mark),['9',original.mark]);
+assert.deepEqual(selectIssuedInvoices(all,original.issuer_vat,buyer).map(row=>row.mark),['9','10',original.mark]);
 assert.equal(selectIssuedInvoices(all,original.issuer_vat,{...buyer,vat_country:'CY'}).length,0);
 assert.deepEqual(customerVatOptions(clients,'EL 987654321').map(option=>[option.client.id,option.difference]),[['a',0]]);
 assert.deepEqual(customerVatOptions(clients,'987654399').map(option=>[option.client.id,option.difference]),[['a',2]]);

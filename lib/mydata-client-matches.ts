@@ -68,7 +68,7 @@ export function mergeMydataPeriod(
 
 export function selectIssuedInvoices(rows: PeriodInvoice[], issuer: string,
   buyer: Pick<BillingClient, 'vat_country' | 'vat_number'>) {
-  return rows.filter(row => row.source === 'transmitted' &&
+  return rows.filter(row =>
     (row.issuer_country === 'GR' || row.issuer_country === null) && row.issuer_vat === issuer &&
     row.counterpart_country === buyer.vat_country && row.counterpart_vat === buyer.vat_number);
 }
