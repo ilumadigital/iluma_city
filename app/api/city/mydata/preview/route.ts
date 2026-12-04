@@ -5,6 +5,7 @@ import { getVerifiedCityUserId } from '@/lib/city-session';
 import { fetchMydataPage } from '@/lib/city-mydata';
 import { decryptMydataCredentials } from '@/lib/city-settings-crypto';
 import { MydataReadError, safeMydataError } from '@/lib/mydata-read-errors';
+import { collectMydataPages, matchMydataInvoices } from '@/lib/mydata-client-matches';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -26,8 +27,13 @@ export async function GET(req:NextRequest) {
   try {
     const userId=await getVerifiedCityUserId(req);
     if (!userId) return json({error:'Unauthorized'},401);
-    const from = dateParam(req.nextUrl.searchParams.get('from'));
-    const to = dateParam(req.nextUrl.searchParams.get('to'));
+    const fromIso = req.nextUrl.searchParams.get('from') ?? '';
+    const toIso = req.nextUrl.searchParams.get('to') ?? '';
+    const from = dateParam(fromIso);
+    const to = dateParam(toIso);
+    const issuer = req.nextUrl.searchParams.get('issuer');
+    if (issuer !== null && (!/^\d{9}$/.test(issuer) || issuer === '000000000'))
+      return json({error:'Συμπλήρωσε το εννιαψήφιο ΑΦΜ εκδότη.'},400);
     if (!from || !to) return json({error:'Select from/to dates'},400);
     const start=new Date(from.slice(6)+'-'+from.slice(3,5)+'-'+from.slice(0,2));
     const end=new Date(to.slice(6)+'-'+to.slice(3,5)+'-'+to.slice(0,2));
@@ -58,7 +64,28 @@ export async function GET(req:NextRequest) {
     }
 
     // First-party server-only outbound GET; no database mutation.
-    const page=await fetchMydataPage({mark:'0',dateFrom:from,dateTo:to},credentials);
+    const deadline = Date.now() + 35_000;
+    const args = {mark:'0',dateFrom:from,dateTo:to};
+    const page = await fetchMydataPage(args,credentials);
+    if (issuer) {
+      const batch = await collectMydataPages(page,
+        continuation => fetchMydataPage({...args,continuation},credentials),deadline);
+      const clients = await withCityTenant(userId,stored.organization_id,'read',async (db,org,role) => {
+        if (role !== 'owner' && role !== 'admin') throw new CityAccessError(403,'Requires CITY owner/admin');
+        const { rows } = await db.query<{ id: string; name: string; vat_country: string; vat_number: string }>(
+          'SELECT c.id,c.name,b.vat_country,b.vat_number FROM city_crm.client_billing_profiles b ' +
+          'JOIN city_crm.clients c ON c.organization_id=b.organization_id AND c.id=b.client_id ' +
+          'WHERE b.organization_id=$1 AND c.deleted_at IS NULL AND b.vat_country IS NOT NULL AND b.vat_number IS NOT NULL',
+          [org]
+        );
+        return rows;
+      });
+      const {rows,filtered} = matchMydataInvoices(batch,issuer,fromIso,toIso,clients);
+      return json({
+        invoices:rows, filtered, skipped_invoice_elements:batch.excludedMalformed,
+        page_count:batch.pageCount, complete:batch.complete
+      });
+    }
     return json({
       source:'AADE RequestTransmittedDocs',
       mode:'READ_ONLY_PREVIEW',
