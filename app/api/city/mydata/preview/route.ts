@@ -92,7 +92,7 @@ export async function GET(req:NextRequest) {
           received:received.status === 'fulfilled' ? received.value : undefined
         },fromIso,toIso),
         sources:{transmitted:status(transmitted),received:status(received)},
-        clients:await readClients()
+        clients:await readClients(), issuer_vat:credentials.issuerVat??null
       });
     }
     const page = await fetchMydataPage(args,credentials);

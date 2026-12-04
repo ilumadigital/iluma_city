@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { CityMydataIssuerSetting } from './city-mydata-issuer-setting';
 
 type Section = 'mydata'|'company'|'team'|'security'|'integrations'|'notifications'|'automation'|'data';
 type Status = {
-  configured:boolean; updated_at:string|null; external_access:string;
+  configured:boolean; updated_at:string|null; external_access:string; issuer_vat:string|null;
   local_invoice_import_enabled:boolean;aade_writes_enabled:boolean;
 };
 const sections:{id:Section;icon:string;label:string;description:string;active:boolean}[]=[
@@ -121,6 +122,12 @@ export function CitySettings() {
                 Το Subscription Key δεν εμφανίζεται ποτέ ξανά. Για αλλαγή καταχώρισε και τα δύο πεδία εκ νέου.
               </small>
             </div>
+            {status?.configured&&<div style={{marginBottom:20}}>
+              <CityMydataIssuerSetting initialVat={status.issuer_vat??''} onSaved={vat=>{
+                setStatus({...status,issuer_vat:vat});
+                setNotice('Το ΑΦΜ εκδότη αποθηκεύτηκε για το Invoices · myDATA.');
+              }}/>
+            </div>}
             <form onSubmit={event=>void saveMydata(event)}
               style={{display:'grid',gap:13,maxWidth:560}}>
               <h3>{status?.configured?'Αντικατάσταση API credentials':'Σύνδεση myDATA REST API'}</h3>

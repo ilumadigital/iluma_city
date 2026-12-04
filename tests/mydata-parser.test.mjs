@@ -80,6 +80,7 @@ assert.deepEqual(customerVatOptions(clients,'987654399').map(option=>[option.cli
 assert.deepEqual(customerVatOptions(clients,'9876543').map(option=>[option.client.id,option.difference]),[['a',2]]);
 assert.equal(customerVatOptions(clients,'987654999').length,0);
 assert.equal(customerVatOptions(clients,'CY12345678X')[0].client.id,'b');
+assert.equal(customerVatOptions([{...clients[0],name:'Ιωάννης Πελάτης'}],'ιωαννης πελατησ')[0].client.id,'a');
 
 const foreignIssuer = parseMydataXml(sample.replace(
   '<inv:vatNumber>123456789</inv:vatNumber><inv:country>GR</inv:country>',

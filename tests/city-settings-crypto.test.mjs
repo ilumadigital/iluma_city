@@ -11,12 +11,14 @@ assert.ok(encrypted.startsWith('v1.'));
 assert.ok(!encrypted.includes(creds.username));
 assert.ok(!encrypted.includes(creds.subscriptionKey));
 assert.deepEqual(decryptMydataCredentials(org1,encrypted),creds);
+const withIssuer={...creds,issuerVat:'012345678'};
+assert.deepEqual(decryptMydataCredentials(org1,encryptMydataCredentials(org1,withIssuer)),withIssuer);
 assert.notEqual(encryptMydataCredentials(org1,creds),encrypted,
   'Every encryption must use a fresh nonce');
 assert.throws(()=>decryptMydataCredentials(org2,encrypted),
   'Encrypted values must be bound to their organization');
 const broken=encrypted.split('.');
-broken[3]=broken[3].slice(0,-1)+(broken[3].endsWith('A')?'B':'A');
+broken[3]=(broken[3][0]==='A'?'B':'A')+broken[3].slice(1);
 assert.throws(()=>decryptMydataCredentials(org1,broken.join('.')),
   'Tampered secret must be rejected');
 process.env.CITY_SETTINGS_ENCRYPTION_KEY='bad';

@@ -86,14 +86,18 @@ function digitDistance(input: string, vat: string) {
 }
 
 export function customerVatOptions(clients: BillingClient[], input: string) {
+  const nameSearch = (value:string) => value.toLocaleLowerCase('el').normalize('NFD')
+    .replace(/\p{M}/gu,'').replace(/ς/g,'σ').trim().replace(/\s+/g,' ');
   const query = input.trim().toUpperCase().replace(/\s/g, '');
   if (!query) return clients.map(client => ({client, difference: 0}));
+  const name = nameSearch(input);
   const digits = query.replace(/^(EL|GR)/, '');
   return clients.flatMap(client => {
     if (query === client.vat_number || query === client.vat_country + client.vat_number ||
         (client.vat_country === 'GR' && digits === client.vat_number))
       return [{client, difference: 0}];
-    if (client.vat_country !== 'GR' || !/^\d{7,11}$/.test(digits)) return [];
+    if (client.vat_country !== 'GR' || !/^\d{7,11}$/.test(digits))
+      return nameSearch(client.name).includes(name) ? [{client,difference:0}] : [];
     const difference = digitDistance(digits,client.vat_number);
     return difference <= 2 ? [{client, difference}] : [];
   }).sort((a,b) => a.difference - b.difference);

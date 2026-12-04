@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import type { PoolClient } from 'pg';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 import { getVerifiedCityUserId } from '@/lib/city-session';
-import { encryptMydataCredentials } from '@/lib/city-settings-crypto';
+import { decryptMydataCredentials, encryptMydataCredentials } from '@/lib/city-settings-crypto';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -37,14 +37,20 @@ export async function GET(req:NextRequest) {
       userId,req.headers.get('x-city-organization-id'),'read',
       async (db,org) => {
         await requireAdmin(db,org,userId);
-        const result=await db.query<{updated_at:string}>(
-          "SELECT updated_at FROM city_crm.integration_credentials WHERE organization_id=$1 AND provider='mydata'",
+        const result=await db.query<{updated_at:string;encrypted_payload:string}>(
+          "SELECT updated_at,encrypted_payload FROM city_crm.integration_credentials WHERE organization_id=$1 AND provider='mydata'",
           [org]
         );
         const settings=result.rows[0];
+        let issuerVat: string | null = null;
+        if (settings) {
+          try { issuerVat=decryptMydataCredentials(org,settings.encrypted_payload).issuerVat??null; }
+          catch { /* The credentials can still be replaced if the previous payload cannot be decrypted. */ }
+        }
         return {
           configured:!!settings,
           updated_at:settings?.updated_at??null,
+          issuer_vat:issuerVat,
           external_access:'READ_ONLY',
           local_invoice_import_enabled:false,
           aade_writes_enabled:false
@@ -70,25 +76,42 @@ export async function PUT(req:NextRequest) {
     if (!raw || typeof raw!=='object' || Array.isArray(raw))
       return reply({error:'Invalid JSON body'},400);
     const data=raw as Record<string,unknown>;
-    if (Object.keys(data).some(k=>k!=='username'&&k!=='subscriptionKey'))
+    if (Object.keys(data).some(k=>!['username','subscriptionKey','issuerVat'].includes(k)))
       return reply({error:'Unexpected setting'},400);
-    const username=data.username;
-    const subscriptionKey=data.subscriptionKey;
-    if (typeof username!=='string' || !/^[A-Za-z0-9_.@-]{3,180}$/.test(username) ||
+    const {username,subscriptionKey,issuerVat}=data;
+    const replacesCredentials='username' in data || 'subscriptionKey' in data;
+    if ('issuerVat' in data && (typeof issuerVat!=='string' || !/^\d{9}$/.test(issuerVat) || issuerVat==='000000000'))
+      return reply({error:'Συμπλήρωσε το εννιαψήφιο ΑΦΜ της εταιρείας.'},400);
+    if (!replacesCredentials && typeof issuerVat!=='string')
+      return reply({error:'Δεν υποβλήθηκε ρύθμιση.'},400);
+    if (replacesCredentials && (typeof username!=='string' || !/^[A-Za-z0-9_.@-]{3,180}$/.test(username) ||
         typeof subscriptionKey!=='string' ||
         subscriptionKey.length<16 || subscriptionKey.length>512 ||
-        /[\s\x00-\x1f]/.test(subscriptionKey))
+        /[\s\x00-\x1f]/.test(subscriptionKey)))
       return reply({error:'Invalid myDATA API credentials format'},400);
 
     await withCityTenant(userId,req.headers.get('x-city-organization-id'),'write',
       async (db,org) => {
         await requireAdmin(db,org,userId);
-        // Encrypt before INSERT. PostgreSQL never receives plaintext credentials.
-        const encrypted=encryptMydataCredentials(org,{username,subscriptionKey});
-        const found=await db.query(
-          "SELECT 1 FROM city_crm.integration_credentials WHERE organization_id=$1 AND provider='mydata'",
+        const found=await db.query<{encrypted_payload:string}>(
+          "SELECT encrypted_payload FROM city_crm.integration_credentials WHERE organization_id=$1 AND provider='mydata' FOR UPDATE",
           [org]
         );
+        const before=found.rows[0];
+        if (!replacesCredentials && !before)
+          throw new CityAccessError(409,'Σύνδεσε πρώτα το myDATA στις Ρυθμίσεις.');
+        let previous;
+        if (before) {
+          try { previous=decryptMydataCredentials(org,before.encrypted_payload); }
+          catch { if (!replacesCredentials) throw new CityAccessError(409,'Ανανέωσε πρώτα τα στοιχεία σύνδεσης myDATA.'); }
+        }
+        if (!replacesCredentials && previous?.issuerVat===issuerVat) return;
+        const current=typeof username==='string' && typeof subscriptionKey==='string'
+          ? {username,subscriptionKey,issuerVat:previous?.issuerVat} : previous!;
+        // Encrypt before INSERT. PostgreSQL never receives plaintext credentials.
+        const encrypted=encryptMydataCredentials(org,{
+          ...current,issuerVat:typeof issuerVat==='string'?issuerVat:current.issuerVat
+        });
         await db.query(
           "INSERT INTO city_crm.integration_credentials " +
           "(organization_id,provider,encrypted_payload,updated_by) " +
