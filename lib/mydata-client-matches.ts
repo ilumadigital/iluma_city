@@ -1,6 +1,9 @@
 import type { MydataInvoice, MydataPage } from './mydata-parser.ts';
 
-type BillingClient = { id: string; name: string; vat_country: string; vat_number: string };
+export type BillingClient = { id: string; name: string; vat_country: string; vat_number: string };
+export type MydataSource = 'transmitted' | 'received';
+export type PeriodInvoice = MydataInvoice & { source: MydataSource };
+type MydataBatch = Awaited<ReturnType<typeof collectMydataPages>>;
 export type MatchedInvoice = MydataInvoice & {
   client: Pick<BillingClient, 'id' | 'name'> | null;
   kind: 'invoice' | 'credit';
@@ -39,8 +42,65 @@ export async function collectMydataPages(first: MydataPage,
   return { invoices: [...invoices.values()], cancellations, pageCount, complete, excludedMalformed };
 }
 
+function byDateAndMark(a: MydataInvoice, b: MydataInvoice) {
+  return a.issue_date.localeCompare(b.issue_date) ||
+    a.mark.length - b.mark.length || a.mark.localeCompare(b.mark);
+}
+
+export function mergeMydataPeriod(
+  batches: Partial<Record<MydataSource, MydataBatch>>, from: string, to: string
+) {
+  const rows = new Map<string, PeriodInvoice>();
+  const cancellations = new Map<string, string>();
+  for (const source of ['transmitted', 'received'] as const) {
+    const batch = batches[source];
+    if (!batch) continue;
+    for (const [mark, cancellation] of batch.cancellations) cancellations.set(mark, cancellation);
+    for (const invoice of batch.invoices) {
+      if (invoice.issue_date >= from && invoice.issue_date <= to && !rows.has(invoice.mark))
+        rows.set(invoice.mark, {...invoice, source});
+    }
+  }
+  return [...rows.values()].map(invoice => ({
+    ...invoice, cancelled_by_mark: cancellations.get(invoice.mark) ?? null
+  })).sort(byDateAndMark);
+}
+
+export function selectIssuedInvoices(rows: PeriodInvoice[], issuer: string,
+  buyer: Pick<BillingClient, 'vat_country' | 'vat_number'>) {
+  return rows.filter(row =>
+    (row.issuer_country === 'GR' || row.issuer_country === null) && row.issuer_vat === issuer &&
+    row.counterpart_country === buyer.vat_country && row.counterpart_vat === buyer.vat_number);
+}
+
+function digitDistance(input: string, vat: string) {
+  let previous = Array.from({length:vat.length+1},(_,index)=>index);
+  for (const [index,digit] of [...input].entries()) {
+    const current = [index+1];
+    for (let column=1;column<=vat.length;column++)
+      current[column] = Math.min(previous[column]+1,current[column-1]+1,
+        previous[column-1]+(digit===vat[column-1]?0:1));
+    previous = current;
+  }
+  return previous[vat.length];
+}
+
+export function customerVatOptions(clients: BillingClient[], input: string) {
+  const query = input.trim().toUpperCase().replace(/\s/g, '');
+  if (!query) return clients.map(client => ({client, difference: 0}));
+  const digits = query.replace(/^(EL|GR)/, '');
+  return clients.flatMap(client => {
+    if (query === client.vat_number || query === client.vat_country + client.vat_number ||
+        (client.vat_country === 'GR' && digits === client.vat_number))
+      return [{client, difference: 0}];
+    if (client.vat_country !== 'GR' || !/^\d{7,11}$/.test(digits)) return [];
+    const difference = digitDistance(digits,client.vat_number);
+    return difference <= 2 ? [{client, difference}] : [];
+  }).sort((a,b) => a.difference - b.difference);
+}
+
 export function matchMydataInvoices(
-  batch: Awaited<ReturnType<typeof collectMydataPages>>, issuer: string, from: string, to: string,
+  batch: MydataBatch, issuer: string, from: string, to: string,
   clients: BillingClient[]
 ) {
   const byVat = new Map(clients.map(client => [client.vat_country + ':' + client.vat_number, client]));
@@ -48,7 +108,8 @@ export function matchMydataInvoices(
   let filtered = 0;
   for (const invoice of batch.invoices) {
     const credit = creditTypes.has(invoice.invoice_type);
-    if (invoice.issuer_vat !== issuer || invoice.issue_date < from || invoice.issue_date > to ||
+    if (invoice.issuer_vat !== issuer || (invoice.issuer_country && invoice.issuer_country !== 'GR') ||
+        invoice.issue_date < from || invoice.issue_date > to ||
         (!credit && !invoiceTypes.has(invoice.invoice_type))) {
       filtered++;
       continue;
@@ -62,7 +123,6 @@ export function matchMydataInvoices(
       client: client ? { id: client.id, name: client.name } : null,
     });
   }
-  rows.sort((a, b) => a.issue_date.localeCompare(b.issue_date) ||
-    a.mark.length - b.mark.length || a.mark.localeCompare(b.mark));
+  rows.sort(byDateAndMark);
   return { rows, filtered };
 }
