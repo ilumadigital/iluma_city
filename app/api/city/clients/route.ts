@@ -3,7 +3,6 @@ import { NextResponse } from 'next/server';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { clientChangeKey, sameClientDetails, validateClientDetails } from '@/lib/city-client-fields';
-import { gemiKeyFor } from '@/lib/city-vat-providers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -47,7 +46,7 @@ export async function GET(req: NextRequest) {
         );
         const isAdmin=role==='owner'||role==='admin';
         return { organization_id:org,clients:clients.rows,unlinked_leads:available.rows,linked_leads:links.rows,
-          can_import_timologio:isAdmin,vat_lookup:isAdmin?{gemi:!!gemiKeyFor(org)}:null };
+          can_import_timologio:isAdmin,vat_lookup:isAdmin };
       });
     return json(data);
   } catch (error) { return fail(error); }

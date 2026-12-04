@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
         });
         const dbCountry = identity.country === 'EL' ? 'GR' : identity.country;
         const matched = await db.query(
-          'SELECT c.id,c.name,c.city,c.email,c.phone,c.version,c.deleted_at ' +
+          "SELECT c.id,c.name,c.city,c.email,c.phone,c.version,c.deleted_at,b.registry_data->>'registration' AS registration " +
           'FROM city_crm.client_billing_profiles b JOIN city_crm.clients c ' +
           'ON c.id=b.client_id AND c.organization_id=b.organization_id ' +
           'WHERE b.organization_id=$1 AND b.vat_country=$2 AND b.vat_number=$3 FOR UPDATE OF c',
@@ -59,6 +59,9 @@ export async function POST(req: NextRequest) {
         );
         const before = matched.rows[0];
         if (before?.deleted_at) throw new CityAccessError(409, 'CLIENT_ARCHIVED');
+        if (typeof before?.registration === 'string' && entry.registration &&
+            before.registration.padStart(12, '0') !== entry.registration.padStart(12, '0'))
+          throw new CityAccessError(409, 'GEMI_REGISTRATION_CONFLICT');
         if (!before) {
           const names = await db.query<{ name: string }>(
             'SELECT name FROM city_crm.clients WHERE organization_id=$1 AND deleted_at IS NULL', [org]);
@@ -82,15 +85,19 @@ export async function POST(req: NextRequest) {
           'VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb) ON CONFLICT (organization_id,client_id) DO UPDATE SET ' +
           'billing_address=COALESCE(client_billing_profiles.billing_address,EXCLUDED.billing_address), ' +
           "registry_source=CASE WHEN client_billing_profiles.registry_source='gemi' THEN 'gemi' ELSE EXCLUDED.registry_source END, " +
-          "registry_data=CASE WHEN client_billing_profiles.registry_source='gemi' AND EXCLUDED.registry_source='vies' " +
-          'THEN client_billing_profiles.registry_data ELSE EXCLUDED.registry_data END',
+          "registry_data=CASE WHEN client_billing_profiles.registry_source='gemi' THEN " +
+          "CASE WHEN EXCLUDED.registry_source='vies' THEN client_billing_profiles.registry_data " +
+          "ELSE COALESCE(client_billing_profiles.registry_data,'{}'::jsonb) || EXCLUDED.registry_data END " +
+          'ELSE EXCLUDED.registry_data END',
           [org, client.id, dbCountry, identity.vat, entry.address ?? null, userId, lookup.source, JSON.stringify(entry)]
         );
         await db.query(
           'INSERT INTO city_crm.client_changes ' +
           '(organization_id,client_id,actor_user_id,action,request_payload,before_state,after_state,idempotency_key) ' +
           'VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8)',
-          [org, client.id, userId, before ? 'edit' : 'create', JSON.stringify({ source: lookup.source }),
+          [org, client.id, userId, before ? 'edit' : 'create', JSON.stringify({
+            source: lookup.source, verification: entry.verification, sourceUrl: entry.sourceUrl
+          }),
             JSON.stringify(before ?? {}), JSON.stringify(client), approvalKey]
         );
         return { clientId: client.id, outcome: before ? 'updated' : 'created' };
