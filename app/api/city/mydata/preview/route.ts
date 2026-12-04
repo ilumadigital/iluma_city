@@ -35,10 +35,8 @@ export async function GET(req:NextRequest) {
     if (issuer !== null && (!/^\d{9}$/.test(issuer) || issuer === '000000000'))
       return json({error:'Συμπλήρωσε το εννιαψήφιο ΑΦΜ εκδότη.'},400);
     if (!from || !to) return json({error:'Select from/to dates'},400);
-    const start=new Date(from.slice(6)+'-'+from.slice(3,5)+'-'+from.slice(0,2));
-    const end=new Date(to.slice(6)+'-'+to.slice(3,5)+'-'+to.slice(0,2));
-    if (start>end || end.getTime()-start.getTime()>90*86400000)
-      return json({error:'Select a range up to 90 days'},400);
+    if (fromIso > toIso)
+      return json({error:'Η ημερομηνία έναρξης πρέπει να είναι πριν ή ίδια με την ημερομηνία λήξης.'},400);
     // Verify 2FA owner/admin, then fetch the encrypted credentials for
     // this user's organization, never from a browser or environment input.
     const stored=await withCityTenant(userId,req.headers.get('x-city-organization-id'),'read',
