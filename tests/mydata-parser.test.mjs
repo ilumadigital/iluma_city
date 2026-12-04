@@ -24,3 +24,39 @@ assert.equal(repeated.total_invoice_elements, 4);
 assert.equal(repeated.skipped_invoice_elements, 3);
 assert.deepEqual(repeated.invoices, parsed.invoices);
 console.log('PASS: Namespaced myDATA XML parsing, cancellation, paging and unsafe XML denials');
+
+const {collectMydataPages,matchMydataInvoices} = await import('../lib/mydata-client-matches.ts');
+const original = parsed.invoices[0];
+assert.equal(original.counterpart_country, 'GR');
+const foreign = parseMydataXml(sample.replace('987654321','CY12345678X').replace(
+  '<inv:country>GR</inv:country><inv:name>', '<inv:country>CY</inv:country><inv:name>'
+)).invoices[0];
+assert.equal(foreign.counterpart_vat,'12345678X');
+assert.equal(foreign.counterpart_country,'CY');
+const batch = await collectMydataPages(parsed,async token => {
+  assert.deepEqual(token,parsed.continuation);
+  return {...parsed,continuation:null,invoices:[
+    original,{...foreign,mark:'2',invoice_type:'5.1'},
+    {...original,mark:'3',issuer_vat:'999999999'},
+    {...original,mark:'4',invoice_type:'14.5'},
+    {...original,mark:'5',counterpart_country:null},
+    {...original,mark:'6',issue_date:'2026-10-28'},
+  ],cancellations:[{invoice_mark:original.mark,cancellation_mark:'99'}]};
+},Date.now()+1000);
+assert.equal(batch.complete,true);
+assert.equal(batch.pageCount,2);
+assert.equal(batch.invoices.length,6);
+const clients = [
+  {id:'a',name:'Greek client',vat_country:'GR',vat_number:'987654321'},
+  {id:'b',name:'Cypriot client',vat_country:'CY',vat_number:'12345678X'},
+  {id:'c',name:'Different country',vat_country:'CY',vat_number:'987654321'}
+];
+const matches = matchMydataInvoices(batch,'123456789','2026-11-01','2026-11-30',clients);
+assert.equal(matches.filtered,3);
+assert.deepEqual(matches.rows.map(row=>[row.client?.id,row.kind,row.cancelled_by_mark]),
+  [['b','credit',null],[undefined,'invoice',null],['a','invoice','99']]);
+const repeatedPage = await collectMydataPages(parsed,async () => parsed,Date.now()+1000);
+assert.equal(repeatedPage.complete,false);
+assert.equal(repeatedPage.pageCount,2);
+assert.equal(repeatedPage.invoices.length,1);
+console.log('PASS: invoice/client matching, country, issuer, type, date, multi-page cancellation and duplicates');

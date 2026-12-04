@@ -44,7 +44,7 @@ const requestedDocMembers = new Set([
 export type MydataInvoice = {
   mark: string; uid: string | null;
   issuer_vat: string; counterpart_vat: string | null;
-  counterpart_name: string | null; issue_date: string;
+  counterpart_country: string | null; counterpart_name: string | null; issue_date: string;
   invoice_type: string; series: string | null; serial: string | null;
   net: string; vat: string; gross: string;
   cancelled_by_mark: string | null;
@@ -100,11 +100,17 @@ function parseInvoice(input: unknown): MydataInvoice | null {
   if (!invoiceMark || !/^[0-9]{9}$/.test(issuerVat) ||
       !isIssueDate(issueDate) ||
       !type || type.length > 12 || !net || !vat || !gross) return null;
-  const partyVat = text(counterpart.vatNumber);
+  const partyCountry = text(counterpart.country).toUpperCase();
+  const country = partyCountry === 'EL' ? 'GR' : partyCountry;
+  let partyVat = text(counterpart.vatNumber).toUpperCase().replace(/\s/g, '');
+  if (country && partyVat.startsWith(country)) partyVat = partyVat.slice(2);
+  if (country === 'GR' && partyVat.startsWith('EL')) partyVat = partyVat.slice(2);
   const partyName = text(counterpart.name);
   return {
     mark:invoiceMark, uid:text(item.uid) || null, issuer_vat:issuerVat,
-    counterpart_vat:/^[0-9]{9}$/.test(partyVat) ? partyVat : null,
+    counterpart_country:/^[A-Z]{2}$/.test(country) ? country : null,
+    counterpart_vat:/[1-9A-Z]/.test(partyVat) && (country === 'GR' || !country
+      ? /^\d{9}$/.test(partyVat) : /^[A-Z0-9]{2,32}$/.test(partyVat)) ? partyVat : null,
     counterpart_name:partyName && partyName.length <= 200 ? partyName : null,
     issue_date:issueDate, invoice_type:type,
     series:text(header.series).slice(0,50) || null,
