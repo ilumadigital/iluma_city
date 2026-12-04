@@ -26,6 +26,8 @@ export type VatLookupResult = {
   euid?: string | null;
   incorporatedAt?: string | null;
   registeredActivity?: string | null;
+  sourceUrl?: string;
+  verification?: 'publicity_copy';
 };
 export type RegistryLookup = { identity: VatIdentity; source: VatProvider; result: VatLookupResult };
 

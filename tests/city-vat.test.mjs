@@ -1,67 +1,52 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { readGemiProfile } from '../lib/city-gemi-publicity.ts';
 import { normalizeVat, canImportRegistry } from '../lib/city-vat-fields.ts';
 
 const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(specifier === 'server-only' ? 'data:text/javascript,export%20{}' : specifier, context);
 }});
-const { checkVies, checkGemi, gemiKeyFor } = await import('../lib/city-vat-providers.ts');
+const { checkVies } = await import('../lib/city-vat-providers.ts');
 hooks.deregister();
 const identity = { country: 'EL', vat: '012340000' };
 assert.deepEqual(normalizeVat('GR', 'EL 012340000'), identity);
 assert.equal(normalizeVat('EL', '12340000'), null);
 assert.equal(canImportRegistry({ source: 'vies', identity, result: { status: 'invalid' } }), false);
-const org = '11111111-1111-4111-8111-111111111111';
-process.env.CITY_GEMI_ORGANIZATION_ID = org;
-process.env.CITY_GEMI_API_KEY = 'api-docs-key';
-assert.equal(gemiKeyFor(org), null);
-const key = 'fixture-gemi-key';
-process.env.CITY_GEMI_API_KEY = key;
-assert.equal(gemiKeyFor(org), key);
-assert.equal(gemiKeyFor('22222222-2222-4222-8222-222222222222'), null);
-const original = globalThis.fetch;
-const hq = { afm: identity.vat, arGemi: '001234567890', isBranch: false };
-const detail = { ...hq, coNameEl: 'Δοκιμή', coTitlesEl: ['Τίτλος'], street: 'Δείγμα', streetNumber: '8', city: 'Αθήνα',
-  zipCode: '00000', email: 'test@example.test', incorporationDate:'2020-04-03', legalType:{descr:'ΙΚΕ'},
-  status:{descr:'Ενεργή'}, activities:[{type:'Κύρια',activity:{id:'12.34',descr:'Δοκιμή ΚΑΔ'}}], privateContact:'fixture-private' };
-let requests = [];
-function gemi(list, company, status = 200) {
-  requests = [];
-  globalThis.fetch = async (url, init) => {
-    const request = new URL(url);
-    requests.push(request.pathname);
-    assert.equal(request.origin, 'https://opendata-api.businessportal.gr');
-    assert.equal(init.method, 'GET');
-    assert.equal(init.redirect, 'error');
-    assert.equal(init.cache, 'no-store');
-    assert.equal(init.headers.api_key, key);
-    if (request.pathname === '/api/opendata/v1/companies') {
-      assert.equal(request.searchParams.get('afm'), identity.vat);
-      return Response.json(list, { status });
-    }
-    assert.ok(request.pathname.endsWith('/' + hq.arGemi));
-    return Response.json(company);
-  };
+const companyUrl = 'https://publicity.businessportal.gr/company/1234567890';
+const copied = readFileSync(new URL('./fixtures/city-gemi-publicity.txt', import.meta.url), 'utf8');
+const preview = readGemiProfile(identity, companyUrl, copied);
+assert.ok(preview.lookup);
+const { source: provider, result } = preview.lookup;
+assert.equal(provider, 'gemi');
+assert.equal(canImportRegistry(preview.lookup), true);
+assert.equal(result.sourceUrl, companyUrl);
+assert.equal(result.verification, 'publicity_copy');
+assert.equal(result.name, 'ΔΟΚΙΜΑΣΤΙΚΗ ΕΤΑΙΡΕΙΑ ΙΚΕ');
+assert.equal(result.registration, '001234567890');
+assert.equal(result.euid, 'ELGEMI.001234567890');
+assert.equal(result.address, 'ΔΕΙΓΜΑ 8, ΑΘΗΝΑΙΩΝ / ΚΕΝΤΡΙΚΟΥ ΤΟΜΕΑ ΑΘΗΝΩΝ, 12345');
+assert.equal(result.city, 'ΑΘΗΝΑΙΩΝ');
+assert.equal(result.postcode, '12345');
+assert.equal(result.companyStatus, 'Ενεργή από 03/04/2020');
+assert.equal(result.website, 'www.example.test');
+assert.equal(result.email, 'office@example.test');
+assert.equal(result.phone, '2100000000');
+assert.deepEqual(readGemiProfile(identity, companyUrl, copied.replace('012340000', '012349999')),
+  { code: 'GEMI_VAT_MISMATCH' });
+assert.deepEqual(readGemiProfile(identity, companyUrl.replace('1234567890', '1234567891'), copied),
+  { code: 'INVALID_GEMI_PROFILE' });
+assert.deepEqual(readGemiProfile(identity, companyUrl, copied.slice(copied.indexOf('Αριθμός ΓΕΜΗ'))),
+  { code: 'INVALID_GEMI_PROFILE' });
+for (const url of [companyUrl + '?a=1', companyUrl.replace('https:', 'http:'),
+  companyUrl.replace('publicity.businessportal.gr', 'publicity.businessportal.gr.example.test')]) {
+  assert.deepEqual(readGemiProfile(identity, url, copied), { code: 'INVALID_GEMI_URL' });
 }
-try {
-  gemi({searchResults:[{...hq,isBranch:true,arGemi:'002222222222'},hq]}, detail);
-  const found = await checkGemi(identity,key);
-  assert.equal(found.status,'found');
-  assert.equal(found.registration,hq.arGemi);
-  assert.equal(found.address,'Δείγμα 8, 00000 Αθήνα');
-  assert.equal(found.incorporatedAt,detail.incorporationDate);
-  assert.equal(found.registeredActivity,'12.34 · Δοκιμή ΚΑΔ');
-  assert.ok(!JSON.stringify(found).includes('fixture-private'));
-  assert.equal(requests.length,2);
-  gemi({searchResults:[]}, null);
-  assert.deepEqual(await checkGemi(identity,key), {status:'not_found'});
-  gemi({}, null, 503);
-  assert.deepEqual(await checkGemi(identity,key), {status:'unavailable'});
-  gemi({searchResults:[hq,{...hq,arGemi:'002222222222'}]}, null);
-  assert.deepEqual(await checkGemi(identity,key), {status:'needs_review'});
-  gemi({searchResults:[hq]}, {...detail,afm:'012349999'});
-  assert.deepEqual(await checkGemi(identity,key), {status:'needs_review'});
+const cropped = copied.slice(0, copied.indexOf('Εκτυπώσιμη μορφή'));
+assert.equal(readGemiProfile(identity, companyUrl, cropped).lookup.result.email, undefined);
 
+const original = globalThis.fetch;
+try {
   const verified = {countryCode:'EL',vatNumber:identity.vat,valid:true,name:'Δοκιμή',address:'—'};
   const vies = record => {
     globalThis.fetch = async (url, init) => {
@@ -78,4 +63,4 @@ try {
   vies({...verified,valid:false,actionSucceed:false,errorWrappers:[{error:'MS_UNAVAILABLE'}]});
   assert.equal((await checkVies(identity)).status,'unavailable');
 } finally { globalThis.fetch = original; }
-console.log('PASS: Business Portal search and exact registry lookup, VIES and approval eligibility');
+console.log('PASS: GEMI Publicity profile validation, VIES and approval eligibility');

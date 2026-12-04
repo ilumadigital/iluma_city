@@ -15,7 +15,7 @@ type Client = ClientForm & {
 };
 type Lead = { id:string; company_name:string };
 type LinkedLead = Lead & {client_id:string};
-type Data = {clients:Client[];unlinked_leads:Lead[];linked_leads:LinkedLead[];can_import_timologio:boolean;vat_lookup:{gemi:boolean}|null};
+type Data = {clients:Client[];unlinked_leads:Lead[];linked_leads:LinkedLead[];can_import_timologio:boolean;vat_lookup:boolean};
 
 const blank:ClientForm={name:'',email:'',phone:'',city:'',notes:'',backstage_reference:''};
 const fields:(keyof ClientForm)[]=['name','email','phone','city','notes','backstage_reference'];
@@ -28,7 +28,7 @@ const limits:Record<keyof ClientForm,number>={
 };
 
 export function CityClients() {
-  const [data,setData]=useState<Data>({clients:[],unlinked_leads:[],linked_leads:[],can_import_timologio:false,vat_lookup:null});
+  const [data,setData]=useState<Data>({clients:[],unlinked_leads:[],linked_leads:[],can_import_timologio:false,vat_lookup:false});
   const [form,setForm]=useState<ClientForm>(blank);
   const [editForm,setEditForm]=useState<ClientForm>(blank);
   const [showNew,setShowNew]=useState(false);
@@ -200,7 +200,7 @@ export function CityClients() {
           setShowImport(false);setMessage(result);void refresh();
         }} />}
         {vatLookup&&data.vat_lookup&&<CityVatLookup initialCountry={vatLookup.country} initialVat={vatLookup.vat}
-          gemiEnabled={data.vat_lookup.gemi} onClose={()=>setVatLookup(null)} onImported={result=>{
+          onClose={()=>setVatLookup(null)} onImported={result=>{
             setVatLookup(null);setMessage(result);void refresh();
           }} />}
         {showNew&&<form onSubmit={event=>void create(event)} style={{marginTop:18}}>
