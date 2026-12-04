@@ -4,7 +4,10 @@ import type { MydataCredentials } from '@/lib/city-settings-crypto';
 import { MydataReadError, categorizeHttpStatus } from '@/lib/mydata-read-errors';
 import { parseMydataResponse } from '@/lib/mydata-response-inspection';
 
-const AADE_URL = 'https://mydatapi.aade.gr/myDATA/RequestTransmittedDocs';
+const AADE_URLS = {
+  transmitted: 'https://mydatapi.aade.gr/myDATA/RequestTransmittedDocs',
+  received: 'https://mydatapi.aade.gr/myDATA/RequestDocs',
+};
 const compatibleContentTypes = new Set(['', 'text/plain', 'application/octet-stream']);
 
 function mark(input: string): string | null {
@@ -19,13 +22,14 @@ function transportError(error: unknown, status: number | null = null): MydataRea
 
 export async function fetchMydataPage(args:{
   mark:string; dateFrom?:string; dateTo?:string;
+  source?:keyof typeof AADE_URLS;
   continuation?:{nextPartitionKey:string;nextRowKey:string}
 }, credentials:MydataCredentials):Promise<MydataPage> {
   const marker=mark(args.mark);
   if (!marker) throw new Error('INVALID_MARK');
   const {username:user,subscriptionKey:key}=credentials;
   if (!user || !key || /[\r\n]/.test(user + key)) throw new Error('INVALID_MYDATA_CREDENTIALS');
-  const url = new URL(AADE_URL);
+  const url = new URL(AADE_URLS[args.source ?? 'transmitted']);
   url.searchParams.set('mark',marker);
   for (const name of ['dateFrom','dateTo'] as const) {
     const value=args[name];
@@ -39,7 +43,7 @@ export async function fetchMydataPage(args:{
     url.searchParams.set('nextPartitionKey',args.continuation.nextPartitionKey);
     url.searchParams.set('nextRowKey',args.continuation.nextRowKey);
   }
-  // Security invariant: only this fixed official GET endpoint is ever used.
+  // Only the fixed official read endpoints may be used.
   // Never send POST/PUT/PATCH/DELETE to AADE. Redirects are prohibited.
   let response:Response;
   try {

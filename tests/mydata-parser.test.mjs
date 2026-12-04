@@ -60,3 +60,31 @@ assert.equal(repeatedPage.complete,false);
 assert.equal(repeatedPage.pageCount,2);
 assert.equal(repeatedPage.invoices.length,1);
 console.log('PASS: invoice/client matching, country, issuer, type, date, multi-page cancellation and duplicates');
+
+const {mergeMydataPeriod,selectIssuedInvoices,customerVatOptions} = await import('../lib/mydata-client-matches.ts');
+const incoming = {...original,mark:'8',issuer_country:'GR',issuer_vat:original.counterpart_vat,
+  counterpart_country:'GR',counterpart_vat:original.issuer_vat};
+const buyer = {vat_country:'GR',vat_number:original.counterpart_vat};
+const all = mergeMydataPeriod({
+  transmitted:{...batch,invoices:[original,incoming,{...original,mark:'9',invoice_type:'11.1'}]},
+  received:{...batch,invoices:[incoming,{...original,mark:'10'},original],
+    cancellations:new Map([[original.mark,'100']])}
+},'2026-01-01','2026-12-31');
+assert.equal(all.length,4);
+assert.equal(all.find(row=>row.mark==='10').source,'received');
+assert.equal(all.find(row=>row.mark===original.mark).cancelled_by_mark,'100');
+assert.deepEqual(selectIssuedInvoices(all,original.issuer_vat,buyer).map(row=>row.mark),['9',original.mark]);
+assert.equal(selectIssuedInvoices(all,original.issuer_vat,{...buyer,vat_country:'CY'}).length,0);
+assert.deepEqual(customerVatOptions(clients,'EL 987654321').map(option=>[option.client.id,option.difference]),[['a',0]]);
+assert.deepEqual(customerVatOptions(clients,'987654399').map(option=>[option.client.id,option.difference]),[['a',2]]);
+assert.deepEqual(customerVatOptions(clients,'9876543').map(option=>[option.client.id,option.difference]),[['a',2]]);
+assert.equal(customerVatOptions(clients,'987654999').length,0);
+assert.equal(customerVatOptions(clients,'CY12345678X')[0].client.id,'b');
+
+const foreignIssuer = parseMydataXml(sample.replace(
+  '<inv:vatNumber>123456789</inv:vatNumber><inv:country>GR</inv:country>',
+  '<inv:vatNumber>CY12345678X</inv:vatNumber><inv:country>CY</inv:country>'
+)).invoices[0];
+assert.equal(foreignIssuer.issuer_country,'CY');
+assert.equal(foreignIssuer.issuer_vat,'12345678X');
+console.log('PASS: both myDATA feeds, exact outgoing filtering, foreign issuers and approximate customer search');

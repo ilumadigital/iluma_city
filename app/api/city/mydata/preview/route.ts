@@ -5,7 +5,8 @@ import { getVerifiedCityUserId } from '@/lib/city-session';
 import { fetchMydataPage } from '@/lib/city-mydata';
 import { decryptMydataCredentials } from '@/lib/city-settings-crypto';
 import { MydataReadError, safeMydataError } from '@/lib/mydata-read-errors';
-import { collectMydataPages, matchMydataInvoices } from '@/lib/mydata-client-matches';
+import { collectMydataPages, matchMydataInvoices, mergeMydataPeriod,
+  type BillingClient, type MydataSource } from '@/lib/mydata-client-matches';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -35,10 +36,8 @@ export async function GET(req:NextRequest) {
     if (issuer !== null && (!/^\d{9}$/.test(issuer) || issuer === '000000000'))
       return json({error:'Συμπλήρωσε το εννιαψήφιο ΑΦΜ εκδότη.'},400);
     if (!from || !to) return json({error:'Select from/to dates'},400);
-    const start=new Date(from.slice(6)+'-'+from.slice(3,5)+'-'+from.slice(0,2));
-    const end=new Date(to.slice(6)+'-'+to.slice(3,5)+'-'+to.slice(0,2));
-    if (start>end || end.getTime()-start.getTime()>90*86400000)
-      return json({error:'Select a range up to 90 days'},400);
+    if (fromIso > toIso)
+      return json({error:'Η ημερομηνία έναρξης πρέπει να είναι πριν ή ίδια με την ημερομηνία λήξης.'},400);
     // Verify 2FA owner/admin, then fetch the encrypted credentials for
     // this user's organization, never from a browser or environment input.
     const stored=await withCityTenant(userId,req.headers.get('x-city-organization-id'),'read',
@@ -66,20 +65,41 @@ export async function GET(req:NextRequest) {
     // First-party server-only outbound GET; no database mutation.
     const deadline = Date.now() + 35_000;
     const args = {mark:'0',dateFrom:from,dateTo:to};
+    const readClients = () => withCityTenant(userId,stored.organization_id,'read',async (db,org,role) => {
+      if (role !== 'owner' && role !== 'admin') throw new CityAccessError(403,'Requires CITY owner/admin');
+      const { rows } = await db.query<BillingClient>(
+        'SELECT c.id,c.name,b.vat_country,b.vat_number FROM city_crm.client_billing_profiles b ' +
+        'JOIN city_crm.clients c ON c.organization_id=b.organization_id AND c.id=b.client_id ' +
+        'WHERE b.organization_id=$1 AND c.deleted_at IS NULL AND b.vat_country IS NOT NULL AND b.vat_number IS NOT NULL ' +
+        'ORDER BY c.name,c.id',
+        [org]
+      );
+      return rows;
+    });
+    const readBatch = async (source: MydataSource) => {
+      const first = await fetchMydataPage({...args,source},credentials);
+      return collectMydataPages(first,continuation => fetchMydataPage({...args,source,continuation},credentials),deadline);
+    };
+    if (req.nextUrl.searchParams.get('view') === 'period') {
+      const [transmitted, received] = await Promise.allSettled([readBatch('transmitted'),readBatch('received')]);
+      if (transmitted.status === 'rejected' && received.status === 'rejected') throw transmitted.reason;
+      const status = (result: typeof transmitted) => result.status === 'fulfilled'
+        ? {complete:result.value.complete, pages:result.value.pageCount, skipped:result.value.excludedMalformed, error:null}
+        : {complete:false,pages:0,skipped:0,error:safeMydataError(result.reason).message};
+      return json({
+        invoices:mergeMydataPeriod({
+          transmitted:transmitted.status === 'fulfilled' ? transmitted.value : undefined,
+          received:received.status === 'fulfilled' ? received.value : undefined
+        },fromIso,toIso),
+        sources:{transmitted:status(transmitted),received:status(received)},
+        clients:await readClients()
+      });
+    }
     const page = await fetchMydataPage(args,credentials);
     if (issuer) {
       const batch = await collectMydataPages(page,
         continuation => fetchMydataPage({...args,continuation},credentials),deadline);
-      const clients = await withCityTenant(userId,stored.organization_id,'read',async (db,org,role) => {
-        if (role !== 'owner' && role !== 'admin') throw new CityAccessError(403,'Requires CITY owner/admin');
-        const { rows } = await db.query<{ id: string; name: string; vat_country: string; vat_number: string }>(
-          'SELECT c.id,c.name,b.vat_country,b.vat_number FROM city_crm.client_billing_profiles b ' +
-          'JOIN city_crm.clients c ON c.organization_id=b.organization_id AND c.id=b.client_id ' +
-          'WHERE b.organization_id=$1 AND c.deleted_at IS NULL AND b.vat_country IS NOT NULL AND b.vat_number IS NOT NULL',
-          [org]
-        );
-        return rows;
-      });
+      const clients = await readClients();
       const {rows,filtered} = matchMydataInvoices(batch,issuer,fromIso,toIso,clients);
       return json({
         invoices:rows, filtered, skipped_invoice_elements:batch.excludedMalformed,

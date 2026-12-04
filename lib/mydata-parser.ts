@@ -43,7 +43,7 @@ const requestedDocMembers = new Set([
 ]);
 export type MydataInvoice = {
   mark: string; uid: string | null;
-  issuer_vat: string; counterpart_vat: string | null;
+  issuer_vat: string; issuer_country: string | null; issuer_name: string | null; counterpart_vat: string | null;
   counterpart_country: string | null; counterpart_name: string | null; issue_date: string;
   invoice_type: string; series: string | null; serial: string | null;
   net: string; vat: string; gross: string;
@@ -84,6 +84,19 @@ function isIssueDate(value: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+function countryCode(input: unknown): string | null {
+  const code = text(input).toUpperCase();
+  return code === 'EL' ? 'GR' : /^[A-Z]{2}$/.test(code) ? code : null;
+}
+
+function vatNumber(input: unknown, country: string | null): string | null {
+  let value = text(input).toUpperCase().replace(/\s/g, '');
+  if (country && value.startsWith(country)) value = value.slice(2);
+  else if (country === 'GR' && value.startsWith('EL')) value = value.slice(2);
+  const valid = country === 'GR' ? /^\d{9}$/.test(value) : /^[A-Z0-9]{2,32}$/.test(value);
+  return valid && /[1-9A-Z]/.test(value) ? value : null;
+}
+
 function parseInvoice(input: unknown): MydataInvoice | null {
   const item = obj(input);
   const issuer = obj(item.issuer);
@@ -91,26 +104,23 @@ function parseInvoice(input: unknown): MydataInvoice | null {
   const header = obj(item.invoiceHeader);
   const summary = obj(item.invoiceSummary);
   const invoiceMark = mark(item.mark);
-  const issuerVat = text(issuer.vatNumber);
+  const issuerCountry = countryCode(issuer.country);
+  const issuerVat = vatNumber(issuer.vatNumber, issuerCountry);
+  const issuerName = text(issuer.name);
   const issueDate = text(header.issueDate);
   const type = text(header.invoiceType);
   const net = money(summary.totalNetValue);
   const vat = money(summary.totalVatAmount);
   const gross = money(summary.totalGrossValue);
-  if (!invoiceMark || !/^[0-9]{9}$/.test(issuerVat) ||
+  if (!invoiceMark || !issuerVat ||
       !isIssueDate(issueDate) ||
       !type || type.length > 12 || !net || !vat || !gross) return null;
-  const partyCountry = text(counterpart.country).toUpperCase();
-  const country = partyCountry === 'EL' ? 'GR' : partyCountry;
-  let partyVat = text(counterpart.vatNumber).toUpperCase().replace(/\s/g, '');
-  if (country && partyVat.startsWith(country)) partyVat = partyVat.slice(2);
-  if (country === 'GR' && partyVat.startsWith('EL')) partyVat = partyVat.slice(2);
+  const country = countryCode(counterpart.country);
   const partyName = text(counterpart.name);
   return {
     mark:invoiceMark, uid:text(item.uid) || null, issuer_vat:issuerVat,
-    counterpart_country:/^[A-Z]{2}$/.test(country) ? country : null,
-    counterpart_vat:/[1-9A-Z]/.test(partyVat) && (country === 'GR' || !country
-      ? /^\d{9}$/.test(partyVat) : /^[A-Z0-9]{2,32}$/.test(partyVat)) ? partyVat : null,
+    issuer_country:issuerCountry, issuer_name:issuerName && issuerName.length<=200 ? issuerName : null,
+    counterpart_country:country, counterpart_vat:vatNumber(counterpart.vatNumber,country),
     counterpart_name:partyName && partyName.length <= 200 ? partyName : null,
     issue_date:issueDate, invoice_type:type,
     series:text(header.series).slice(0,50) || null,
