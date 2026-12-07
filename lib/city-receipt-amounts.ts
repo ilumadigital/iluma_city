@@ -1,4 +1,4 @@
-export type InvoiceReceipt = { id: string; cents: string; received_on: string; voided: boolean; batch_id?: string | null };
+export type InvoiceReceipt = { id: string; cents: string; received_on: string; voided: boolean; batch_id?: string | null; financial_payment_id?: string | null };
 export type InvoiceReceipts = {
   token: string | null;
   entries: InvoiceReceipt[];

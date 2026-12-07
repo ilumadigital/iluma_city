@@ -6,7 +6,7 @@ import { agreementTotals, centsInput, financialCurrencies, installmentPlan, type
   type FinancialInstallmentDraft } from '@/lib/city-financial-fields';
 import type { FinancialAgreement, FinancialPayment, FinancialReceivable, FinancialWorkspace } from '@/lib/city-financial-types';
 
-type Customer = { id: string; name: string; email: string | null };
+export type Customer = { id: string; name: string; email: string | null };
 type FormDraft = Omit<FinancialInstallmentDraft,'amountCents'> & { key:string };
 type Save = (action:Record<string,unknown>)=>Promise<boolean>;
 const euro = (cents:string,currency:FinancialCurrency) => new Intl.NumberFormat('el-GR',{style:'currency',currency}).format(Number(cents)/100);
@@ -31,7 +31,7 @@ function CurrencySelect({value,name='currency'}:{value:FinancialCurrency;name?:s
     <option key={currency}>{currency}</option>)}</select>;
 }
 
-function CustomerPicker({chosen,onChoose}:{chosen:Customer|null;onChoose:(client:Customer|null)=>void}) {
+export function CustomerPicker({chosen,onChoose}:{chosen:Customer|null;onChoose:(client:Customer|null)=>void}) {
   const [query,setQuery] = useState('');
   const [rows,setRows] = useState<Customer[]>([]);
   const [status,setStatus] = useState('');
@@ -65,6 +65,10 @@ function AgreementForm({client,draft,save,onClose,busy}:{
   const [amount,setAmount] = useState(draft ? centsInput(draft.vat_included?draft.total_cents:draft.net_cents) : '');
   const [vat,setVat] = useState(draft ? centsInput(draft.vat_cents) : '0');
   const [vatIncluded,setVatIncluded] = useState(draft?.vat_included??true);
+  const [emailPreview,setEmailPreview] = useState<{recipient:string|null;subject:string;text:string}|null>(null);
+  const [previewError,setPreviewError] = useState('');
+  const [previewBusy,setPreviewBusy] = useState(false);
+  const agreementForm=useRef<HTMLFormElement>(null);
   let preview: ReturnType<typeof installmentPlan> | null = null;
   let error = '';
   try {
@@ -86,16 +90,44 @@ function AgreementForm({client,draft,save,onClose,busy}:{
     setPlan(items=>[...items,{key:crypto.randomUUID(),label:items.length?'Δόση '+(items.length+1):'Προκαταβολή',
       basis:'percent',value:'',dueOn:null,activateOn:null,milestone:'',description:'',notes:''}]);
   }
+  function formPayload(form:HTMLFormElement) {
+    return {...Object.fromEntries(new FormData(form).entries()),clientId:selected?.id,id:draft?.id,version:draft?.version,
+      amount,vat,vatIncluded,installments:plan};
+  }
+  async function previewOutput(format:'pdf'|'email') {
+    const form=agreementForm.current;
+    if (!selected||!form?.reportValidity()||!preview||previewBusy) return;
+    const payload=formPayload(form);
+    const tab=format==='pdf'?window.open('','_blank'):null;
+    if (tab) tab.opener=null;
+    setPreviewError('');setPreviewBusy(true);
+    try {
+      const response=await fetch('/api/city/financial?preview='+format,{method:'POST',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      if (!response.ok) throw new Error((await response.json()).error);
+      if (format==='email') setEmailPreview(await response.json());
+      else {
+        const url=URL.createObjectURL(await response.blob());
+        if (tab) tab.location.href=url;
+        else {
+          const link=document.createElement('a');
+          link.href=url;link.download='proforma-preview.pdf';link.click();
+        }
+        window.setTimeout(()=>URL.revokeObjectURL(url),60000);
+      }
+    } catch (issue) {
+      tab?.close();
+      setPreviewError(issue instanceof Error?issue.message:'Η προεπισκόπηση απέτυχε.');
+    } finally {setPreviewBusy(false);}
+  }
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected || !preview || busy) return;
+    if (!selected || !preview || busy || previewBusy) return;
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
-    const data = Object.fromEntries(new FormData(event.currentTarget).entries());
-    if (await save({...data,clientId:selected.id,id:draft?.id,version:draft?.version,action:'save',
-      intent:submitter instanceof HTMLButtonElement&&submitter.value==='finalize'?'finalize':'draft',
-      amount,vat,vatIncluded,installments:plan})) onClose();
+    if (await save({...formPayload(event.currentTarget),action:'save',
+      intent:submitter instanceof HTMLButtonElement&&submitter.value==='finalize'?'finalize':'draft'})) onClose();
   }
-  return <form onSubmit={submit}>
+  return <form ref={agreementForm} onSubmit={submit}>
     <h3>{draft?'Επεξεργασία πρόχειρου':'Νέα οικονομική συμφωνία'}</h3>
     {!client&&!draft&&<CustomerPicker chosen={selected} onChoose={setSelected}/>}
     <fieldset disabled={busy}>
@@ -147,9 +179,20 @@ function AgreementForm({client,draft,save,onClose,busy}:{
     </fieldset>
     {preview&&<p>Συνολικό πληρωτέο ποσό {centsInput(agreementTotals(amount,vat,vatIncluded).totalCents)}</p>}
     {error&&<p role="status">{error}</p>}
+    {previewError&&<p role="alert">{previewError}</p>}
+    {emailPreview&&<section aria-label="Προεπισκόπηση email">
+      <h4>{emailPreview.subject}</h4>
+      <p>Παραλήπτης {emailPreview.recipient??'Δεν έχει οριστεί'}</p>
+      <p style={{whiteSpace:'pre-wrap'}}>{emailPreview.text}</p>
+      <p>Ο σύνδεσμος πληρωμής δημιουργείται κατά την οριστικοποίηση.</p>
+    </section>}
     <ActionBar>
-      <button className="button button-outline" type="submit" value="draft" disabled={busy||!selected||!preview}>Αποθήκευση πρόχειρου</button>
-      <button className="button button-green" type="submit" value="finalize" disabled={busy||!selected||!preview}>Οριστικοποίηση και δημιουργία αιτήματος</button>
+      <button className="button button-outline" type="button" disabled={busy||previewBusy||!selected||!preview}
+        onClick={()=>void previewOutput('pdf')}>Προεπισκόπηση PDF</button>
+      <button className="button button-outline" type="button" disabled={busy||previewBusy||!selected||!preview}
+        onClick={()=>void previewOutput('email')}>Προεπισκόπηση email</button>
+      <button className="button button-outline" type="submit" value="draft" disabled={busy||previewBusy||!selected||!preview}>Αποθήκευση πρόχειρου</button>
+      <button className="button button-green" type="submit" value="finalize" disabled={busy||previewBusy||!selected||!preview}>Οριστικοποίηση και δημιουργία αιτήματος</button>
       <button className="button button-outline" type="button" onClick={onClose}>Κλείσιμο</button>
     </ActionBar>
   </form>;

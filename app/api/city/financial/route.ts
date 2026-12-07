@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { financialAction } from '@/lib/city-financial-actions';
-import { applyFinancialAction, readFinancialWorkspace } from '@/lib/city-financial-db';
-import { financialId, FinancialInputError } from '@/lib/city-financial-fields';
+import { applyFinancialAction, previewAgreementProforma, readFinancialWorkspace } from '@/lib/city-financial-db';
+import { pdfResponse, renderFinancialPdf } from '@/lib/city-financial-documents';
+import { previewFinancialEmail } from '@/lib/city-financial-mail';
+import { agreementInput, financialId, FinancialInputError } from '@/lib/city-financial-fields';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 
@@ -70,15 +72,24 @@ async function readAction(req: NextRequest) {
   } finally {
     reader.releaseLock();
   }
-  return financialAction(JSON.parse(body));
+  return JSON.parse(body) as unknown;
 }
 
 export async function POST(req: NextRequest) {
   try {
     checkFeature();
     const user = await verifiedUser(req);
+    const payload = await readAction(req);
+    const format = req.nextUrl.searchParams.get('preview');
+    if (format==='pdf'||format==='email') {
+      const input=agreementInput(payload);
+      const {document,recipient}=await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',
+        (db,org)=>previewAgreementProforma(db,org,user,input));
+      return format==='pdf' ? pdfResponse(await renderFinancialPdf(document),document.kind,true)
+        : json(previewFinancialEmail(document,recipient));
+    }
     const key = financialId(req.headers.get('idempotency-key'));
-    const action = await readAction(req);
+    const action = financialAction(payload);
     const result = await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',
       (db,org) => applyFinancialAction(db,org,user,key,action));
     return json({result});

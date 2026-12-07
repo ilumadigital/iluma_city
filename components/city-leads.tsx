@@ -7,6 +7,7 @@ type Lead = {
   phone: string | null; source: string | null;
   status: 'to_call' | 'retry' | 'booked' | 'qualified' | 'lost';
   created_at: string; version: number;
+  website_details?: Record<string,unknown> | null;
 };
 type Payload = { organization_id: string; leads: Lead[] };
 type FormState = { company_name: string; city: string; phone: string; source: string };
@@ -15,6 +16,25 @@ const names: Record<Lead['status'], string> = {
   to_call: 'Για κλήση', retry: 'Επανάκληση', booked: 'Ραντεβού',
   qualified: 'Qualified', lost: 'Χαμένο'
 };
+
+const websiteLabels = {
+  fullName:'Επαφή',email:'Email',website:'Ιστότοπος',service:'Υπηρεσία',budget:'Ενδεικτικός προϋπολογισμός',
+  projectDescription:'Περιγραφή έργου',message:'Μήνυμα',landingPage:'Σελίδα εισόδου',referrer:'Παραπομπή',
+  utmSource:'UTM source',utmMedium:'UTM medium',utmCampaign:'UTM campaign',utmContent:'UTM content',utmTerm:'UTM term',
+  submittedAt:'Ημερομηνία υποβολής',privacyVersion:'Έκδοση ενημέρωσης ιδιωτικότητας'
+};
+
+function WebsiteLeadDetails({details}:{details:Record<string,unknown>}) {
+  return <details>
+    <summary>Στοιχεία φόρμας</summary>
+    <dl>{Object.entries(websiteLabels).map(([field,label])=>{
+      const value=details[field];
+      return typeof value==='string'&&value ? <div key={field}>
+        <dt><strong>{label}</strong></dt><dd style={{margin:0,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{value}</dd>
+      </div>:null;
+    })}</dl>
+  </details>;
+}
 
 export function CityLeads() {
   const [items, setItems] = useState<Lead[]>([]);
@@ -196,7 +216,7 @@ export function CityLeads() {
         {loading ? <p>Φόρτωση…</p> : <div className="scroll-x" style={{marginTop:18}}>
           <table><thead><tr><th>Επιχείρηση</th><th>Πόλη</th><th>Τηλέφωνο</th><th>Πηγή</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
           <tbody>{items.length ? items.map(lead => <Fragment key={lead.id}><tr>
-            <td><b>{lead.company_name}</b></td><td>{lead.city||'—'}</td><td>{lead.phone||'—'}</td>
+            <td><b>{lead.company_name}</b>{lead.website_details&&<WebsiteLeadDetails details={lead.website_details}/>}</td><td>{lead.city||'—'}</td><td>{lead.phone||'—'}</td>
             <td>{lead.source||'—'}</td><td>
               <select aria-label={'Κατάσταση για ' + lead.company_name}
                 value={lead.status} disabled={changing !== null || savingDetails !== null}

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { registerHooks } from 'node:module';
-import { randomUUID } from 'node:crypto';
+import { createHmac,randomUUID } from 'node:crypto';
 import pg from 'pg';
 
 registerHooks({resolve(specifier,context,next) {
@@ -155,6 +155,107 @@ try {
   const newLink=(await workspace()).receivables[0].payment_url;
   assert.notEqual(newLink,linkData.payment_url);
   assert.equal(await inContext(db=>readPublicRequest(db,org,nonce)),null);
+  const admin='integration-owner';
+  await owner.query("INSERT INTO city_crm.members (organization_id,auth_user_id,role) VALUES ($1,$2,'owner')",[org,admin]);
+  process.env.CITY_SETTINGS_ENCRYPTION_KEY='d'.repeat(64);
+  const { encryptMydataCredentials } = await import('../lib/city-settings-crypto.ts');
+  const { availableInvoicePayments,recordInvoiceAllocation,unlinkInvoiceAllocation } = await import('../lib/city-invoice-reconciliation.ts');
+  const { readInvoiceReceipts } = await import('../lib/city-invoice-receipts.ts');
+  await owner.query(`INSERT INTO city_crm.integration_credentials (organization_id,provider,encrypted_payload,updated_by)
+    VALUES ($1,'mydata',$2,$3)`,[org,encryptMydataCredentials(org,{username:'test',subscriptionKey:'test',issuerVat:'100000009'}),admin]);
+  await owner.query(`INSERT INTO city_crm.client_billing_profiles (organization_id,client_id,timologio_customer_code,vat_country,vat_number,created_by)
+    VALUES ($1,$2,'TEST','GR','100000001',$3)`,[org,created,admin]);
+  const claim={clientId:created,mark:'1000990',country:'GR',vat:'100000001',issuer:'100000009',grossCents:'50000'};
+  const beforeLink=await inContext(db=>availableInvoicePayments(db,org,claim),admin);
+  assert.ok(beforeLink.some(payment=>payment.id===partial.paymentId&&payment.available_cents==='50000'));
+  const allocationId=randomUUID();
+  await inContext(db=>recordInvoiceAllocation(db,org,admin,claim,allocationId,partial.paymentId,50000n),admin);
+  await inContext(db=>recordInvoiceAllocation(db,org,admin,claim,allocationId,partial.paymentId,50000n),admin);
+  const linked=await inContext(db=>readInvoiceReceipts(db,org,[claim.mark]),admin);
+  assert.equal(linked.length,1);
+  assert.equal(linked[0].cents,'50000');
+  assert.equal(linked[0].financial_payment_id,partial.paymentId);
+  assert.equal((await workspace()).totals[0].collected_cents,'61500');
+  const otherInvoice={...claim,mark:'1000991'};
+  await assert.rejects(inContext(db=>recordInvoiceAllocation(db,org,admin,otherInvoice,randomUUID(),partial.paymentId,1n),admin),{status:409});
+  await inContext(db=>unlinkInvoiceAllocation(db,org,admin,claim.mark,allocationId,'Synthetic correction'),admin);
+  assert.equal((await inContext(db=>readInvoiceReceipts(db,org,[claim.mark]),admin))[0].voided,true);
+  await inContext(db=>recordInvoiceAllocation(db,org,admin,otherInvoice,randomUUID(),partial.paymentId,50000n),admin);
+  await act({action:'reverse',paymentId:partial.paymentId,reason:'Synthetic reconciliation reversal',receivedOn:'2026-12-07'});
+  assert.equal((await inContext(db=>readInvoiceReceipts(db,org,[otherInvoice.mark]),admin))[0].voided,true);
+  const {parseWebsiteLead,saveWebsiteLead,verifyWebsiteLeadSignature,websiteLeadPath} = await import('../lib/city-website-leads.ts');
+  const leadInput={submissionId:'synthetic_'+randomUUID(),fullName:'Contact Person',email:'lead@example.test',
+    landingPage:'https://example.test/landing?sensitive=removed',utmSource:'test',utmCampaign:'synthetic'};
+  const raw=Buffer.from(JSON.stringify(leadInput));
+  const leadSecret='e'.repeat(64);
+  const stamp=String(Math.floor(Date.now()/1000));
+  const signed='v1='+createHmac('sha256',Buffer.from(leadSecret,'hex')).update('POST\n'+websiteLeadPath+'\n'+stamp+'\n').update(raw).digest('hex');
+  assert.equal(verifyWebsiteLeadSignature(leadSecret,stamp,signed,raw),true);
+  assert.equal(verifyWebsiteLeadSignature(leadSecret,stamp,signed,Buffer.concat([raw,Buffer.from(' ')])),false);
+  assert.equal(verifyWebsiteLeadSignature(leadSecret,stamp,signed,raw,Date.now()+360000),false);
+  assert.throws(()=>parseWebsiteLead({...leadInput,honeypot:'filled'}),{status:400});
+  const lead=parseWebsiteLead(leadInput);
+  const sendLead=data=>inContext(db=>saveWebsiteLead(db,org,salesperson,data),salesperson);
+  const leads=await Promise.all([sendLead(lead),sendLead(lead)]);
+  assert.equal(leads[0].id,leads[1].id);
+  assert.equal(leads.filter(result=>result.created).length,1);
+  assert.equal(lead.landingPage,'https://example.test/landing');
+  await assert.rejects(sendLead({...lead,utmSource:'changed'}),{status:409});
+  assert.notEqual((await sendLead({...lead,submissionId:'synthetic_'+randomUUID()})).id,leads[0].id);
+  const count=await inContext(db=>db.query('SELECT count(*)::int AS num FROM city_crm.website_lead_submissions WHERE organization_id=$1',[org]),user);
+  assert.equal(count.rows[0].num,0);
+  const {dueSubscriptions,generateBillingCycle,listSubscriptions,writeSubscription}=await import('../lib/city-recurring-billing.ts');
+  const {advanceBillingDate}=await import('../lib/city-recurring-fields.ts');
+  assert.equal(advanceBillingDate('2028-01-31',1,31),'2028-02-29');
+  assert.equal(advanceBillingDate('2028-02-29',1,31),'2028-03-31');
+  const {rows:[clock]}=await owner.query(`SELECT ((now() AT TIME ZONE 'Europe/Athens')::date)::text AS today,
+    ((now() AT TIME ZONE 'Europe/Athens')::date+10)::text AS upcoming,
+    ((now() AT TIME ZONE 'Europe/Athens')::date+365)::text AS annual`);
+  const monthly={id:randomUUID(),action:'create',clientId:created,kind:'recurring',title:'Synthetic monthly',
+    total:'150',vat:'0',currency:'EUR',startsOn:clock.today,nextDueOn:clock.upcoming,months:1};
+  const domain={...monthly,id:randomUUID(),kind:'domain',title:'Synthetic domain',provider:'Example Registrar',
+    nextDueOn:clock.today,expiresOn:clock.today,months:12,total:'120'};
+  for (const service of [monthly,domain]) await inContext(db=>writeSubscription(db,org,user,service));
+  const due=await inContext(db=>dueSubscriptions(db,org));
+  assert.equal(due.length,2);
+  const generate=id=>inContext(db=>generateBillingCycle(db,org,user,id));
+  const results=await Promise.all([generate(monthly.id),generate(monthly.id)]);
+  assert.equal(results.filter(Boolean).length,1);
+  assert.equal(await generate(domain.id),true);
+  assert.equal(await generate(domain.id),false);
+  const {subscriptions:[nextMonthly]}=await inContext(db=>listSubscriptions(db,org,'monthly',0));
+  assert.equal(nextMonthly.last_due_on,clock.upcoming);
+  assert.equal(nextMonthly.next_due_on,advanceBillingDate(clock.upcoming,1,Number(clock.upcoming.slice(-2))));
+  const {subscriptions:[renewal]}=await inContext(db=>listSubscriptions(db,org,'renewals',0));
+  const plan=await workspace();
+  const renewalDue=plan.receivables.find(row=>row.agreement_id===renewal.last_agreement_id);
+  const recurringEmails=await owner.query(`SELECT q.schedule_key FROM city_crm.financial_email_queue q
+    WHERE q.organization_id=$1 AND document_id=$2 ORDER BY q.scheduled_on`,[org,renewal.last_document_id]);
+  assert.deepEqual(recurringEmails.rows.map(row=>row.schedule_key),[
+    'initial','reminder-15','reminder-7','reminder-3','reminder-1','reminder-0']);
+  await act({action:'collect',currency:'EUR',method:'bank_transfer',receivedOn:clock.today,receivableId:renewalDue.id,amount:'120'});
+  const renewalUpdate={action:'renew',id:renewal.id,version:renewal.version,expiresOn:clock.annual};
+  await inContext(db=>writeSubscription(db,org,user,renewalUpdate));
+  const {subscriptions:[renewed]}=await inContext(db=>listSubscriptions(db,org,'renewals',0));
+  assert.equal(renewed.expires_on,clock.annual);
+  assert.ok(renewed.last_renewed_at);
+  await owner.query("UPDATE city_crm.financial_email_queue SET finished_as='suppressed' WHERE organization_id=$1 AND document_id<>$2 AND finished_as IS NULL",
+    [org,renewal.last_document_id]);
+  await owner.query("UPDATE city_crm.financial_email_queue SET next_attempt_at=now()-interval '1 minute' WHERE organization_id=$1 AND document_id=$2",
+    [org,renewal.last_document_id]);
+  assert.equal((await inContext(db=>claimFinancialEmail(db,org,mailFrom))).status,'skipped');
+  const closed=await owner.query(`SELECT finished_as,last_error FROM city_crm.financial_email_queue
+    WHERE organization_id=$1 AND document_id=$2 ORDER BY scheduled_on`,[org,renewal.last_document_id]);
+  assert.ok(closed.rows.every(row=>row.finished_as==='suppressed'));
+  assert.equal(closed.rows.at(-1).last_error,'request_closed');
+  const {readFinancialOverview}=await import('../lib/city-financial-overview.ts');
+  const overview=await inContext(db=>readFinancialOverview(db,org,90));
+  assert.equal(overview.today,clock.today);
+  assert.ok(overview.upcoming.some(row=>row.title.includes('Synthetic monthly')&&row.balance_cents==='15000'));
+  assert.ok(overview.forecast.some(row=>row.currency==='EUR'&&BigInt(row.active_cents)>=15000n));
+  console.log('PASS recurring cycles, short-month anchor, unique billing, actual renewal and paid reminder suppression');
+  console.log('PASS website HMAC, stale signatures, honeypot, secure attribution and duplicate submissions');
+  console.log('PASS reconcile a verified invoice, cap allocations, unlink, exclude reversed payments, and avoid double counting');
   console.log('PASS bank confirmation, immutable PDF, nonduplicating email retry, link revocation and renewal');
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }

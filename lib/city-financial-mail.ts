@@ -5,7 +5,7 @@ import { getFinancialDocument, persistDocumentPdf, type FinancialDocument } from
 import { escapeHtml, linkUrl } from './city-payment-links';
 
 type Envelope = { from: string; to: string[]; subject: string; html: string; text: string };
-type Job = { id: string; document_id: string; recipient: string; envelope: Envelope | null; attempts: number };
+type Job = { id: string; document_id: string; recipient: string; schedule_key:string; envelope: Envelope | null; attempts: number };
 type Delivery = {
   status:'send'; jobId:string; lease:string; attempts:number; envelope:Envelope; kind:FinancialDocument['kind']; pdf:Buffer;
 } | {status:'empty'|'skipped'};
@@ -19,10 +19,11 @@ export function financialDeliveryConfig() {
   return { mode,from,apiKey,testRecipient };
 }
 
-function buildEnvelope(job:Job,document:FinancialDocument,from:string,paymentLink:string|null,testRecipient?:string):Envelope {
+function buildEnvelope(job:Job,document:FinancialDocument,from:string,paymentLink:string|null,remainingCents:string|null,testRecipient?:string):Envelope {
   const s = document.snapshot;
-  const title = document.kind==='proforma' ? s.settings.proformaTitle : s.settings.receiptTitle;
-  const money = new Intl.NumberFormat('el-GR',{style:'currency',currency:s.currency}).format(Number(s.amountCents)/100);
+  const reminder=job.schedule_key!=='initial';
+  const title = reminder ? 'Υπενθύμιση πληρωμής' : document.kind==='proforma' ? s.settings.proformaTitle : s.settings.receiptTitle;
+  const money = new Intl.NumberFormat('el-GR',{style:'currency',currency:s.currency}).format(Number(remainingCents??s.amountCents)/100);
   if (testRecipient) {
     // Test delivery can use a real test inbox. It never includes customer details, links or attachments.
     return {from,to:[testRecipient],subject:'[CITY TEST] Δοκιμή οικονομικού email',
@@ -31,7 +32,7 @@ function buildEnvelope(job:Job,document:FinancialDocument,from:string,paymentLin
   const lines = [
     'Καλησπέρα σας,',
     title+' '+document.number+(s.projectTitle?' για το έργο «'+s.projectTitle+'»':'')+'.',
-    (document.kind==='proforma'?'Αρχικό ποσό αιτήματος ':'Εισπράχθηκε ')+money+'.',
+    (document.kind==='proforma'?'Πληρωτέο υπόλοιπο ':'Εισπράχθηκε ')+money+'.',
     'Το έγγραφο επισυνάπτεται σε PDF.'
   ];
   if (s.dueOn) lines.push('Ημερομηνία λήξης '+s.dueOn.split('-').reverse().join('/')+'.');
@@ -42,9 +43,24 @@ function buildEnvelope(job:Job,document:FinancialDocument,from:string,paymentLin
   return {from,to:[job.recipient],subject:title+' '+document.number,html,text};
 }
 
+export function previewFinancialEmail(document:FinancialDocument,recipient:string|null) {
+  const envelope=buildEnvelope({id:'',document_id:'',recipient:recipient??'',schedule_key:'initial',envelope:null,attempts:0},
+    document,'',null,null);
+  return {recipient,subject:envelope.subject,text:envelope.text};
+}
+
 export async function claimFinancialEmail(db:PoolClient,org:string,from:string,testRecipient?:string):Promise<Delivery> {
+  // After downtime keep only the latest scheduled notice that is due for each document.
+  // An envelope already sent to a provider stays eligible for a same-key retry.
+  if (!testRecipient) await db.query(`
+    UPDATE city_crm.financial_email_queue old SET finished_as='suppressed',last_error='superseded'
+    WHERE old.organization_id=$1 AND old.finished_as IS NULL AND old.scheduled_on IS NOT NULL AND old.attempts=0
+      AND EXISTS (SELECT 1 FROM city_crm.financial_email_queue recent
+        WHERE recent.organization_id=old.organization_id AND recent.document_id=old.document_id
+          AND recent.scheduled_on>old.scheduled_on AND recent.next_attempt_at<=now())
+  `,[org]);
   const {rows:[job]} = await db.query<Job>(`
-    SELECT id,document_id,recipient,envelope,attempts FROM city_crm.financial_email_queue
+    SELECT id,document_id,recipient,schedule_key,envelope,attempts FROM city_crm.financial_email_queue
     WHERE organization_id=$1 AND finished_as IS NULL AND next_attempt_at<=now()
       AND (lease_until IS NULL OR lease_until<now())
       AND ($2::text IS NULL OR recipient=$2)
@@ -54,24 +70,38 @@ export async function claimFinancialEmail(db:PoolClient,org:string,from:string,t
   const doc = await getFinancialDocument(db,org,job.document_id);
   if (!doc) throw new Error('FINANCIAL_DOCUMENT_UNAVAILABLE');
   let link: string|null = null;
+  let remainingCents: string|null = null;
   if (doc.kind==='proforma' && !testRecipient) {
-    const {rows:[state]} = await db.query<{nonce:string;open:boolean;expired:boolean}>(`
+    const {rows:[state]} = await db.query<{nonce:string;remaining:string;expired:boolean;paused:boolean;cancelled:boolean;late:boolean}>(`
       SELECT link.nonce, link.revoked_at IS NOT NULL OR link.expires_at<=now() AS expired,
-        r.amount_cents>COALESCE((SELECT sum(a.amount_cents) FROM city_crm.financial_allocations a
+        COALESCE(s.state='paused' OR s.pause_pending AND EXISTS (SELECT 1 FROM city_crm.financial_bank_submissions proof
+          WHERE proof.organization_id=rq.organization_id AND proof.request_id=rq.id AND proof.state='pending'),false) AS paused,
+        COALESCE(s.state='cancelled',false) AS cancelled,
+        COALESCE(y.due_on+2<(now() AT TIME ZONE 'Europe/Athens')::date,false) AS late,
+        (r.amount_cents-COALESCE((SELECT sum(a.amount_cents) FROM city_crm.financial_allocations a
           WHERE a.organization_id=r.organization_id AND a.receivable_id=r.id AND NOT EXISTS (
             SELECT 1 FROM city_crm.financial_payments x WHERE x.organization_id=a.organization_id AND x.reversed_payment_id=a.payment_id
-          )),0) AS open
+          )),0))::text AS remaining
       FROM city_crm.financial_documents doc
       JOIN city_crm.financial_public_links link ON link.organization_id=doc.organization_id AND link.request_id=doc.request_id
       JOIN city_crm.financial_payment_requests rq ON rq.organization_id=link.organization_id AND rq.id=link.request_id
       JOIN city_crm.financial_receivables r ON r.organization_id=rq.organization_id AND r.id=rq.receivable_id
+      LEFT JOIN city_crm.financial_billing_cycles y ON y.organization_id=r.organization_id AND y.agreement_id=r.agreement_id
+      LEFT JOIN city_crm.financial_subscriptions s ON s.organization_id=y.organization_id AND s.id=y.subscription_id
       WHERE doc.organization_id=$1 AND doc.id=$2
     `,[org,doc.id]);
-    if (!state?.open || state.expired) {
+    if (!state||BigInt(state.remaining)<=BigInt(0)||state.expired||state.cancelled||state.late) {
+      const reason=state?.expired?'link_inactive':state?.cancelled?'service_cancelled':state?.late?'old_cycle':'request_closed';
       await db.query("UPDATE city_crm.financial_email_queue SET finished_as='suppressed',last_error=$3 WHERE organization_id=$1 AND id=$2",
-        [org,job.id,state?.expired?'link_inactive':'request_closed']);
+        [org,job.id,reason]);
       return {status:'skipped'};
     }
+    if (state.paused) {
+      await db.query("UPDATE city_crm.financial_email_queue SET next_attempt_at=now()+interval '1 hour',last_error='delivery_paused' WHERE organization_id=$1 AND id=$2",
+        [org,job.id]);
+      return {status:'skipped'};
+    }
+    remainingCents=state.remaining;
     link = linkUrl(state.nonce,org);
     if (!link) {
       await db.query("UPDATE city_crm.financial_email_queue SET next_attempt_at=now()+interval '10 minutes',last_error='portal_unconfigured' WHERE organization_id=$1 AND id=$2",
@@ -94,7 +124,7 @@ export async function claimFinancialEmail(db:PoolClient,org:string,from:string,t
   }
 
   // Keep the entire first envelope, so retries use the same provider idempotency key and payload.
-  const envelope = job.envelope??buildEnvelope(job,doc,from,link,testRecipient);
+  const envelope = job.envelope??buildEnvelope(job,doc,from,link,remainingCents,testRecipient);
   if (job.envelope && (testRecipient ? job.envelope.to[0]!==testRecipient||!job.envelope.subject.startsWith('[CITY TEST]')
     : job.envelope.subject.startsWith('[CITY TEST]') || (link!==null && !job.envelope.text.includes(link)))) {
     await db.query("UPDATE city_crm.financial_email_queue SET finished_as='failed',last_error='delivery_context_changed' WHERE organization_id=$1 AND id=$2",

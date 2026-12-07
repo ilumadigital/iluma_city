@@ -6,7 +6,7 @@ import { CityAccessError } from './city-tenant';
 import { decryptMydataCredentials } from './city-settings-crypto';
 
 // grossCents is the collectible amount after confirmed credits.
-type ReceiptClaim = { mark: string; clientId: string; country: string; vat: string; issuer: string; grossCents: string };
+export type ReceiptClaim = { mark: string; clientId: string; country: string; vat: string; issuer: string; grossCents: string };
 
 function signature(org: string, user: string, body: string) {
   const key = process.env.BETTER_AUTH_SECRET;
@@ -28,26 +28,34 @@ export function verifyReceiptToken(org: string, user: string, token: string) {
   return claim.expires>=Date.now()?claim:null;
 }
 
-const receiptColumns = 'invoice_mark,client_id,id,amount_cents::text AS cents,received_on::text AS received_on, ' +
-  '(voided_at IS NOT NULL) AS voided,batch_id';
-const receiptOrder = 'ORDER BY received_on DESC,created_at DESC,id';
+const receiptColumns = `invoice_mark,client_id,id,amount_cents::text AS cents,
+  received_on::text AS received_on,voided,batch_id,financial_payment_id`;
 type StoredInvoiceReceipt = InvoiceReceipt & {invoice_mark:string;client_id:string};
+const receiptProjection = (where: string) => `
+  SELECT ${receiptColumns}
+  FROM (
+    SELECT e.invoice_mark,e.client_id,e.id,e.amount_cents,e.received_on,e.created_at,
+      e.voided_at IS NOT NULL AS voided,e.batch_id,NULL::uuid AS financial_payment_id
+    FROM city_crm.invoice_receipts e WHERE e.organization_id=$1 AND ${where}
+    UNION ALL
+    SELECT e.invoice_mark,e.client_id,e.id,e.amount_cents,p.received_on,e.created_at,
+      e.voided_at IS NOT NULL OR EXISTS (SELECT 1 FROM city_crm.financial_payments x
+        WHERE x.organization_id=e.organization_id AND x.reversed_payment_id=e.payment_id),
+      NULL::uuid,e.payment_id
+    FROM city_crm.financial_invoice_allocations e
+    JOIN city_crm.financial_payments p ON p.organization_id=e.organization_id AND p.id=e.payment_id
+    WHERE e.organization_id=$1 AND ${where}
+  ) receipts
+  ORDER BY received_on DESC,created_at DESC,id
+`;
 
 export async function readInvoiceReceipts(db: PoolClient, org: string, marks: string[]) {
-  const {rows} = await db.query<StoredInvoiceReceipt>(
-    'SELECT '+receiptColumns+' FROM city_crm.invoice_receipts '+
-    'WHERE organization_id=$1 AND invoice_mark=ANY($2::text[]) '+receiptOrder,
-    [org,marks]
-  );
+  const {rows} = await db.query<StoredInvoiceReceipt>(receiptProjection('e.invoice_mark=ANY($2::text[])'),[org,marks]);
   return rows;
 }
 
 export async function readClientReceipts(db: PoolClient, org: string, clientId: string) {
-  const {rows} = await db.query<StoredInvoiceReceipt>(
-    'SELECT '+receiptColumns+' FROM city_crm.invoice_receipts '+
-    'WHERE organization_id=$1 AND client_id=$2 '+receiptOrder,
-    [org,clientId]
-  );
+  const {rows} = await db.query<StoredInvoiceReceipt>(receiptProjection('e.client_id=$2'),[org,clientId]);
   return rows;
 }
 

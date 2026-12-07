@@ -8,6 +8,10 @@ on:
       - "lib/city-financial-*.ts"
       - "lib/city-bank-transfers.ts"
       - "lib/city-payment-links.ts"
+      - "lib/city-invoice-reconciliation.ts"
+      - "lib/city-invoice-receipts.ts"
+      - "lib/city-website-leads.ts"
+      - "lib/city-recurring-*.ts"
       - ".github/workflows/crm-db.yml"
   workflow_dispatch:
 permissions:

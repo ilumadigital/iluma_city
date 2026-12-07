@@ -98,7 +98,7 @@ jobs:
           scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             db/migrations/0012_city_receipt_batches.sql \
             "root@$DEPLOY_HOST:/opt/iluma-city-private/0012_city_receipt_batches.sql"
-          for financial in 0013_city_financial_core.sql 0014_city_financial_documents.sql 0015_city_bank_transfers.sql; do
+          for financial in 0013_city_financial_core.sql 0014_city_financial_documents.sql 0015_city_bank_transfers.sql 0016_city_invoice_reconciliation.sql 0017_city_website_leads.sql 0018_city_recurring_billing.sql; do
             scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
               "db/migrations/$financial" "root@$DEPLOY_HOST:/opt/iluma-city-private/$financial"
             ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
@@ -474,7 +474,10 @@ jobs:
           for mapping in \
             0013_city_financial_core:financial_changes \
             0014_city_financial_documents:financial_email_queue \
-            0015_city_bank_transfers:financial_bank_file_views; do
+            0015_city_bank_transfers:financial_bank_file_views \
+            0016_city_invoice_reconciliation:financial_invoice_allocations \
+            0017_city_website_leads:website_lead_submissions \
+            0018_city_recurring_billing:financial_billing_cycles; do
             migration_file="/opt/iluma-city-private/${mapping%%:*}.sql"
             schema_marker="${mapping#*:}"
             test -s "$migration_file"
@@ -490,14 +493,15 @@ jobs:
             fi
           done
           financial_ok="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc "
-            SELECT count(*)=13 AND bool_and(relrowsecurity AND relforcerowsecurity
+            SELECT count(*)=17 AND bool_and(relrowsecurity AND relforcerowsecurity
               AND has_table_privilege('city_crm_app',oid,'SELECT')
               AND NOT has_table_privilege('city_crm_app',oid,'DELETE'))
             FROM pg_class WHERE relnamespace='city_crm'::regnamespace AND relkind='r' AND relname IN (
               'financial_agreements','financial_receivables','financial_payment_requests','financial_payments',
               'financial_allocations','financial_changes','financial_document_settings','financial_documents',
               'financial_public_links','financial_email_queue','financial_bank_accounts',
-              'financial_bank_submissions','financial_bank_file_views')")"
+              'financial_bank_submissions','financial_bank_file_views','financial_invoice_allocations','website_lead_submissions',
+              'financial_subscriptions','financial_billing_cycles')")"
           [ "$financial_ok" = t ] || { echo 'STOP: financial DB security check failed'; exit 1; }
           deploy_started=0
           rollback() {

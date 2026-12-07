@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { FinancialAction } from './city-financial-actions';
 import type { FinancialAgreement, FinancialPayment, FinancialReceivable, FinancialTotals } from './city-financial-types';
-import { createDocument, type DocumentFields } from './city-financial-documents';
+import type { FinancialAgreementInput } from './city-financial-fields';
+import { createDocument, readDocumentSettings, type DocumentFields, type FinancialDocument } from './city-financial-documents';
 import { linkUrl, paymentPortalConfig } from './city-payment-links';
 import { CityAccessError } from './city-tenant';
 
@@ -33,7 +34,7 @@ const receivableFields = `
   (SELECT id FROM city_crm.financial_documents WHERE organization_id=r.organization_id AND request_id=q.id) AS document_id,
   (SELECT COALESCE(mail.finished_as,'queued') FROM city_crm.financial_email_queue mail
     JOIN city_crm.financial_documents doc ON doc.organization_id=mail.organization_id AND doc.id=mail.document_id
-    WHERE doc.organization_id=r.organization_id AND doc.request_id=q.id) AS email_status,
+    WHERE doc.organization_id=r.organization_id AND doc.request_id=q.id AND mail.schedule_key='initial') AS email_status,
   COALESCE((SELECT sum(a.amount_cents) FROM live a WHERE a.receivable_id=r.id),0)::text AS paid_cents`;
 
 const paymentFields = `
@@ -41,7 +42,7 @@ const paymentFields = `
   (SELECT id FROM city_crm.financial_documents WHERE organization_id=p.organization_id AND payment_id=p.id) AS document_id,
   (SELECT COALESCE(mail.finished_as,'queued') FROM city_crm.financial_email_queue mail
     JOIN city_crm.financial_documents doc ON doc.organization_id=mail.organization_id AND doc.id=mail.document_id
-    WHERE doc.organization_id=p.organization_id AND doc.payment_id=p.id) AS email_status,
+    WHERE doc.organization_id=p.organization_id AND doc.payment_id=p.id AND mail.schedule_key='initial') AS email_status,
   EXISTS (SELECT 1 FROM city_crm.financial_payments x WHERE x.organization_id=p.organization_id
     AND x.reversed_payment_id=p.id) AS reversed,
   COALESCE((SELECT sum(a.amount_cents) FROM city_crm.financial_allocations a
@@ -187,6 +188,26 @@ function proportionateVat(total: bigint,vat: bigint,offset: bigint,amount: bigin
   return roundedShare(offset+amount)-roundedShare(offset);
 }
 
+export async function previewAgreementProforma(db:PoolClient,org:string,user:string,input:FinancialAgreementInput) {
+  const identity=await documentContext({db,org,user,clientId:input.clientId},null);
+  if (!identity) throw new CityAccessError(404,'Ο πελάτης δεν βρέθηκε.');
+  const template=await readDocumentSettings(db,org);
+  const item=input.draftPlan[0];
+  const amount=BigInt(item.amountCents);
+  const vat=proportionateVat(BigInt(input.totalCents),BigInt(input.vatCents),BigInt(0),amount);
+  const document:FinancialDocument={
+    id:'preview',kind:'proforma',number:'ΠΡΟΕΠΙΣΚΟΠΗΣΗ',pdf:null,
+    snapshot:{
+      clientName:identity.clientName,clientDetails:identity.clientDetails,
+      projectTitle:input.title,itemLabel:item.label,itemDescription:item.description,dueOn:item.dueOn,
+      receivedOn:null,method:null,transactionReference:null,currency:input.currency,
+      amountCents:item.amountCents,netCents:String(amount-vat),vatCents:String(vat),
+      issuedAt:new Date().toISOString(),settingsVersion:template.version,settings:template.configuration
+    }
+  };
+  return {document,recipient:input.recipientEmail??identity.clientEmail};
+}
+
 async function issueRequest(context: Context, receivableId: string) {
   const {db,org,clientId} = context;
   const receivable = await getReceivable(context,receivableId);
@@ -205,8 +226,8 @@ async function issueRequest(context: Context, receivableId: string) {
   });
   await db.query(`
     INSERT INTO city_crm.financial_public_links (organization_id,request_id,expires_at)
-    VALUES ($1,$2,now()+interval '60 days')
-  `,[org,request.id]);
+    VALUES ($1,$2,GREATEST(now()+interval '60 days',($3::date + time '00:00') AT TIME ZONE 'Europe/Athens'+interval '30 days'))
+  `,[org,request.id,receivable.due_on]);
   return request.id;
 }
 

@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { applyFinancialAction, dueFinancialInstallments } from '@/lib/city-financial-db';
 import { claimFinancialEmail, financialDeliveryConfig, finishFinancialEmail, sendFinancialEmail } from '@/lib/city-financial-mail';
+import { dueSubscriptions, generateBillingCycle } from '@/lib/city-recurring-billing';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 
 export const runtime = 'nodejs';
@@ -21,7 +22,13 @@ export async function POST(req:NextRequest) {
   const orgId = process.env.CITY_FINANCIAL_AUTOMATION_ORG;
   if (!workerAuthorized(req) || process.env.CITY_CRM_ENABLED!=='true' || !actor || !orgId)
     return json({error:'Not found'},404);
+  if (process.env.CITY_FINANCIAL_AUTOMATIONS_PAUSED==='true') return json({paused:true});
   try {
+    let cycles=0;
+    const dueServices = await withCityTenant(actor,orgId,'finance',dueSubscriptions);
+    for (const service of dueServices) {
+      if (await withCityTenant(actor,orgId,'finance',(db,org)=>generateBillingCycle(db,org,actor,service.id))) cycles++;
+    }
     const due = await withCityTenant(actor,orgId,'finance',dueFinancialInstallments);
     let activated = 0;
     for (const row of due) {
@@ -35,13 +42,13 @@ export async function POST(req:NextRequest) {
       }
     }
     const delivery = financialDeliveryConfig();
-    if (!delivery) return json({activated,delivery:'disabled'});
+    if (!delivery) return json({activated,cycles,delivery:'disabled'});
     const job = await withCityTenant(actor,orgId,'finance',(db,org)=>
       claimFinancialEmail(db,org,delivery.from,delivery.testRecipient));
-    if (job.status!=='send') return json({activated,delivery:job.status});
+    if (job.status!=='send') return json({activated,cycles,delivery:job.status});
     const result = await sendFinancialEmail(orgId,job,delivery.apiKey);
     await withCityTenant(actor,orgId,'finance',(db,org)=>finishFinancialEmail(db,org,job,result));
-    return json({activated,delivery:result.ok?'sent':result.retry?'retry':'failed'});
+    return json({activated,cycles,delivery:result.ok?'sent':result.retry?'retry':'failed'});
   } catch {
     return json({error:'Worker unavailable'},503);
   }
