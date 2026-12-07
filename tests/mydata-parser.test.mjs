@@ -124,3 +124,15 @@ assert.deepEqual(allocateReceipt(6500n,balances).allocations.map(x=>[x.invoice.m
   [['1',5000n],['2',1500n]]);
 assert.equal(allocateReceipt(13000n,balances).remainder,1000n);
 assert.deepEqual(allocateReceipt(100n,[{balance:0n},...balances]).allocations.map(x=>x.cents),[100n]);
+
+const {parseReceiptCsv,parseReceiptSheet} = await import('../lib/city-receipt-import.ts');
+const csv=parseReceiptCsv('\uFEFFΜΑΡΚ;Ποσό;Ημερομηνία είσπραξης;Αναφορά\r\n1234567;30,25;7/12/2026;"Πληρωμή;1"');
+assert.deepEqual(parseReceiptSheet(csv).rows,[{
+  line:2,mark:'1234567',amount:'30,25',receivedOn:'2026-12-07',reference:'Πληρωμή;1'
+}]);
+const sheet=parseReceiptSheet([['mark','amount','date'],[1234567,20.25,new Date('2026-12-01T00:00:00Z')],
+  [1000000000000000,40,'2026-12-01'],['1234568',40,'31/11/2026']]);
+assert.equal(sheet.rows[0].receivedOn,'2026-12-01');
+assert.deepEqual(sheet.rejected.map(row=>row.line),[3,4]);
+assert.throws(()=>parseReceiptSheet([['name','amount']]),/ΜΑΡΚ/);
+console.log('PASS: receipt import CSV and Excel columns, date validation, decimal amounts and long MARK checks');

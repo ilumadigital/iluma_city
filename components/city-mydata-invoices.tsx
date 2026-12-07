@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { CityMydataIssuerSetting } from './city-mydata-issuer-setting';
 import { CityInvoiceReceipts } from './city-invoice-receipts';
 import { CityBatchReceipt } from './city-batch-receipt';
+import { CityReceiptImport } from './city-receipt-import';
 import { receiptCents, receivedCents, type InvoiceReceipt, type InvoiceReceipts } from '@/lib/city-receipt-amounts';
 import { billingVatKey, customerVatOptions, isIssuedBy, selectIssuedInvoices, summarizeBilledInvoices, type BillingClient,
   type MydataSource, type PeriodInvoice } from '@/lib/mydata-client-matches';
@@ -79,6 +80,7 @@ function InvoiceList({clientId}:{clientId:string}) {
   const [data,setData] = useState<Preview|null>(null);
   const [busy,setBusy] = useState(true);
   const [error,setError] = useState('');
+  const [importNotice,setImportNotice] = useState('');
   const linkedClient = followLink ? data?.clients.find(client=>client.id===clientId) : undefined;
   const invalidLink = Boolean(data && followLink && !linkedClient);
   const typed = linkedClient?.name ?? query;
@@ -92,6 +94,11 @@ function InvoiceList({clientId}:{clientId:string}) {
   const rows = data && !invalidLink && !(buyer && !data.issuer_vat) ? (buyer && data.issuer_vat
     ? selectIssuedInvoices(data.invoices,data.issuer_vat,buyer) : data.invoices).slice().reverse() : [];
   const clientsByVat = new Map((data?.clients??[]).map(client=>[billingVatKey(client.vat_country,client.vat_number),client]));
+  const importBuyers=new Map((data?.invoices??[]).flatMap(invoice=>{
+    if (!data?.receipts?.[invoice.mark] || !invoice.counterpart_country || !invoice.counterpart_vat) return [];
+    const client=clientsByVat.get(billingVatKey(invoice.counterpart_country,invoice.counterpart_vat));
+    return client?[[invoice.mark,client.name] as const]:[];
+  }));
   const complete = Boolean(data && Object.values(data.sources).every(source=>source.complete && source.skipped===0));
   const totals = filtering && complete ? summarizeBilledInvoices(rows) : null;
   const eligible = filtering ? [...rows].reverse().flatMap(row=>{
@@ -223,6 +230,7 @@ function InvoiceList({clientId}:{clientId:string}) {
       </form>}
       {busy&&<p role="status">Ανάκτηση παραστατικών…</p>}
       {error&&<p role="alert">{error}</p>}
+      {importNotice&&<p role="status">{importNotice}</p>}
       {data&&<>
         {(['transmitted','received'] as const).map(source=>{
           const status = data.sources[source];
@@ -236,6 +244,10 @@ function InvoiceList({clientId}:{clientId:string}) {
           <p>Όρισε μία φορά το ΑΦΜ της εταιρείας σου για να συνδεθούν τα εξερχόμενα με πελάτες.</p>
           <CityMydataIssuerSetting onSaved={vat=>setData(current=>current?{...current,issuer_vat:vat}:current)}/>
         </div>}
+        {!invalidLink&&data.issuer_vat&&data.receipts&&<CityReceiptImport receipts={data.receipts} buyers={importBuyers} onImported={count=>{
+          setImportNotice('Καταχωρίστηκαν '+count+' εισπράξεις.');
+          setVersion(value=>value+1);
+        }}/>}
         {totals&&totals.count>0&&<div className="metrics"
           style={{marginTop:16,gridTemplateColumns:'repeat(auto-fit,minmax(min(150px,100%),1fr))'}}>
           <div className="metric"><span className="eyebrow">ΚΑΘΑΡΗ ΑΞΙΑ</span><strong>{formatCents(totals.net)}</strong></div>
