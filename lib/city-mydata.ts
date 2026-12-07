@@ -23,6 +23,7 @@ function transportError(error: unknown, status: number | null = null): MydataRea
 export async function fetchMydataPage(args:{
   mark:string; dateFrom?:string; dateTo?:string; invoiceType?:'5.1'; deadline?:number;
   source?:keyof typeof AADE_URLS;
+  counterpartVat?:string;
   continuation?:{nextPartitionKey:string;nextRowKey:string}
 }, credentials:MydataCredentials):Promise<MydataPage> {
   const marker=mark(args.mark);
@@ -38,6 +39,10 @@ export async function fetchMydataPage(args:{
         throw new Error('INVALID_DATE');
       url.searchParams.set(name,value);
     }
+  }
+  if (args.counterpartVat) {
+    if (!/^[A-Z0-9]{2,32}$/.test(args.counterpartVat)) throw new Error('INVALID_COUNTERPART_VAT');
+    url.searchParams.set('counterVatNumber',args.counterpartVat);
   }
   if (args.invoiceType === '5.1') url.searchParams.set('invType',args.invoiceType);
   if (args.continuation) {
@@ -59,7 +64,7 @@ export async function fetchMydataPage(args:{
   }
   if (response.status===204) return {
     invoices:[],cancellations:[],continuation:null,
-    total_invoice_elements:0,skipped_invoice_elements:0,unreadable_credit_elements:0
+    total_invoice_elements:0,skipped_invoice_elements:0,unreadable_credit_elements:0,unreadable_invoice_elements:0
   };
   if (!response.ok) {
     void response.body?.cancel().catch(() => {});

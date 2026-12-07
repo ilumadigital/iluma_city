@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { CityAuthGate } from '@/components/city-auth-gate';
 import { CityLeads } from '@/components/city-leads';
 import { CityClients } from '@/components/city-clients';
+import { CityClientPage } from '@/components/city-client-page';
 import { CityMydataInvoices } from '@/components/city-mydata-invoices';
 import { CitySettings } from '@/components/city-settings';
 import { CityQuickLog } from '@/components/city-quick-log';
@@ -16,10 +17,10 @@ function Badge({children,tone='neutral'}:{children:ReactNode;tone?:string}){retu
 function Metric({label,value,detail,tone}:{label:string;value:string;detail?:string;tone?:string}){return <div className="metric"><span className="eyebrow">{label}</span><strong className={tone?'tone-'+tone:''}>{value}</strong>{detail&&<small>{detail}</small>}</div>}
 function Panel({title,subtitle,children}:{title:string;subtitle?:string;children:ReactNode}){return <section className="panel"><header><h2>{title}</h2>{subtitle&&<p>{subtitle}</p>}</header><div className="panel-body">{children}</div></section>}
 const events=[{day:18,time:'11:00',client:'Urban Lab',reason:'Discovery meeting'},{day:19,time:'13:30',client:'Atlas Clinic',reason:'Design review'},{day:20,time:'17:00',client:'North Studio',reason:'Proposal'}];
-export function Workspace({active}:{active:ModuleSlug}){
- return <CityAuthGate><WorkspaceContent active={active}/></CityAuthGate>;
+export function Workspace({active,clientId}:{active:ModuleSlug;clientId?:string}){
+ return <CityAuthGate><WorkspaceContent active={active} clientId={clientId}/></CityAuthGate>;
 }
-function WorkspaceContent({active}:{active:ModuleSlug}){
+function WorkspaceContent({active,clientId}:{active:ModuleSlug;clientId?:string}){
  const [dark,setDark]=useState(false);
  const [cards,setCards]=useState(initialCards);
  const [tasks,setTasks]=useState(initialTasks);
@@ -35,11 +36,11 @@ function WorkspaceContent({active}:{active:ModuleSlug}){
   </aside>
   <div className="page"><header className="toolbar"><div className="breadcrumb">ILUMA <span>/</span> <b>{current.label}</b></div><div className="toolbar-actions"><Badge tone={['leads','quick-log','clients','settings'].includes(active)?'green':'amber'}>{['leads','quick-log','clients'].includes(active)?'CRM · DATABASE':'PREVIEW · SAMPLE DATA'}</Badge><button className="button-icon" onClick={()=>setDark(!dark)} aria-label="Toggle dark mode">{dark?'☀':'☾'}</button><Link className="button button-outline" href="/security">🔐 2FA</Link><button className="button button-outline" type="button" onClick={() => { void authClient.signOut().then(() => { window.location.assign("/login"); }); }}>Έξοδος</button><a className="button button-outline" href="https://backstage.iluma.gr" target="_blank" rel="noopener noreferrer">↗ BackStage</a></div></header>
   <main className="canvas">
-   <div className="headline"><div><span className="eyebrow">ILUMA CITY / {current.group.toUpperCase()}</span><h1>{active==='home'?'Your city, at a glance.':current.label}</h1><p>{active==='home'?'One workspace for everything happening at ILUMA.' :['leads','quick-log','clients'].includes(active)?'Πραγματικά δεδομένα με ασφαλή αποθήκευση':'Original ILUMA interface · functional preview'}</p></div><span className="date">18 NOVEMBER 2026 · V0.1</span></div>
+   {!clientId&&<div className="headline"><div><span className="eyebrow">ILUMA CITY / {current.group.toUpperCase()}</span><h1>{active==='home'?'Your city, at a glance.':current.label}</h1><p>{active==='home'?'One workspace for everything happening at ILUMA.' :['leads','quick-log','clients'].includes(active)?'Πραγματικά δεδομένα με ασφαλή αποθήκευση':'Original ILUMA interface · functional preview'}</p></div><span className="date">18 NOVEMBER 2026 · V0.1</span></div>}
    {active==='home'&&<><div className="metrics four"><Metric label="NEW PROJECTS" value={euro(3430)} detail="This month"/><Metric label="RECEIVED" value={euro(5210)} detail="Payments collected" tone="green"/><Metric label="TO COLLECT" value={euro(1810)} detail="Open balances" tone="red"/><Metric label="ACTIVE CLIENTS" value="24" detail="Across current projects"/></div><div className="split"><Panel title="Today’s priorities" subtitle="The tasks that matter right now"><div className="activity"><Badge tone="red">HIGH</Badge> Follow up with overdue balances</div><div className="activity"><Badge tone="amber">UPCOMING</Badge> 3 meetings on the calendar</div><div className="activity"><Badge tone="green">READY</Badge> 2 websites awaiting review</div></Panel><Panel title="Upcoming meetings" subtitle="Calendar · next three days">{events.map(e=><div className="activity" key={e.client}><b>{e.day}/11 · {e.time}</b><span>{e.client}<small>{e.reason}</small></span></div>)}</Panel></div><div className="split"><Panel title="Production overview" subtitle="Projects per stage"><div className="stage-stats">{stageOrder.map(stage=><div key={stage}><small>{stage}</small><b>{cards.filter(c=>c.stage===stage).length}</b></div>)}</div></Panel><Panel title="Fast access" subtitle="Frequent ILUMA workflows"><div className="fast-links">{['quick-log','callbacks','board','remaining'].map(slug=><Link key={slug} href={'/'+slug}>{modules.find(m=>m.slug===slug)?.label} <span>↗</span></Link>)}</div></Panel></div></>}
    {active==='quick-log'&&<CityQuickLog/>}
    {active==='leads'&&<CityLeads/>}
-   {active==='clients'&&<CityClients/>}
+   {active==='clients'&&(clientId?<CityClientPage id={clientId}/>:<CityClients/>)}
    {active==='invoices'&&<CityMydataInvoices/>}
    {active==='settings'&&<CitySettings/>}
    {active==='board'&&<><div className="metrics four"><Metric label="PIPELINE VALUE" value={euro(cards.reduce((a,c)=>a+c.amount,0))}/><Metric label="ACTIVE CARDS" value={String(cards.length)}/><Metric label="WAITING PAYMENT" value={euro(cards.filter(c=>c.stage==='Waiting payment').reduce((a,c)=>a+c.amount,0))} tone="red"/><Metric label="PAID" value={String(cards.filter(c=>c.stage==='Paid').length)} tone="green"/></div><div className="panel board-hint"><span>Drag cards between stages. Preview changes are not saved.</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search clients…" aria-label="Search board"/></div><div className="kanban">{stageOrder.map(stage=><div className="lane" key={stage} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const id=e.dataTransfer.getData('text/plain');if(id)moveCard(id,stage)}}><div className="lane-title"><b>{stage}</b><span>{matches.filter(c=>c.stage===stage).length}</span></div>{matches.filter(c=>c.stage===stage).map(card=><article key={card.id} className="job" draggable onDragStart={e=>e.dataTransfer.setData('text/plain',card.id)}><strong>{card.name}</strong><small>{card.service}</small><div className="job-meta"><b>{euro(card.amount)}</b><span>{card.due}</span></div>{card.priority&&<Badge tone="red">{card.priority}</Badge>}</article>)}</div>)}</div></>}

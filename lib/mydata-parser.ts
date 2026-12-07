@@ -57,6 +57,7 @@ export type MydataPage = {
   continuation: { nextPartitionKey: string; nextRowKey: string } | null;
   total_invoice_elements: number; skipped_invoice_elements: number;
   unreadable_credit_elements: number;
+  unreadable_invoice_elements: number;
 };
 
 function isObj(input: unknown): input is Node {
@@ -161,9 +162,11 @@ export function parseRequestedDoc(value: unknown): MydataPage {
   const seen = new Set<string>();
   const invoices: MydataInvoice[] = [];
   let unreadableCredits = 0;
+  let unreadableInvoices = 0;
   for (const raw of invoicesRaw) {
     const invoice = parseInvoice(raw);
     if (!invoice) {
+      unreadableInvoices++;
       const type = text(obj(obj(raw).invoiceHeader).invoiceType);
       if (!type || type === '5.1') unreadableCredits++;
       continue;
@@ -188,7 +191,8 @@ export function parseRequestedDoc(value: unknown): MydataPage {
     continuation:pk && rk?{nextPartitionKey:pk,nextRowKey:rk}:null,
     total_invoice_elements:invoicesRaw.length,
     skipped_invoice_elements:invoicesRaw.length-invoices.length,
-    unreadable_credit_elements:unreadableCredits
+    unreadable_credit_elements:unreadableCredits,
+    unreadable_invoice_elements:unreadableInvoices
   };
 }
 

@@ -168,6 +168,41 @@ assert.equal(relations.credits.has('87661'),false);
 assert.deepEqual(relations.creditsByInvoice.get(original.mark).map(row=>row.mark),['87654']);
 console.log('PASS: correlated MARK decoding and credit eligibility by issuer, buyer, status and reference count');
 
+const {buildClientStatement,statementAmount,statementPageSize}=await import('../lib/city-client-statement.ts');
+const olderInvoices=Array.from({length:20},(_,i)=>({
+  ...charged,mark:String(i+100),issue_date:'2022-01-03',net:'1',vat:'0',gross:'1'
+}));
+const statementInput={
+  invoices:[...olderInvoices,charged,{...linked,issue_date:'2026-12-05',net:'-20',vat:'-4',gross:'-24'}],
+  asOf:'2026-12-07',issuerVat:charged.issuer_vat,complete:true,notice:null,
+  receipts:[
+    {invoice_mark:charged.mark,id:'first',cents:'4000',received_on:'2026-12-01',voided:false},
+    {invoice_mark:charged.mark,id:'voided',cents:'5000',received_on:'2026-12-02',voided:true},
+    {invoice_mark:charged.mark,id:'future',cents:'100',received_on:'2026-12-08',voided:false},
+    {invoice_mark:'8',id:'unlinked',cents:'1000',received_on:'2022-01-04',voided:false}
+  ]
+};
+const statement=buildClientStatement(statementInput);
+assert.equal(statement.documents.length,22);
+assert.equal(statement.documents[0].mark,linked.mark);
+assert.equal(statement.documents[1].remaining,6000n);
+assert.equal(statement.documents[1].paid,4000n);
+assert.equal(statement.documents.slice(0,statementPageSize).length,20);
+assert.equal(statement.documents.slice(statementPageSize).length,2);
+assert.equal(statement.documents.at(-1).date,'2022-01-03');
+assert.equal(statement.billed,12000n);
+assert.equal(statement.received,5000n);
+assert.equal(statement.outstanding,8000n);
+assert.equal(statement.review,1);
+assert.equal(statement.movements.find(row=>row.id==='future').future,true);
+assert.equal(statementAmount('-24.01'),-2401n);
+const partialStatement=buildClientStatement({...statementInput,complete:false});
+assert.equal(partialStatement.outstanding,null);
+assert.equal(partialStatement.billed,null);
+assert.equal(partialStatement.received,5000n);
+assert.equal(repeated.unreadable_invoice_elements,2);
+console.log('PASS: all-history customer statement, 20-row window, credits, unmatched receipts, voids, future entries and partial totals');
+
 const {calculateMydataCollectibles}=await import('../lib/mydata-client-matches.ts');
 const laterCredit={...linked,issue_date:'2026-12-05',gross:'-30.01'};
 const anotherCredit={...laterCredit,mark:'87662',gross:'20.00'};

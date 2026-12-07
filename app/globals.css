@@ -33,3 +33,20 @@ button:disabled{opacity:.42;cursor:not-allowed}
 .footnote{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);margin-top:24px;padding-top:20px;color:var(--muted);font-size:10px;letter-spacing:.4px}
 @media(max-width:1100px){.sidebar{width:202px;flex-basis:202px}.canvas{padding:24px 20px}.metrics{grid-template-columns:repeat(2,1fr)}.task-columns{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:740px){.shell{display:block}.sidebar{height:auto;min-height:0;width:100%;position:relative}.identity{padding:13px 18px}.sidebar-nav{display:flex;overflow:auto;padding:4px 10px}.sidebar-nav nav{display:flex;align-items:center;margin:0}.nav-heading,.profile{display:none}.nav-link{white-space:nowrap;padding:10px}.toolbar{height:56px;padding:0 15px}.toolbar .badge{display:none}.canvas{padding:22px 13px}.headline{align-items:flex-start}.date{display:none}.split{grid-template-columns:1fr}.metrics{gap:8px}.metric{padding:13px}.metric strong{font-size:20px}.stage-stats{grid-template-columns:repeat(2,1fr)}.calendar{gap:3px}.day{min-height:58px;padding:4px}.event{font-size:8px;padding:3px}.footnote{flex-direction:column}.task-columns{grid-template-columns:1fr}.bars{overflow:auto}.bar{min-width:50px}}
+
+.city-client-title{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:15px 0}
+.city-client-title h1,.city-client-title p{margin:0}
+.city-client-actions{display:flex;gap:8px;flex-wrap:wrap}
+.city-statement-totals{display:flex;gap:12px 28px;flex-wrap:wrap;margin:16px 0}
+.city-statement-totals dt{font-size:.875rem}
+.city-statement-totals dd{margin:4px 0 0;font-weight:700}
+.city-client-print{display:none}
+@media print{
+  .shell:has(.city-client-print){display:block;min-height:0;background:#fff;color:#000;font-family:Arial,sans-serif}
+  .shell:has(.city-client-print) :is(.sidebar,.toolbar,.footnote,.city-client-screen){display:none!important}
+  .shell:has(.city-client-print) .canvas{padding:0;max-width:none}
+  .city-client-print{display:block;color:#000}
+  .city-client-print thead{display:table-header-group}
+  .city-client-print tr{break-inside:avoid}
+  .city-client-print th,.city-client-print td{white-space:normal;padding:5px;border-bottom:1px solid #ccc;color:#000}
+}

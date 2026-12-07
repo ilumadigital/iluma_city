@@ -216,7 +216,7 @@ export function CityClients() {
             <table><thead><tr><th>Πελάτης</th><th>Επικοινωνία</th><th>Πόλη</th><th>Leads</th><th>Ενέργειες</th></tr></thead>
               <tbody>{visible.length?visible.map(client=><Fragment key={client.id}>
                 <tr>
-                  <td><b>{client.name}</b>{client.vat_number&&<small style={{display:'block'}}>
+                  <td><Link href={'/clients/'+client.id}><b>{client.name}</b></Link>{client.vat_number&&<small style={{display:'block'}}>
                     {['ΑΦΜ',client.vat_country,client.vat_number].filter(Boolean).join(' ')}
                   </small>}
                   {client.registry_data&&<details><summary>{client.registry_source==='gemi'?'Στοιχεία ΓΕΜΗ':'Στοιχεία VIES'}</summary>
@@ -227,10 +227,9 @@ export function CityClients() {
                   <td>{client.linked_leads}</td>
                   <td>
                     <div style={{display:'flex',gap:7,flexWrap:'wrap'}}>
-                      {data.vat_lookup&&client.vat_country&&client.vat_number&&
-                        <Link className="button button-outline" href={'/invoices?client='+encodeURIComponent(client.id)}>
-                          Τιμολόγια
-                        </Link>}
+                      <Link className="button button-outline" href={'/clients/'+client.id}>
+                        Καρτέλα
+                      </Link>
                       {data.vat_lookup&&client.vat_number&&!vatLookup&&<button type="button"
                         className="button button-outline"
                         onClick={()=>setVatLookup({country:client.vat_country??'',vat:client.vat_number!})}>
