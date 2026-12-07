@@ -95,9 +95,12 @@ jobs:
           scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             db/migrations/0011_city_invoice_receipts.sql \
             "root@$DEPLOY_HOST:/opt/iluma-city-private/0011_city_invoice_receipts.sql"
+          scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            db/migrations/0012_city_receipt_batches.sql \
+            "root@$DEPLOY_HOST:/opt/iluma-city-private/0012_city_receipt_batches.sql"
           ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             "root@$DEPLOY_HOST" \
-            'chmod 600 /opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql /opt/iluma-city-private/0004_city_activity_crud_audit.sql /opt/iluma-city-private/0005_city_leads_crud_audit.sql /opt/iluma-city-private/0006_city_clients_crud.sql /opt/iluma-city-private/0007_city_integration_settings.sql /opt/iluma-city-private/0008_city_client_billing_profiles.sql /opt/iluma-city-private/0009_city_client_vat_checks.sql /opt/iluma-city-private/0010_city_client_registry_import.sql /opt/iluma-city-private/0011_city_invoice_receipts.sql'
+            'chmod 600 /opt/iluma-city-private/0003_city_lead_status_and_quick_log.sql /opt/iluma-city-private/0004_city_activity_crud_audit.sql /opt/iluma-city-private/0005_city_leads_crud_audit.sql /opt/iluma-city-private/0006_city_clients_crud.sql /opt/iluma-city-private/0007_city_integration_settings.sql /opt/iluma-city-private/0008_city_client_billing_profiles.sql /opt/iluma-city-private/0009_city_client_vat_checks.sql /opt/iluma-city-private/0010_city_client_registry_import.sql /opt/iluma-city-private/0011_city_invoice_receipts.sql /opt/iluma-city-private/0012_city_receipt_batches.sql'
       - name: Install myDATA read-only Compose overlay
         env:
           DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
@@ -155,6 +158,7 @@ jobs:
           migration9=/opt/iluma-city-private/0009_city_client_vat_checks.sql
           migration10=/opt/iluma-city-private/0010_city_client_registry_import.sql
           migration11=/opt/iluma-city-private/0011_city_invoice_receipts.sql
+          migration12=/opt/iluma-city-private/0012_city_receipt_batches.sql
           app=iluma-city-private-app-1
           db=iluma-city-private-db-1
           test "$(id -u)" -eq 0
@@ -445,6 +449,21 @@ jobs:
           verified11="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
             "SELECT relrowsecurity AND relforcerowsecurity AND has_table_privilege('city_crm_runtime',oid,'SELECT') AND has_column_privilege('city_crm_runtime',oid,'amount_cents','INSERT') AND has_column_privilege('city_crm_runtime',oid,'voided_at','UPDATE') AND NOT has_column_privilege('city_crm_runtime',oid,'amount_cents','UPDATE') AND NOT has_table_privilege('city_crm_runtime',oid,'DELETE') FROM pg_class WHERE oid=to_regclass('city_crm.invoice_receipts')")"
           [ "$verified11" = t ] || { echo 'STOP: receipts DB security check failed'; exit 1; }
+          test -s "$migration12"
+          migration12_exists="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT to_regclass('city_crm.city_invoice_receipts_batch_mark') IS NOT NULL")"
+          if [ "$migration12_exists" = f ]; then
+            install -d -m 700 /root/iluma-city-db-backups
+            backup12="/root/iluma-city-db-backups/iluma_city_pre_0012_$(date -u +%Y%m%dT%H%M%SZ).dump"
+            (umask 077; docker exec "$db" pg_dump -U city_user -d iluma_city -Fc > "$backup12")
+            test -s "$backup12"
+            docker exec -i "$db" pg_restore -l < "$backup12" >/dev/null
+            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U city_user -d iluma_city < "$migration12"
+            echo 'CITY RECEIPTS MIGRATION 0012: APPLIED'
+          fi
+          verified12="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
+            "SELECT has_column_privilege('city_crm_runtime','city_crm.invoice_receipts','batch_id','INSERT') AND NOT has_column_privilege('city_crm_runtime','city_crm.invoice_receipts','batch_id','UPDATE')")"
+          [ "$verified12" = t ] || { echo 'STOP: grouped receipt DB security check failed'; exit 1; }
           deploy_started=0
           rollback() {
             status=$?

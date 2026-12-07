@@ -2,6 +2,8 @@ import 'server-only';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { InvoiceReceipt } from './city-receipt-amounts';
+import { CityAccessError } from './city-tenant';
+import { decryptMydataCredentials } from './city-settings-crypto';
 
 type ReceiptClaim = { mark: string; clientId: string; country: string; vat: string; issuer: string; grossCents: string };
 
@@ -28,9 +30,25 @@ export function verifyReceiptToken(org: string, user: string, token: string) {
 export async function readInvoiceReceipts(db: PoolClient, org: string, marks: string[]) {
   const {rows} = await db.query<InvoiceReceipt & {invoice_mark:string;client_id:string}>(
     'SELECT invoice_mark,client_id,id,amount_cents::text AS cents,received_on::text AS received_on, ' +
-    '(voided_at IS NOT NULL) AS voided FROM city_crm.invoice_receipts ' +
+    '(voided_at IS NOT NULL) AS voided,batch_id FROM city_crm.invoice_receipts ' +
     'WHERE organization_id=$1 AND invoice_mark=ANY($2::text[]) ORDER BY received_on DESC,created_at DESC,id',
     [org,marks]
   );
   return rows;
+}
+
+export async function assertReceiptIdentity(db: PoolClient, org: string, claim: ReceiptClaim) {
+  const {rows:[current]}=await db.query<{encrypted_payload:string}>(
+    "SELECT encrypted_payload FROM city_crm.integration_credentials WHERE organization_id=$1 AND provider='mydata'",
+    [org]
+  );
+  if (!current || decryptMydataCredentials(org,current.encrypted_payload).issuerVat!==claim.issuer)
+    throw new CityAccessError(409,'Άλλαξε το ΑΦΜ εκδότη. Ανανέωσε τα παραστατικά.');
+  const customer=await db.query(
+    'SELECT 1 FROM city_crm.client_billing_profiles b JOIN city_crm.clients c ON ' +
+    'c.organization_id=b.organization_id AND c.id=b.client_id WHERE b.organization_id=$1 AND ' +
+    'b.client_id=$2 AND b.vat_country=$3 AND b.vat_number=$4 AND c.deleted_at IS NULL',
+    [org,claim.clientId,claim.country,claim.vat]
+  );
+  if (!customer.rowCount) throw new CityAccessError(409,'Ο πελάτης ή το ΑΦΜ τιμολόγησης άλλαξε.');
 }

@@ -10,7 +10,7 @@ const today = ()=>new Intl.DateTimeFormat('sv-SE',{
 }).format(new Date());
 
 export function CityInvoiceReceipts({mark,gross,receipts,onSaved}:{
-  mark:string; gross:string; receipts:InvoiceReceipts; onSaved:(entries:InvoiceReceipt[])=>void;
+  mark:string; gross:string; receipts:InvoiceReceipts; onSaved:(entries:Record<string,InvoiceReceipt[]>)=>void;
 }) {
   const [form,setForm]=useState<{id:string;amount:string;date:string}|null>(null);
   const [busy,setBusy]=useState(false);
@@ -31,10 +31,26 @@ export function CityInvoiceReceipts({mark,gross,receipts,onSaved}:{
       });
       const result=await response.json() as {entries?:InvoiceReceipt[];error?:string};
       if (!response.ok || !result.entries) throw new Error(result.error||'Η καταχώριση δεν ολοκληρώθηκε.');
-      onSaved(result.entries);
+      onSaved({[mark]:result.entries});
       setForm(null);
     } catch (caught) {
       setError(caught instanceof Error?caught.message:'Η καταχώριση δεν ολοκληρώθηκε.');
+    } finally {setBusy(false);}
+  }
+
+  async function voidBatch(id:string) {
+    if (busy || !window.confirm('Να ακυρωθεί η κοινή είσπραξη σε όλα τα τιμολόγιά της;')) return;
+    setBusy(true);setError('');
+    try {
+      const response=await fetch('/api/city/mydata/receipts/batch',{
+        method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'void',id})
+      });
+      const result=await response.json() as {entries?:Record<string,InvoiceReceipt[]>;error?:string};
+      if (!response.ok||!result.entries) throw new Error(result.error||'Η ακύρωση δεν ολοκληρώθηκε.');
+      onSaved(result.entries);
+    } catch (caught) {
+      setError(caught instanceof Error?caught.message:'Η ακύρωση δεν ολοκληρώθηκε.');
     } finally {setBusy(false);}
   }
 
@@ -70,9 +86,12 @@ export function CityInvoiceReceipts({mark,gross,receipts,onSaved}:{
       <summary>Ιστορικό εισπράξεων</summary>
       <ul>{receipts.entries.map(entry=><li key={entry.id}>
         {entry.received_on} · {money(BigInt(entry.cents))}
+        {entry.batch_id?' · Κοινή είσπραξη':''}
         {entry.voided?' · Ακυρωμένη':<button type="button" className="button button-outline" disabled={busy}
-          onClick={()=>{if (window.confirm('Να ακυρωθεί αυτή η καταχώριση είσπραξης;'))
-            void send({action:'void',id:entry.id});}}>Ακύρωση είσπραξης</button>}
+          onClick={()=>{
+            if (entry.batch_id) void voidBatch(entry.batch_id);
+            else if (window.confirm('Να ακυρωθεί αυτή η καταχώριση είσπραξης;')) void send({action:'void',id:entry.id});
+          }}>{entry.batch_id?'Ακύρωση κοινής είσπραξης':'Ακύρωση είσπραξης'}</button>}
       </li>)}</ul>
     </details>}
     {error&&<p role="alert">{error}</p>}

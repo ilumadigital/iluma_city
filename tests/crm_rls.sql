@@ -15,6 +15,7 @@ CREATE ROLE city_crm_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCRE
 \i db/migrations/0009_city_client_vat_checks.sql
 \i db/migrations/0010_city_client_registry_import.sql
 \i db/migrations/0011_city_invoice_receipts.sql
+\i db/migrations/0012_city_receipt_batches.sql
 
 -- Regression: the production release preflight must check the actual
 -- least-privilege column INSERT grants, never demand table-wide INSERT.
@@ -876,3 +877,30 @@ END $$;
 COMMIT;
 RESET ROLE;
 \echo PASS: invoice receipt immutability, admin access and void history
+
+SET ROLE city_crm_runtime;
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-owner',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+INSERT INTO city_crm.invoice_receipts (organization_id,id,client_id,invoice_mark,amount_cents,received_on,created_by,batch_id)
+SELECT organization_id,'b5078bd1-c4a9-425b-aaaa-0a0a4d8c9982',id,'10002',3500,'2026-12-01','alpha-owner',
+ 'b5078bd1-c4a9-425b-aaaa-0a0a4d8c9980'
+FROM city_crm.clients WHERE idempotency_key='test-billing-client-b';
+DO $$
+BEGIN
+ BEGIN
+  INSERT INTO city_crm.invoice_receipts (organization_id,id,client_id,invoice_mark,amount_cents,received_on,created_by,batch_id)
+  SELECT organization_id,'b5078bd1-c4a9-425b-aaaa-0a0a4d8c9983',client_id,invoice_mark,amount_cents,received_on,created_by,batch_id
+  FROM city_crm.invoice_receipts WHERE invoice_mark='10002';
+  RAISE EXCEPTION 'Duplicate batch allocation accepted';
+ EXCEPTION WHEN unique_violation THEN NULL;
+ END;
+ BEGIN
+  UPDATE city_crm.invoice_receipts SET batch_id=NULL WHERE invoice_mark='10002';
+  RAISE EXCEPTION 'Receipt group was changed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+COMMIT;
+RESET ROLE;
+\echo PASS: grouped allocations are unique and retain their batch identity
