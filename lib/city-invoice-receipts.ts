@@ -28,12 +28,25 @@ export function verifyReceiptToken(org: string, user: string, token: string) {
   return claim.expires>=Date.now()?claim:null;
 }
 
+const receiptColumns = 'invoice_mark,client_id,id,amount_cents::text AS cents,received_on::text AS received_on, ' +
+  '(voided_at IS NOT NULL) AS voided,batch_id';
+const receiptOrder = 'ORDER BY received_on DESC,created_at DESC,id';
+type StoredInvoiceReceipt = InvoiceReceipt & {invoice_mark:string;client_id:string};
+
 export async function readInvoiceReceipts(db: PoolClient, org: string, marks: string[]) {
-  const {rows} = await db.query<InvoiceReceipt & {invoice_mark:string;client_id:string}>(
-    'SELECT invoice_mark,client_id,id,amount_cents::text AS cents,received_on::text AS received_on, ' +
-    '(voided_at IS NOT NULL) AS voided,batch_id FROM city_crm.invoice_receipts ' +
-    'WHERE organization_id=$1 AND invoice_mark=ANY($2::text[]) ORDER BY received_on DESC,created_at DESC,id',
+  const {rows} = await db.query<StoredInvoiceReceipt>(
+    'SELECT '+receiptColumns+' FROM city_crm.invoice_receipts '+
+    'WHERE organization_id=$1 AND invoice_mark=ANY($2::text[]) '+receiptOrder,
     [org,marks]
+  );
+  return rows;
+}
+
+export async function readClientReceipts(db: PoolClient, org: string, clientId: string) {
+  const {rows} = await db.query<StoredInvoiceReceipt>(
+    'SELECT '+receiptColumns+' FROM city_crm.invoice_receipts '+
+    'WHERE organization_id=$1 AND client_id=$2 '+receiptOrder,
+    [org,clientId]
   );
   return rows;
 }

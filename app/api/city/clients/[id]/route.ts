@@ -84,6 +84,34 @@ async function change(req:NextRequest,context:{params:Promise<{id:string}>},acti
   } catch(error) { return fail(error); }
 }
 
+export async function GET(req:NextRequest,context:{params:Promise<{id:string}>}) {
+  if (process.env.CITY_CRM_ENABLED !== 'true') return json({error:'CRM disabled'},503);
+  try {
+    const userId=await getVerifiedCityUserId(req);
+    if (!userId) return json({error:'Unauthorized'},401);
+    const {id}=await context.params;
+    if (!uuidRe.test(id)) return json({error:'Invalid Client ID'},400);
+    const profile=await withCityTenant(userId,req.headers.get('x-city-organization-id'),'read',
+      async (db,org,role) => {
+        const {rows:[client]}=await db.query(
+          'SELECT c.id,c.name,c.email,c.phone,c.city,c.notes,c.backstage_reference,c.created_at,'+
+          ' b.vat_country,b.vat_number,b.timologio_customer_code,b.billing_address,b.registry_source,b.registry_data'+
+          ' FROM city_crm.clients c LEFT JOIN city_crm.client_billing_profiles b'+
+          ' ON b.organization_id=c.organization_id AND b.client_id=c.id'+
+          ' WHERE c.organization_id=$1 AND c.id=$2 AND c.deleted_at IS NULL',
+          [org,id]
+        );
+        if (!client) throw new CityAccessError(404,'Ο πελάτης δεν είναι διαθέσιμος.');
+        const {rows:leads}=await db.query(
+          'SELECT id,company_name FROM city_crm.leads WHERE organization_id=$1 AND client_id=$2 AND deleted_at IS NULL ORDER BY company_name,id',
+          [org,id]
+        );
+        return {client,leads,financeAvailable:role==='owner'||role==='admin'};
+      });
+    return json(profile);
+  } catch (error) { return fail(error); }
+}
+
 export async function PUT(req:NextRequest,context:{params:Promise<{id:string}>}) {
   return change(req,context,'edit');
 }

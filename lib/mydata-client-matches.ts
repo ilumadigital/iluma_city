@@ -80,7 +80,7 @@ export function calculateMydataCollectibles(rows: PeriodInvoice[], issuer: strin
 
 export async function collectMydataPages(first: MydataPage,
   next: (cursor: NonNullable<MydataPage['continuation']>) => Promise<MydataPage>,
-  deadline: number) {
+  deadline: number, options?: { pageLimit: number; keepPartial: boolean }) {
   const invoices = new Map<string, MydataInvoice>();
   const cancellations = new Map<string, string>();
   const visited = new Set<string>();
@@ -88,11 +88,13 @@ export async function collectMydataPages(first: MydataPage,
   let pageCount = 0;
   let excludedMalformed = 0;
   let unreadableCredits = 0;
+  let unreadableInvoices = 0;
   let complete = false;
   for (;;) {
     pageCount++;
     excludedMalformed += page.skipped_invoice_elements;
     unreadableCredits += page.unreadable_credit_elements ?? 0;
+    unreadableInvoices += page.unreadable_invoice_elements ?? 0;
     for (const invoice of page.invoices) {
       if (!invoices.has(invoice.mark)) invoices.set(invoice.mark, invoice);
       if (invoice.cancelled_by_mark) cancellations.set(invoice.mark, invoice.cancelled_by_mark);
@@ -103,11 +105,16 @@ export async function collectMydataPages(first: MydataPage,
       break;
     }
     const key = JSON.stringify(page.continuation);
-    if (visited.has(key) || pageCount >= 8 || Date.now() >= deadline) break;
+    if (visited.has(key) || pageCount >= (options?.pageLimit ?? 8) || Date.now() >= deadline) break;
     visited.add(key);
-    page = await next(page.continuation);
+    try {
+      page = await next(page.continuation);
+    } catch (error) {
+      if (!options?.keepPartial) throw error;
+      break;
+    }
   }
-  return { invoices: [...invoices.values()], cancellations, pageCount, complete, excludedMalformed, unreadableCredits };
+  return { invoices: [...invoices.values()], cancellations, pageCount, complete, excludedMalformed, unreadableCredits, unreadableInvoices };
 }
 
 function byDateAndMark(a: MydataInvoice, b: MydataInvoice) {

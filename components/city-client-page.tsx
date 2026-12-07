@@ -1,0 +1,209 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { CityRegistryDetails } from './city-vat-lookup';
+import { buildClientStatement, statementAmount, statementMoney, statementPageSize,
+  type ClientStatement } from '@/lib/city-client-statement';
+import { isBillableInvoice } from '@/lib/mydata-client-matches';
+import type { VatLookupResult } from '@/lib/city-vat-fields';
+
+type ClientProfile = {
+  client:{
+    name:string;email:string|null;phone:string|null;city:string|null;notes:string|null;backstage_reference:string|null;
+    vat_country:string|null;vat_number:string|null;billing_address:string|null;timologio_customer_code:string|null;
+    registry_source:string|null;registry_data:VatLookupResult|null;
+  };
+  leads:{id:string;company_name:string}[];
+  financeAvailable:boolean;
+};
+type Statement=ReturnType<typeof buildClientStatement>;
+type FinanceTab='documents'|'movements'|'receipts';
+const tabs = {documents:'Εκδοθέντα παραστατικά',movements:'Όλες οι κινήσεις',receipts:'Εισπράξεις',details:'Στοιχεία πελάτη'} as const;
+type Tab=keyof typeof tabs;
+const greekDate=(date:string)=>date.split('-').reverse().join('/');
+const isCredit=(type:string)=>type==='5.1'||type==='5.2';
+
+async function readJson<T>(url:string,signal:AbortSignal):Promise<T> {
+  const reply=await fetch(url,{credentials:'same-origin',cache:'no-store',signal});
+  const data=await reply.json();
+  if (!reply.ok) throw new Error(data.error||'Η ανάκτηση απέτυχε.');
+  return data as T;
+}
+
+function Identity({profile}:{profile:ClientProfile}) {
+  const {client,leads}=profile;
+  const fields=[
+    ['ΑΦΜ',[client.vat_country,client.vat_number].filter(Boolean).join(' ')],
+    ['Κωδικός timologio',client.timologio_customer_code],
+    ['Διεύθυνση τιμολόγησης',client.billing_address],['Πόλη',client.city],
+    ['Email',client.email],['Τηλέφωνο',client.phone],['BackStage',client.backstage_reference],
+    ['Συνδεδεμένα leads',leads.map(lead=>lead.company_name).join(', ')],['Σημειώσεις',client.notes]
+  ];
+  return <>
+    <dl>{fields.filter(([,value])=>value).map(([label,value])=><div key={label} style={{marginBottom:10}}>
+      <dt><strong>{label}</strong></dt><dd style={{margin:0,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{value}</dd>
+    </div>)}</dl>
+    {client.registry_data&&<details><summary>{client.registry_source==='gemi'?'Στοιχεία ΓΕΜΗ':'Στοιχεία VIES'}</summary>
+      <CityRegistryDetails result={client.registry_data}/>
+    </details>}
+  </>;
+}
+
+function Summary({statement}:{statement:Statement}) {
+  return <>
+    <dl className="city-statement-totals">
+      <div><dt>Τιμολογήθηκε μετά τα πιστωτικά</dt><dd>{statementMoney(statement.billed)}</dd></div>
+      <div><dt>Καταχωρισμένες εισπράξεις</dt><dd>{statementMoney(statement.received)}</dd></div>
+      <div><dt>{statement.review?'Υπόλοιπο ελεγμένων τιμολογίων':'Υπόλοιπο'}</dt><dd>{statementMoney(statement.outstanding)}</dd></div>
+    </dl>
+    {statement.review>0&&<p role="status">Προς έλεγχο {statement.review} ΜΑΡΚ.
+      {statement.excess>BigInt(0)&&' Πλεόνασμα είσπραξης '+statementMoney(statement.excess)+'.'}
+    </p>}
+  </>;
+}
+
+function Documents({rows}:{rows:Statement['documents']}) {
+  return <table>
+    <thead><tr><th>Έκδοση</th><th>Παραστατικό</th><th>ΜΑΡΚ</th><th>Καθαρή</th><th>ΦΠΑ</th><th>Σύνολο</th>
+      <th>Συμψηφισμός</th><th>Εισπράξεις</th><th>Υπόλοιπο</th></tr></thead>
+    <tbody>{rows.map(row=>{
+      const {invoice}=row;
+      return <tr key={row.mark}>
+        <td>{greekDate(row.date)}</td><td>{row.label}
+          {isCredit(invoice.invoice_type)&&<small>Πιστωτικό</small>}
+          {invoice.cancelled_by_mark&&<small>Ακυρωμένο</small>}
+          {row.review&&<small>Προς έλεγχο</small>}
+        </td><td>{row.mark}</td>
+        <td>{statementMoney(statementAmount(invoice.net))}</td>
+        <td>{statementMoney(statementAmount(invoice.vat))}</td>
+        <td><strong>{statementMoney(statementAmount(invoice.gross))}</strong></td>
+        <td>{row.credit ? statementMoney(row.credit) : '—'}</td>
+        <td>{row.paid ? statementMoney(row.paid) : '—'}</td>
+        <td>{row.remaining!==null&&row.remaining<BigInt(0)?'Πλεόνασμα '+statementMoney(-row.remaining):statementMoney(row.remaining)}</td>
+      </tr>;
+    })}</tbody>
+  </table>;
+}
+
+function Movements({rows}:{rows:Statement['movements']}) {
+  return <table>
+    <thead><tr><th>Ημερομηνία</th><th>Κίνηση</th><th>Παραστατικό</th><th>ΜΑΡΚ</th><th>Ποσό</th><th>Κατάσταση</th></tr></thead>
+    <tbody>{rows.map(row=>{
+      if (row.kind==='receipt') return <tr key={'receipt-'+row.id}>
+        <td>{greekDate(row.date)}</td><td>{row.batch_id?'Κοινή είσπραξη':'Είσπραξη'}</td><td>{row.label??'—'}</td>
+        <td>{row.mark}</td><td>{statementMoney(BigInt(row.cents))}</td>
+        <td>{row.voided?'Ακυρωμένη':row.future?'Μελλοντική ημερομηνία':!row.label?'Προς έλεγχο':'Καταχωρισμένη'}</td>
+      </tr>;
+      const {invoice}=row;
+      return <tr key={'document-'+row.mark}>
+        <td>{greekDate(row.date)}</td><td>{isCredit(invoice.invoice_type)?'Πιστωτικό':isBillableInvoice(invoice)?'Τιμολόγιο':'Παραστατικό'}</td>
+        <td>{row.label}</td><td>{row.mark}</td><td>{statementMoney(statementAmount(invoice.gross))}</td>
+        <td>{invoice.cancelled_by_mark?'Ακυρωμένο':row.review?'Προς έλεγχο':'Εκδόθηκε'}</td>
+      </tr>;
+    })}</tbody>
+  </table>;
+}
+
+function PrintStatement({profile,data,statement}:{profile:ClientProfile;data:ClientStatement;statement:Statement}) {
+  const {client}=profile;
+  return <section className="city-client-print" aria-label="Εκτυπώσιμη καρτέλα">
+    <p>ILUMA DIGITAL · ΑΦΜ {data.issuerVat}</p>
+    <h1>Καρτέλα πελάτη</h1>
+    <h2>{client.name}</h2>
+    <p>ΑΦΜ {[client.vat_country,client.vat_number].filter(Boolean).join(' ')}
+      {client.billing_address&&' · '+client.billing_address}</p>
+    <p>Κινήσεις έως {greekDate(data.asOf)}</p>
+    <Summary statement={statement}/>
+    <Movements rows={statement.movements.filter(row=>row.kind!=='receipt'||!row.future).slice().reverse()}/>
+    <p>Πηγή παραστατικών myDATA · Εισπράξεις από τις καταχωρίσεις στο ILUMA CITY.</p>
+  </section>;
+}
+
+export function CityClientPage({id}:{id:string}) {
+  const [profile,setProfile]=useState<ClientProfile|null>(null);
+  const [data,setData]=useState<ClientStatement|null>(null);
+  const [error,setError]=useState('');
+  const [financeError,setFinanceError]=useState('');
+  const [tab,setTab]=useState<Tab>('documents');
+  const [limit,setLimit]=useState(statementPageSize);
+  const [version,setVersion]=useState(0);
+
+  useEffect(()=>{
+    const controller=new AbortController();
+    const base='/api/city/clients/'+encodeURIComponent(id);
+    const {signal}=controller;
+    setError('');setFinanceError('');setData(null);
+    async function load() {
+      try {
+        const profile=await readJson<ClientProfile>(base,signal);
+        if (signal.aborted) return;
+        setProfile(profile);
+        if (!profile.financeAvailable) return;
+        try {
+          const statement=await readJson<ClientStatement>(base+'/statement',signal);
+          if (!signal.aborted) setData(statement);
+        } catch (error) {
+          if (!signal.aborted) setFinanceError(error instanceof Error?error.message:'Η ανάκτηση κινήσεων απέτυχε.');
+        }
+      } catch (error) {
+        if (!signal.aborted) setError(error instanceof Error?error.message:'Η ανάκτηση πελάτη απέτυχε.');
+      }
+    }
+    void load();
+    return ()=>controller.abort();
+  },[id,version]);
+
+  const statement=data?buildClientStatement(data):null;
+  const financeTab:FinanceTab=tab==='details'?'documents':tab;
+  const rows=statement?.[financeTab]??[];
+  const eligibleToPrint=!!(profile?.financeAvailable&&statement&&data?.complete&&!financeError&&!error);
+
+  return <>
+    <div className="city-client-screen">
+      <Link href="/clients">← Πελατολόγιο</Link>
+      {error&&<p role="alert">{error} <button type="button" className="button button-outline"
+        onClick={()=>setVersion(value=>value+1)}>Ανανέωση</button></p>}
+      {!profile&&!error&&<p role="status">Φόρτωση πελάτη…</p>}
+      {profile&&!error&&<>
+        <header className="city-client-title">
+          <div><h1>{profile.client.name}</h1>
+            {profile.client.vat_number&&<p>ΑΦΜ {profile.client.vat_country} {profile.client.vat_number}</p>}
+          </div>
+          {profile.financeAvailable&&<div className="city-client-actions">
+            <Link href={'/invoices?client='+encodeURIComponent(id)} className="button button-outline">Διαχείριση εισπράξεων</Link>
+            <button type="button" className="button button-green" disabled={!eligibleToPrint}
+              onClick={()=>window.print()}>Εκτύπωση καρτέλας / PDF</button>
+          </div>}
+        </header>
+        <section className="panel"><div className="panel-body">
+          {profile.financeAvailable&&<div role="group" aria-label="Προβολή καρτέλας" className="city-client-actions">
+            {Object.entries(tabs).map(([key,label])=><button type="button" key={key}
+              className={'button '+(tab===key?'button-green':'button-outline')} aria-pressed={tab===key}
+              onClick={()=>{setTab(key as Tab);setLimit(statementPageSize);}}>{label}</button>)}
+          </div>}
+          {(!profile.financeAvailable||tab==='details')?<Identity profile={profile}/>:<>
+            {financeError&&<p role="alert">{financeError}</p>}
+            {data?.notice&&<p role="status">{data.notice}</p>}
+            {(financeError||data?.notice)&&<button type="button" className="button button-outline"
+              onClick={()=>setVersion(value=>value+1)}>Ανανέωση</button>}
+            {!data&&!financeError&&<p role="status">Ανάκτηση κινήσεων πελάτη…</p>}
+            {statement&&<>
+              <Summary statement={statement}/>
+              <div className="scroll-x">
+                {rows.length>0&&(financeTab==='documents'?<Documents rows={statement.documents.slice(0,limit)}/>:
+                  <Movements rows={statement[financeTab].slice(0,limit)}/>)}
+              </div>
+              {!rows.length&&(data?.complete||financeTab==='receipts')&&<p role="status">
+                {financeTab==='documents'?'Δεν βρέθηκαν εκδοθέντα παραστατικά.':'Δεν υπάρχουν καταχωρισμένες κινήσεις για την προβολή.'}
+              </p>}
+              {rows.length>limit&&<button type="button" className="button button-outline" style={{marginTop:12}}
+                onClick={()=>setLimit(value=>value+statementPageSize)}>Φόρτωση περισσότερων</button>}
+            </>}
+          </>}
+        </div></section>
+      </>}
+    </div>
+    {eligibleToPrint&&profile&&data&&statement&&<PrintStatement profile={profile} data={data} statement={statement}/>}
+  </>;
+}
