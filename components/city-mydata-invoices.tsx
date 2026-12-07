@@ -4,6 +4,8 @@ import { Suspense, useEffect, useState, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { CityMydataIssuerSetting } from './city-mydata-issuer-setting';
+import { CityInvoiceReceipts } from './city-invoice-receipts';
+import { receiptCents, receivedCents, type InvoiceReceipts } from '@/lib/city-receipt-amounts';
 import { billingVatKey, customerVatOptions, isIssuedBy, selectIssuedInvoices, summarizeBilledInvoices, type BillingClient,
   type MydataSource, type PeriodInvoice } from '@/lib/mydata-client-matches';
 
@@ -13,6 +15,7 @@ type Preview = {
   clients: BillingClient[];
   sources: Record<MydataSource, ReadStatus>;
   issuer_vat:string|null;
+  receipts?:Record<string,InvoiceReceipts>;
 };
 const sourceLabels = { transmitted:'Δικές μας διαβιβάσεις', received:'Διαβιβάσεις τρίτων' };
 const rowsPerPage = 30;
@@ -90,6 +93,20 @@ function InvoiceList({clientId}:{clientId:string}) {
   const clientsByVat = new Map((data?.clients??[]).map(client=>[billingVatKey(client.vat_country,client.vat_number),client]));
   const complete = Boolean(data && Object.values(data.sources).every(source=>source.complete && source.skipped===0));
   const totals = filtering && complete ? summarizeBilledInvoices(rows) : null;
+  const receiptsSummary = {received:BigInt(0),remaining:BigInt(0),unchecked:0};
+  if (filtering && complete) {
+    for (const row of rows) {
+      const ledger=data?.receipts?.[row.mark];
+      const gross=receiptCents(row.gross);
+      if (!ledger?.token || !gross) continue;
+      const paid=receivedCents(ledger.entries);
+      if (paid===BigInt(0)) receiptsSummary.unchecked++;
+      else {
+        receiptsSummary.received+=paid;
+        if (gross>paid) receiptsSummary.remaining+=gross-paid;
+      }
+    }
+  }
 
   useEffect(()=>{
     const controller = new AbortController();
@@ -207,12 +224,19 @@ function InvoiceList({clientId}:{clientId:string}) {
         </div>}
         {filtering&&!complete&&<p role="status">Τα σύνολα θα εμφανιστούν όταν η ανάκτηση επιστρέψει πλήρη και αναγνώσιμα στοιχεία.</p>}
         {totals&&totals.count>0&&<p><small>Συνήθη τιμολόγια πώλησης και υπηρεσιών μείον πιστωτικά, εκτός ακυρωμένων.</small></p>}
+        {filtering&&complete&&(receiptsSummary.received>BigInt(0)||receiptsSummary.unchecked>0)&&<p>
+          <strong>Εισπράξεις {formatCents(receiptsSummary.received)}</strong>
+          {' · '}Υπόλοιπο από τιμολόγια με καταχώριση {formatCents(receiptsSummary.remaining)}
+          {receiptsSummary.unchecked>0&&' · Εκκρεμεί έλεγχος σε '+receiptsSummary.unchecked+' τιμολόγια'}
+        </p>}
+        {filtering&&<p><small>Τα υπόλοιπα ανά τιμολόγιο βασίζονται στις εισπράξεις που καταχωρίστηκαν στο CITY.
+          Τα πιστωτικά εμφανίζονται στο σύνολο τιμολόγησης.</small></p>}
         <p role="status">{rows.length} {filtering?'παραστατικά προς τον επιλεγμένο λήπτη':'παραστατικά περιόδου'}.
           {Object.values(data.sources).some(s=>s.skipped>0)&&' Η ΑΑΔΕ επέστρεψε και μη αναγνώσιμες ή διπλές εγγραφές.'}</p>
         <div className="scroll-x" style={{marginTop:12}}>
           <table>
             <thead><tr><th>Πηγή</th><th>Ημερομηνία</th><th>Παραστατικό</th><th>Εκδότης</th><th>Λήπτης</th><th>Πελάτης CITY</th>
-              <th>Καθαρή</th><th>ΦΠΑ</th><th>Σύνολο</th><th>ΜΑΡΚ</th></tr></thead>
+              <th>Καθαρή</th><th>ΦΠΑ</th><th>Σύνολο</th><th>ΜΑΡΚ</th>{filtering&&<th>Εισπράξεις</th>}</tr></thead>
             <tbody>{rows.length ? rows.slice(page*rowsPerPage,(page+1)*rowsPerPage).map(item=>{
               const issued = Boolean(data.issuer_vat&&isIssuedBy(item,data.issuer_vat));
               const client = issued&&item.counterpart_country&&item.counterpart_vat
@@ -231,7 +255,13 @@ function InvoiceList({clientId}:{clientId:string}) {
                 : issued ? 'Χωρίς αντιστοίχιση' : '—'}</td>
               <td>{amount.format(Number(item.net))}</td><td>{amount.format(Number(item.vat))}</td>
               <td><b>{amount.format(Number(item.gross))}</b></td><td>{item.mark}</td>
-            </tr>;}) : <tr><td colSpan={10}>{invalidLink || (buyer&&!data.issuer_vat) ? '—' : filtering
+              {filtering&&<td>{data.receipts?.[item.mark] ?
+                <CityInvoiceReceipts mark={item.mark} gross={item.gross} receipts={data.receipts[item.mark]}
+                  onSaved={entries=>setData(current=>{
+                    const prior=current?.receipts?.[item.mark];
+                    return current&&prior ? {...current,receipts:{...current.receipts,[item.mark]:{...prior,entries}}} : current;
+                  })}/> : '—'}</td>}
+            </tr>;}) : <tr><td colSpan={filtering?11:10}>{invalidLink || (buyer&&!data.issuer_vat) ? '—' : filtering
               ? 'Δεν βρέθηκαν παραστατικά από το δικό σου ΑΦΜ προς το επιλεγμένο ΑΦΜ λήπτη.'
               : 'Δεν εμφανίστηκαν παραστατικά για αυτό το διάστημα.'}</td></tr>}</tbody>
           </table>

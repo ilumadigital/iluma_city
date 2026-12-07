@@ -14,6 +14,7 @@ CREATE ROLE city_crm_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCRE
 \i db/migrations/0008_city_client_billing_profiles.sql
 \i db/migrations/0009_city_client_vat_checks.sql
 \i db/migrations/0010_city_client_registry_import.sql
+\i db/migrations/0011_city_invoice_receipts.sql
 
 -- Regression: the production release preflight must check the actual
 -- least-privilege column INSERT grants, never demand table-wide INSERT.
@@ -825,3 +826,53 @@ END $$;
 COMMIT;
 RESET ROLE;
 \echo PASS: registry import can enrich an organization client without minting a timologio code
+
+SET ROLE city_crm_runtime;
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-owner',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+INSERT INTO city_crm.invoice_receipts (organization_id,id,client_id,invoice_mark,amount_cents,received_on,created_by)
+SELECT organization_id,'b5078bd1-c4a9-425b-aaaa-0a0a4d8c9981',id,'10001',5000,'2026-12-01','alpha-owner'
+FROM city_crm.clients WHERE idempotency_key='test-billing-client-b';
+DO $$
+BEGIN
+ IF (SELECT count(*) FROM city_crm.invoice_receipts)<>1 THEN RAISE EXCEPTION 'Missing receipt'; END IF;
+ BEGIN
+  UPDATE city_crm.invoice_receipts SET amount_cents=1;
+  RAISE EXCEPTION 'Receipt amount was edited';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ BEGIN
+  DELETE FROM city_crm.invoice_receipts;
+  RAISE EXCEPTION 'Receipt was deleted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+COMMIT;
+
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-sales',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+DO $$
+BEGIN
+ IF EXISTS (SELECT 1 FROM city_crm.invoice_receipts) THEN RAISE EXCEPTION 'Receipt data exposed to sales'; END IF;
+ UPDATE city_crm.invoice_receipts SET voided_at=now(),voided_by='alpha-sales';
+ IF FOUND THEN RAISE EXCEPTION 'Sales voided a receipt'; END IF;
+END $$;
+COMMIT;
+
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-owner',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+DO $$
+BEGIN
+ UPDATE city_crm.invoice_receipts SET voided_at=now(),voided_by='alpha-owner';
+ IF NOT FOUND THEN RAISE EXCEPTION 'Owner could not void receipt'; END IF;
+ UPDATE city_crm.invoice_receipts SET voided_at=NULL,voided_by=NULL;
+ IF FOUND THEN RAISE EXCEPTION 'Voided receipt was reopened'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM city_crm.invoice_receipts WHERE amount_cents=5000 AND voided_by='alpha-owner')
+ THEN RAISE EXCEPTION 'Receipt audit data is missing'; END IF;
+END $$;
+COMMIT;
+RESET ROLE;
+\echo PASS: invoice receipt immutability, admin access and void history
