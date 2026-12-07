@@ -117,3 +117,10 @@ assert.equal(receivedCents([
   {id:'second',cents:'99',received_on:'2026-12-03',voided:false},
 ]),3600n);
 console.log('PASS: receipt precision, invalid amounts and cancelled receipt exclusion');
+
+const {allocateReceipt} = await import('../lib/city-receipt-amounts.ts');
+const balances=[{mark:'1',balance:5000n},{mark:'2',balance:4000n},{mark:'3',balance:3000n}];
+assert.deepEqual(allocateReceipt(6500n,balances).allocations.map(x=>[x.invoice.mark,x.cents]),
+  [['1',5000n],['2',1500n]]);
+assert.equal(allocateReceipt(13000n,balances).remainder,1000n);
+assert.deepEqual(allocateReceipt(100n,[{balance:0n},...balances]).allocations.map(x=>x.cents),[100n]);

@@ -111,8 +111,8 @@ export async function GET(req:NextRequest) {
         const marks=Object.keys(receipts);
         if (marks.length) {
           const entries=await withCityTenant(userId,stored.organization_id,'read',(db,org)=>readInvoiceReceipts(db,org,marks));
-          for (const {invoice_mark,id,cents,received_on,voided} of entries)
-            receipts[invoice_mark].entries.push({id,cents,received_on,voided});
+          for (const {invoice_mark,id,cents,received_on,voided,batch_id} of entries)
+            receipts[invoice_mark].entries.push({id,cents,received_on,voided,batch_id});
         }
       }
       return json({

@@ -5,7 +5,8 @@ import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { CityMydataIssuerSetting } from './city-mydata-issuer-setting';
 import { CityInvoiceReceipts } from './city-invoice-receipts';
-import { receiptCents, receivedCents, type InvoiceReceipts } from '@/lib/city-receipt-amounts';
+import { CityBatchReceipt } from './city-batch-receipt';
+import { receiptCents, receivedCents, type InvoiceReceipt, type InvoiceReceipts } from '@/lib/city-receipt-amounts';
 import { billingVatKey, customerVatOptions, isIssuedBy, selectIssuedInvoices, summarizeBilledInvoices, type BillingClient,
   type MydataSource, type PeriodInvoice } from '@/lib/mydata-client-matches';
 
@@ -93,6 +94,14 @@ function InvoiceList({clientId}:{clientId:string}) {
   const clientsByVat = new Map((data?.clients??[]).map(client=>[billingVatKey(client.vat_country,client.vat_number),client]));
   const complete = Boolean(data && Object.values(data.sources).every(source=>source.complete && source.skipped===0));
   const totals = filtering && complete ? summarizeBilledInvoices(rows) : null;
+  const eligible = filtering ? [...rows].reverse().flatMap(row=>{
+    const ledger=data?.receipts?.[row.mark],gross=receiptCents(row.gross);
+    if (!ledger?.token||!gross) return [];
+    const balance=gross-receivedCents(ledger.entries);
+    if (balance<=BigInt(0)) return [];
+    const label=[row.series,row.serial].filter(Boolean).join(' / ')||'ΜΑΡΚ '+row.mark;
+    return [{mark:row.mark,label,date:row.issue_date,balance,token:ledger.token}];
+  }) : [];
   const receiptsSummary = {received:BigInt(0),remaining:BigInt(0),unchecked:0};
   if (filtering && complete) {
     for (const row of rows) {
@@ -137,6 +146,17 @@ function InvoiceList({clientId}:{clientId:string}) {
   function choose(client:BillingClient) {
     setFollowLink(false);
     setSelection(client);setQuery(client.name);setOpen(false);setActive(-1);setPage(0);
+  }
+
+  function applyReceipts(entries:Record<string,InvoiceReceipt[]>) {
+    setData(current=>{
+      if (!current?.receipts) return current;
+      const receipts={...current.receipts};
+      for (const [mark,list] of Object.entries(entries)) {
+        if (receipts[mark]) receipts[mark]={...receipts[mark],entries:list};
+      }
+      return {...current,receipts};
+    });
   }
 
   function searchKey(event:KeyboardEvent<HTMLInputElement>) {
@@ -231,6 +251,8 @@ function InvoiceList({clientId}:{clientId:string}) {
         </p>}
         {filtering&&<p><small>Τα υπόλοιπα ανά τιμολόγιο βασίζονται στις εισπράξεις που καταχωρίστηκαν στο CITY.
           Τα πιστωτικά εμφανίζονται στο σύνολο τιμολόγησης.</small></p>}
+        {filtering&&buyer&&<CityBatchReceipt key={buyer.id+range.from+range.to+version}
+          invoices={eligible} onSaved={applyReceipts}/>}
         <p role="status">{rows.length} {filtering?'παραστατικά προς τον επιλεγμένο λήπτη':'παραστατικά περιόδου'}.
           {Object.values(data.sources).some(s=>s.skipped>0)&&' Η ΑΑΔΕ επέστρεψε και μη αναγνώσιμες ή διπλές εγγραφές.'}</p>
         <div className="scroll-x" style={{marginTop:12}}>
@@ -257,10 +279,7 @@ function InvoiceList({clientId}:{clientId:string}) {
               <td><b>{amount.format(Number(item.gross))}</b></td><td>{item.mark}</td>
               {filtering&&<td>{data.receipts?.[item.mark] ?
                 <CityInvoiceReceipts mark={item.mark} gross={item.gross} receipts={data.receipts[item.mark]}
-                  onSaved={entries=>setData(current=>{
-                    const prior=current?.receipts?.[item.mark];
-                    return current&&prior ? {...current,receipts:{...current.receipts,[item.mark]:{...prior,entries}}} : current;
-                  })}/> : '—'}</td>}
+                  onSaved={applyReceipts}/> : '—'}</td>}
             </tr>;}) : <tr><td colSpan={filtering?11:10}>{invalidLink || (buyer&&!data.issuer_vat) ? '—' : filtering
               ? 'Δεν βρέθηκαν παραστατικά από το δικό σου ΑΦΜ προς το επιλεγμένο ΑΦΜ λήπτη.'
               : 'Δεν εμφανίστηκαν παραστατικά για αυτό το διάστημα.'}</td></tr>}</tbody>

@@ -1,19 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
-import { readInvoiceReceipts, verifyReceiptToken } from '@/lib/city-invoice-receipts';
-import { receiptCents, receivedCents } from '@/lib/city-receipt-amounts';
-import { decryptMydataCredentials } from '@/lib/city-settings-crypto';
+import { assertReceiptIdentity, readInvoiceReceipts, verifyReceiptToken } from '@/lib/city-invoice-receipts';
+import { isReceiptDate, receiptCents, receivedCents } from '@/lib/city-receipt-amounts';
 
 export const runtime='nodejs';
 const json=(value:unknown,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'no-store'}});
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-
-function isDate(value: unknown): value is string {
-  if (typeof value!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
-  const date = new Date(value+'T00:00:00Z');
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10)===value;
-}
 
 export async function POST(req:NextRequest) {
   if (process.env.CITY_CRM_ENABLED!=='true') return json({error:'Η καταχώριση εισπράξεων είναι ανενεργή.'},503);
@@ -25,13 +18,14 @@ export async function POST(req:NextRequest) {
       return json({error:'Μη έγκυρο αίτημα.'},415);
     if (Number(req.headers.get('content-length'))>4096) return json({error:'Μη έγκυρο αίτημα.'},413);
     const payload=await req.json();
-    const {id,mark,token,amount,receivedOn,action}=payload??{};
-    if (typeof id!=='string' || !uuid.test(id) || typeof mark!=='string' ||
+    const {id:rawId,mark,token,amount,receivedOn,action}=payload??{};
+    if (typeof rawId!=='string' || !uuid.test(rawId) || typeof mark!=='string' ||
         !/^[1-9]\d{0,19}$/.test(mark) || (action!=='record' && action!=='void'))
       return json({error:'Μη έγκυρο αίτημα.'},400);
+    const id=rawId.toLowerCase();
     const cents=typeof amount==='string' && amount.length<=20 ? receiptCents(amount) : null;
     if (action==='record' && (typeof token!=='string' || token.length>1024 ||
-        !cents || !isDate(receivedOn)))
+        !cents || !isReceiptDate(receivedOn)))
       return json({error:'Συμπλήρωσε θετικό ποσό και έγκυρη ημερομηνία.'},400);
 
     return await withCityTenant(user,req.headers.get('x-city-organization-id'),'write',async (db,org,role)=>{
@@ -49,6 +43,7 @@ export async function POST(req:NextRequest) {
       const entries=await readInvoiceReceipts(db,org,[mark]);
       const entry=entries.find(row=>row.id===id);
       if (action==='void') {
+        if (entry?.batch_id) throw new CityAccessError(409,'Η κοινή είσπραξη ακυρώνεται συνολικά.');
         await db.query(
           'UPDATE city_crm.invoice_receipts SET voided_at=now(),voided_by=$3 WHERE organization_id=$1 AND id=$2 AND voided_at IS NULL',
           [org,id,user]
@@ -58,19 +53,7 @@ export async function POST(req:NextRequest) {
           throw new CityAccessError(409,'Η ίδια αίτηση έχει ήδη καταχωριστεί με άλλα στοιχεία.');
       } else {
         if (!claim || !cents) throw new CityAccessError(409,'Η καταχώριση δεν είναι πλέον διαθέσιμη.');
-        const {rows:[current]}=await db.query<{encrypted_payload:string}>(
-          "SELECT encrypted_payload FROM city_crm.integration_credentials WHERE organization_id=$1 AND provider='mydata'",
-          [org]
-        );
-        if (!current || decryptMydataCredentials(org,current.encrypted_payload).issuerVat!==claim.issuer)
-          throw new CityAccessError(409,'Άλλαξε το ΑΦΜ εκδότη. Ανανέωσε τα παραστατικά.');
-        const customer=await db.query(
-          'SELECT 1 FROM city_crm.client_billing_profiles b JOIN city_crm.clients c ON ' +
-          'c.organization_id=b.organization_id AND c.id=b.client_id WHERE b.organization_id=$1 AND ' +
-          'b.client_id=$2 AND b.vat_country=$3 AND b.vat_number=$4 AND c.deleted_at IS NULL',
-          [org,claim.clientId,claim.country,claim.vat]
-        );
-        if (!customer.rowCount) throw new CityAccessError(409,'Ο πελάτης ή το ΑΦΜ τιμολόγησης άλλαξε.');
+        await assertReceiptIdentity(db,org,claim);
         if (receivedCents(entries)+cents>BigInt(claim.grossCents))
           throw new CityAccessError(409,'Το ποσό υπερβαίνει το διαθέσιμο υπόλοιπο. Ανανέωσε τα παραστατικά.');
         await db.query(
@@ -80,7 +63,7 @@ export async function POST(req:NextRequest) {
         );
       }
       const updated=await readInvoiceReceipts(db,org,[mark]);
-      return json({entries:updated.map(({id,cents,received_on,voided})=>({id,cents,received_on,voided}))});
+      return json({entries:updated.map(({id,cents,received_on,voided,batch_id})=>({id,cents,received_on,voided,batch_id}))});
     });
   } catch(error) {
     if (error instanceof CityAccessError) return json({error:error.message},error.status);
