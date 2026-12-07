@@ -68,9 +68,33 @@ export function mergeMydataPeriod(
 
 export function selectIssuedInvoices(rows: PeriodInvoice[], issuer: string,
   buyer: Pick<BillingClient, 'vat_country' | 'vat_number'>) {
-  return rows.filter(row =>
-    (row.issuer_country === 'GR' || row.issuer_country === null) && row.issuer_vat === issuer &&
+  return rows.filter(row => isIssuedBy(row,issuer) &&
     row.counterpart_country === buyer.vat_country && row.counterpart_vat === buyer.vat_number);
+}
+
+export function isIssuedBy(row: MydataInvoice, issuer: string) {
+  return (row.issuer_country === 'GR' || row.issuer_country === null) && row.issuer_vat === issuer;
+}
+
+export function billingVatKey(country: string, vat: string) {
+  return country + ':' + vat;
+}
+
+export function summarizeBilledInvoices(rows: PeriodInvoice[]) {
+  let count = 0;
+  const amounts = {net:BigInt(0),vat:BigInt(0),gross:BigInt(0)};
+  for (const row of rows) {
+    const credit = creditTypes.has(row.invoice_type);
+    if (row.cancelled_by_mark || (!credit && !invoiceTypes.has(row.invoice_type))) continue;
+    count++;
+    for (const field of ['net','vat','gross'] as const) {
+      const raw = row[field];
+      const [whole,fraction=''] = raw.replace(/^-/,'').split('.');
+      const cents = BigInt(whole+fraction.padEnd(2,'0'));
+      amounts[field] += credit || raw.startsWith('-') ? -cents : cents;
+    }
+  }
+  return {count,...amounts};
 }
 
 function digitDistance(input: string, vat: string) {

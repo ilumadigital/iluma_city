@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { CityTimologioImport } from './city-timologio-import';
 import { CityRegistryDetails, CityVatLookup } from './city-vat-lookup';
 import type { VatLookupResult } from '@/lib/city-vat-fields';
@@ -226,6 +227,10 @@ export function CityClients() {
                   <td>{client.linked_leads}</td>
                   <td>
                     <div style={{display:'flex',gap:7,flexWrap:'wrap'}}>
+                      {data.vat_lookup&&client.vat_country&&client.vat_number&&
+                        <Link className="button button-outline" href={'/invoices?client='+encodeURIComponent(client.id)}>
+                          Τιμολόγια
+                        </Link>}
                       {data.vat_lookup&&client.vat_number&&!vatLookup&&<button type="button"
                         className="button button-outline"
                         onClick={()=>setVatLookup({country:client.vat_country??'',vat:client.vat_number!})}>

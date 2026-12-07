@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { Suspense, useEffect, useState, type KeyboardEvent } from 'react';
+import { useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import { CityMydataIssuerSetting } from './city-mydata-issuer-setting';
-import { customerVatOptions, selectIssuedInvoices, type BillingClient,
+import { billingVatKey, customerVatOptions, isIssuedBy, selectIssuedInvoices, summarizeBilledInvoices, type BillingClient,
   type MydataSource, type PeriodInvoice } from '@/lib/mydata-client-matches';
 
 type ReadStatus = { complete: boolean; pages: number; skipped: number; error: string | null };
@@ -43,10 +45,28 @@ function greekVat(value: string) {
 }
 
 export function CityMydataInvoices() {
+  return <Suspense fallback={<p role="status">Ανάκτηση παραστατικών…</p>}><InvoiceRoute /></Suspense>;
+}
+
+function InvoiceRoute() {
+  const clientId = useSearchParams().get('client')??'';
+  return <InvoiceList key={clientId} clientId={clientId}/>;
+}
+
+function formatCents(cents: bigint) {
+  const hundred = BigInt(100);
+  const whole = cents/hundred;
+  const fraction = String((cents<BigInt(0)?-cents:cents)%hundred).padStart(2,'0');
+  return amount.formatToParts(whole===BigInt(0)&&cents<BigInt(0)?-0:whole)
+    .map(part=>part.type==='fraction'?fraction:part.value).join('');
+}
+
+function InvoiceList({clientId}:{clientId:string}) {
   const [period,setPeriod] = useState<Period>('recent');
   const [range,setRange] = useState(()=>presetRange('recent'));
   const [custom,setCustom] = useState(range);
   const [query,setQuery] = useState('');
+  const [followLink,setFollowLink] = useState(Boolean(clientId));
   const [selection,setSelection] = useState<BillingClient|null>(null);
   const [open,setOpen] = useState(false);
   const [active,setActive] = useState(-1);
@@ -55,15 +75,21 @@ export function CityMydataInvoices() {
   const [data,setData] = useState<Preview|null>(null);
   const [busy,setBusy] = useState(true);
   const [error,setError] = useState('');
+  const linkedClient = followLink ? data?.clients.find(client=>client.id===clientId) : undefined;
+  const invalidLink = Boolean(data && followLink && !linkedClient);
+  const typed = linkedClient?.name ?? query;
   const manualVat = greekVat(query);
-  const options = customerVatOptions(data?.clients ?? [],query);
+  const options = customerVatOptions(data?.clients ?? [],typed);
   const exact = manualVat ? options.filter(({client})=>client.vat_country==='GR' && client.vat_number===manualVat) : [];
-  const buyer = selection ?? (manualVat ? exact[0]?.client ??
+  const buyer = linkedClient ?? selection ?? (manualVat ? exact[0]?.client ??
     {id:'manual',name:manualVat,vat_country:'GR',vat_number:manualVat} : null);
   const choices = options.slice(0,12);
   const filtering = Boolean(data?.issuer_vat && buyer);
-  const rows = data ? (buyer && data.issuer_vat
+  const rows = data && !invalidLink && !(buyer && !data.issuer_vat) ? (buyer && data.issuer_vat
     ? selectIssuedInvoices(data.invoices,data.issuer_vat,buyer) : data.invoices).slice().reverse() : [];
+  const clientsByVat = new Map((data?.clients??[]).map(client=>[billingVatKey(client.vat_country,client.vat_number),client]));
+  const complete = Boolean(data && Object.values(data.sources).every(source=>source.complete && source.skipped===0));
+  const totals = filtering && complete ? summarizeBilledInvoices(rows) : null;
 
   useEffect(()=>{
     const controller = new AbortController();
@@ -92,6 +118,7 @@ export function CityMydataInvoices() {
   },[range,version]);
 
   function choose(client:BillingClient) {
+    setFollowLink(false);
     setSelection(client);setQuery(client.name);setOpen(false);setActive(-1);setPage(0);
   }
 
@@ -127,12 +154,12 @@ export function CityMydataInvoices() {
             <input id="invoice-client-search" role="combobox" aria-autocomplete="list"
               aria-expanded={open&&choices.length>0} aria-controls="invoice-client-results"
               aria-activedescendant={open&&choices[active]?'invoice-option-'+active:undefined}
-              placeholder="Όνομα ή ΑΦΜ" value={query} maxLength={200} disabled={!data}
+              placeholder="Όνομα ή ΑΦΜ" value={typed} maxLength={200} disabled={!data}
               onFocus={()=>setOpen(true)} onBlur={()=>{setOpen(false);setActive(-1);}}
-              onChange={event=>{setQuery(event.target.value);setSelection(null);setOpen(true);setActive(-1);setPage(0);}}
+              onChange={event=>{setFollowLink(false);setQuery(event.target.value);setSelection(null);setOpen(true);setActive(-1);setPage(0);}}
               onKeyDown={searchKey} style={{padding:10,flex:1,minWidth:0}}/>
-            {query&&<button type="button" className="button button-outline" aria-label="Καθαρισμός πελάτη"
-              onClick={()=>{setSelection(null);setQuery('');setActive(-1);setPage(0);}}>×</button>}
+            {(typed||invalidLink)&&<button type="button" className="button button-outline" aria-label="Καθαρισμός πελάτη"
+              onClick={()=>{setFollowLink(false);setSelection(null);setQuery('');setActive(-1);setPage(0);}}>×</button>}
           </div>
           <ul id="invoice-client-results" role="listbox" aria-label="Πελάτες" hidden={!open||!choices.length}
             style={{position:'absolute',top:'100%',left:0,right:0,zIndex:4,margin:0,padding:4,listStyle:'none',
@@ -167,17 +194,30 @@ export function CityMydataInvoices() {
           </p>;
         })}
         {query.trim()&&!buyer&&!options.length&&<p role="status">Δεν βρέθηκε πελάτης.</p>}
-        {buyer&&!data.issuer_vat&&<div style={{marginTop:12}}>
-          <p>Όρισε μία φορά το ΑΦΜ της εταιρείας σου για να φιλτράρεις τα εξερχόμενα.</p>
+        {invalidLink&&<p role="status">Ο πελάτης δεν είναι διαθέσιμος ή δεν έχει ΑΦΜ τιμολόγησης.</p>}
+        {!invalidLink&&!data.issuer_vat&&<div style={{marginTop:12}}>
+          <p>Όρισε μία φορά το ΑΦΜ της εταιρείας σου για να συνδεθούν τα εξερχόμενα με πελάτες.</p>
           <CityMydataIssuerSetting onSaved={vat=>setData(current=>current?{...current,issuer_vat:vat}:current)}/>
         </div>}
+        {totals&&totals.count>0&&<div className="metrics"
+          style={{marginTop:16,gridTemplateColumns:'repeat(auto-fit,minmax(min(150px,100%),1fr))'}}>
+          <div className="metric"><span className="eyebrow">ΚΑΘΑΡΗ ΑΞΙΑ</span><strong>{formatCents(totals.net)}</strong></div>
+          <div className="metric"><span className="eyebrow">ΦΠΑ</span><strong>{formatCents(totals.vat)}</strong></div>
+          <div className="metric"><span className="eyebrow">ΤΙΜΟΛΟΓΗΘΗΚΕ</span><strong>{formatCents(totals.gross)}</strong></div>
+        </div>}
+        {filtering&&!complete&&<p role="status">Τα σύνολα θα εμφανιστούν όταν η ανάκτηση επιστρέψει πλήρη και αναγνώσιμα στοιχεία.</p>}
+        {totals&&totals.count>0&&<p><small>Συνήθη τιμολόγια πώλησης και υπηρεσιών μείον πιστωτικά, εκτός ακυρωμένων.</small></p>}
         <p role="status">{rows.length} {filtering?'παραστατικά προς τον επιλεγμένο λήπτη':'παραστατικά περιόδου'}.
           {Object.values(data.sources).some(s=>s.skipped>0)&&' Η ΑΑΔΕ επέστρεψε και μη αναγνώσιμες ή διπλές εγγραφές.'}</p>
         <div className="scroll-x" style={{marginTop:12}}>
           <table>
-            <thead><tr><th>Πηγή</th><th>Ημερομηνία</th><th>Παραστατικό</th><th>Εκδότης</th><th>Λήπτης</th>
+            <thead><tr><th>Πηγή</th><th>Ημερομηνία</th><th>Παραστατικό</th><th>Εκδότης</th><th>Λήπτης</th><th>Πελάτης CITY</th>
               <th>Καθαρή</th><th>ΦΠΑ</th><th>Σύνολο</th><th>ΜΑΡΚ</th></tr></thead>
-            <tbody>{rows.length ? rows.slice(page*rowsPerPage,(page+1)*rowsPerPage).map(item=><tr key={item.mark}>
+            <tbody>{rows.length ? rows.slice(page*rowsPerPage,(page+1)*rowsPerPage).map(item=>{
+              const issued = Boolean(data.issuer_vat&&isIssuedBy(item,data.issuer_vat));
+              const client = issued&&item.counterpart_country&&item.counterpart_vat
+                ? clientsByVat.get(billingVatKey(item.counterpart_country,item.counterpart_vat)) : undefined;
+              return <tr key={item.mark}>
               <td>{sourceLabels[item.source]}</td>
               <td>{item.issue_date}</td>
               <td>{item.invoice_type} · {[item.series,item.serial].filter(Boolean).join(' / ')||'—'}
@@ -187,9 +227,11 @@ export function CityMydataInvoices() {
               <td>{item.issuer_name&&<div>{item.issuer_name}</div>}{[item.issuer_country,item.issuer_vat].filter(Boolean).join(' ')}</td>
               <td>{item.counterpart_name&&<div>{item.counterpart_name}</div>}
                 {[item.counterpart_country,item.counterpart_vat].filter(Boolean).join(' ')||'—'}</td>
+              <td>{client ? <Link href={'/invoices?client='+encodeURIComponent(client.id)}>{client.name}</Link>
+                : issued ? 'Χωρίς αντιστοίχιση' : '—'}</td>
               <td>{amount.format(Number(item.net))}</td><td>{amount.format(Number(item.vat))}</td>
               <td><b>{amount.format(Number(item.gross))}</b></td><td>{item.mark}</td>
-            </tr>) : <tr><td colSpan={9}>{filtering
+            </tr>;}) : <tr><td colSpan={10}>{invalidLink || (buyer&&!data.issuer_vat) ? '—' : filtering
               ? 'Δεν βρέθηκαν παραστατικά από το δικό σου ΑΦΜ προς το επιλεγμένο ΑΦΜ λήπτη.'
               : 'Δεν εμφανίστηκαν παραστατικά για αυτό το διάστημα.'}</td></tr>}</tbody>
           </table>

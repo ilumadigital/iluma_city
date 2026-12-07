@@ -89,3 +89,19 @@ const foreignIssuer = parseMydataXml(sample.replace(
 assert.equal(foreignIssuer.issuer_country,'CY');
 assert.equal(foreignIssuer.issuer_vat,'12345678X');
 console.log('PASS: both myDATA feeds, exact outgoing filtering, foreign issuers and approximate customer search');
+
+const {summarizeBilledInvoices,isIssuedBy,billingVatKey} = await import('../lib/mydata-client-matches.ts');
+const sampleCharges = [
+  ['125.00','30.00','155.00'],['5300.00','1272.00','6572.00'],['600.00','144.00','744.00'],
+  ['500.00','120.00','620.00'],['400.00','96.00','496.00'],
+].map(([net,vat,gross],index)=>({...original,mark:String(index+500),source:'transmitted',net,vat,gross}));
+assert.deepEqual(summarizeBilledInvoices(sampleCharges),
+  {count:5,net:692500n,vat:166200n,gross:858700n});
+assert.deepEqual(summarizeBilledInvoices([...sampleCharges,
+  {...sampleCharges[0],invoice_type:'5.1',net:'-25.10',vat:'6.02',gross:'31.12'},
+  {...sampleCharges[1],cancelled_by_mark:'999'},
+  {...sampleCharges[2],invoice_type:'9.3'},
+]),{count:6,net:689990n,vat:165598n,gross:855588n});
+assert.equal(isIssuedBy(incoming,original.issuer_vat),false);
+assert.notEqual(billingVatKey('GR',original.counterpart_vat),billingVatKey('CY',original.counterpart_vat));
+console.log('PASS: reconciled five-invoice totals, signed credits, excluded cancellations and non-invoice records');
