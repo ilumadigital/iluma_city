@@ -15,6 +15,36 @@ export function isBillableInvoice(row: MydataInvoice) {
   return invoiceTypes.has(row.invoice_type) && !row.cancelled_by_mark;
 }
 
+export function relateMydataCredits(rows: PeriodInvoice[], issuer: string) {
+  const issued=rows.filter(row=>isIssuedBy(row,issuer));
+  const byMark=new Map(issued.map(row=>[row.mark,row]));
+  const credits=new Map<string,{status:'linked'|'review'|'cancelled';invoices:PeriodInvoice[]}>();
+  const creditsByInvoice=new Map<string,PeriodInvoice[]>();
+  for (const credit of issued) {
+    if (!creditTypes.has(credit.invoice_type)) continue;
+    if (credit.cancelled_by_mark) {
+      credits.set(credit.mark,{status:'cancelled',invoices:[]});
+      continue;
+    }
+    const references=credit.related_marks??[];
+    const invoices=references.flatMap(mark=>{
+      const invoice=byMark.get(mark);
+      return invoice&&isBillableInvoice(invoice)&&credit.counterpart_country&&credit.counterpart_vat&&
+        credit.counterpart_country===invoice.counterpart_country&&credit.counterpart_vat===invoice.counterpart_vat
+        ? [invoice] : [];
+    });
+    const linked=credit.invoice_type==='5.1'&&!credit.invalid_related_marks&&references.length===1&&invoices.length===1;
+    credits.set(credit.mark,{status:linked?'linked':'review',invoices});
+    if (linked) {
+      const target=invoices[0].mark;
+      const matches=creditsByInvoice.get(target)??[];
+      matches.push(credit);
+      creditsByInvoice.set(target,matches);
+    }
+  }
+  return {credits,creditsByInvoice};
+}
+
 export async function collectMydataPages(first: MydataPage,
   next: (cursor: NonNullable<MydataPage['continuation']>) => Promise<MydataPage>,
   deadline: number) {
