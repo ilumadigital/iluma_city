@@ -21,7 +21,7 @@ function transportError(error: unknown, status: number | null = null): MydataRea
 }
 
 export async function fetchMydataPage(args:{
-  mark:string; dateFrom?:string; dateTo?:string;
+  mark:string; dateFrom?:string; dateTo?:string; invoiceType?:'5.1'; deadline?:number;
   source?:keyof typeof AADE_URLS;
   continuation?:{nextPartitionKey:string;nextRowKey:string}
 }, credentials:MydataCredentials):Promise<MydataPage> {
@@ -39,6 +39,7 @@ export async function fetchMydataPage(args:{
       url.searchParams.set(name,value);
     }
   }
+  if (args.invoiceType === '5.1') url.searchParams.set('invType',args.invoiceType);
   if (args.continuation) {
     url.searchParams.set('nextPartitionKey',args.continuation.nextPartitionKey);
     url.searchParams.set('nextRowKey',args.continuation.nextRowKey);
@@ -50,7 +51,7 @@ export async function fetchMydataPage(args:{
     response=await fetch(url,{
       method:'GET',redirect:'error',cache:'no-store',
       headers:{'aade-user-id':user,'ocp-apim-subscription-key':key,'Accept':'application/xml, text/xml;q=0.9'},
-      signal:AbortSignal.timeout(15000)
+      signal:AbortSignal.timeout(Math.max(0, Math.min(15000, (args.deadline ?? Infinity)-Date.now())))
     });
   } catch (error) {
     // Fetch/Undici errors may carry URLs and other diagnostics; never expose them.
@@ -58,7 +59,7 @@ export async function fetchMydataPage(args:{
   }
   if (response.status===204) return {
     invoices:[],cancellations:[],continuation:null,
-    total_invoice_elements:0,skipped_invoice_elements:0
+    total_invoice_elements:0,skipped_invoice_elements:0,unreadable_credit_elements:0
   };
   if (!response.ok) {
     void response.body?.cancel().catch(() => {});

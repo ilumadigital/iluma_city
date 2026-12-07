@@ -9,16 +9,17 @@ const today = ()=>new Intl.DateTimeFormat('sv-SE',{
   timeZone:'Europe/Athens',year:'numeric',month:'2-digit',day:'2-digit'
 }).format(new Date());
 
-export function CityInvoiceReceipts({mark,gross,receipts,onSaved}:{
-  mark:string; gross:string; receipts:InvoiceReceipts; onSaved:(entries:Record<string,InvoiceReceipt[]>)=>void;
+export function CityInvoiceReceipts({mark,receipts,onSaved}:{
+  mark:string; receipts:InvoiceReceipts; onSaved:(entries:Record<string,InvoiceReceipt[]>)=>void;
 }) {
   const [form,setForm]=useState<{id:string;amount:string;date:string}|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const paid=receivedCents(receipts.entries);
-  const total=receiptCents(gross);
+  const credit=BigInt(receipts.creditCents);
+  const total=receipts.collectibleCents===null ? null : BigInt(receipts.collectibleCents);
   const balance=total!==null ? total-paid : null;
-  const eligible=Boolean(receipts.token&&balance!==null&&balance>=BigInt(0));
+  const eligible=Boolean(receipts.token&&balance!==null&&balance>BigInt(0));
   const entered=form ? receiptCents(form.amount) : null;
 
   async function send(payload: object) {
@@ -61,15 +62,18 @@ export function CityInvoiceReceipts({mark,gross,receipts,onSaved}:{
   }
 
   return <div style={{minWidth:190}}>
-    {eligible&&balance!==null ? <>
-      <strong>{paid===BigInt(0)?'Εκκρεμεί έλεγχος':balance===BigInt(0)?'Εξοφλημένο':'Μερικώς εξοφλημένο'}</strong>
-      {paid>BigInt(0)&&<small style={{display:'block'}}>Εισπράξεις {money(paid)} · Απομένουν {money(balance)}</small>}
-      {balance>BigInt(0)&&!form&&<button type="button" className="button button-outline" disabled={busy}
-        onClick={()=>{setError('');setForm({id:crypto.randomUUID(),amount:(Number(balance)/100).toFixed(2),date:today()});}}>
-        Καταχώριση είσπραξης
-      </button>}
-    </> : !receipts.entries.length ? '—' : <small>Καταχωρισμένες εισπράξεις {money(paid)}</small>}
-    {form&&<form onSubmit={record} style={{display:'grid',gap:6,marginTop:8}}>
+    {receipts.creditReview&&<strong>Συμψηφισμός για έλεγχο</strong>}
+    {credit>BigInt(0)&&<small style={{display:'block'}}>Συμψηφίστηκαν {money(credit)}</small>}
+    {paid>BigInt(0)&&<small style={{display:'block'}}>Εισπράξεις {money(paid)}</small>}
+    {balance===null ? paid===BigInt(0)&&!receipts.creditReview&&'—' :
+      balance<BigInt(0) ? <strong>Πλεόνασμα {money(-balance)} · Για έλεγχο</strong> :
+      balance===BigInt(0) ? <strong>{paid>BigInt(0)?'Εξοφλημένο':credit>BigInt(0)?'Καλύφθηκε από πιστωτικό':'Μηδενικό υπόλοιπο'}</strong> :
+      <strong>Απομένουν {money(balance)}</strong>}
+    {eligible&&balance!==null&&!form&&<button type="button" className="button button-outline" disabled={busy}
+      onClick={()=>{setError('');setForm({id:crypto.randomUUID(),amount:(Number(balance)/100).toFixed(2),date:today()});}}>
+      Καταχώριση είσπραξης
+    </button>}
+    {eligible&&form&&<form onSubmit={record} style={{display:'grid',gap:6,marginTop:8}}>
       <label>Ποσό (€)<input autoFocus inputMode="decimal" required value={form.amount}
         maxLength={17} disabled={busy} onChange={event=>setForm({...form,amount:event.target.value})}/></label>
       <label>Ημερομηνία<input type="date" required value={form.date} disabled={busy}

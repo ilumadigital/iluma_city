@@ -1,5 +1,12 @@
 export type InvoiceReceipt = { id: string; cents: string; received_on: string; voided: boolean; batch_id?: string | null };
-export type InvoiceReceipts = { token: string | null; entries: InvoiceReceipt[] };
+export type InvoiceReceipts = {
+  token: string | null;
+  entries: InvoiceReceipt[];
+  creditCents: string;
+  creditMarks: string[];
+  collectibleCents: string | null;
+  creditReview: boolean;
+};
 
 export function receiptCents(amount: string): bigint | null {
   const euros = amount.trim().replace(',','.');

@@ -56,6 +56,7 @@ export type MydataPage = {
   invoices: MydataInvoice[]; cancellations: MydataCancellation[];
   continuation: { nextPartitionKey: string; nextRowKey: string } | null;
   total_invoice_elements: number; skipped_invoice_elements: number;
+  unreadable_credit_elements: number;
 };
 
 function isObj(input: unknown): input is Node {
@@ -159,9 +160,15 @@ export function parseRequestedDoc(value: unknown): MydataPage {
   const invoicesRaw = list(docItems(root.invoicesDoc, 'invoice'));
   const seen = new Set<string>();
   const invoices: MydataInvoice[] = [];
+  let unreadableCredits = 0;
   for (const raw of invoicesRaw) {
     const invoice = parseInvoice(raw);
-    if (!invoice || seen.has(invoice.mark)) continue;
+    if (!invoice) {
+      const type = text(obj(obj(raw).invoiceHeader).invoiceType);
+      if (!type || type === '5.1') unreadableCredits++;
+      continue;
+    }
+    if (seen.has(invoice.mark)) continue;
     seen.add(invoice.mark);
     invoices.push(invoice);
   }
@@ -180,7 +187,8 @@ export function parseRequestedDoc(value: unknown): MydataPage {
     invoices,cancellations,
     continuation:pk && rk?{nextPartitionKey:pk,nextRowKey:rk}:null,
     total_invoice_elements:invoicesRaw.length,
-    skipped_invoice_elements:invoicesRaw.length-invoices.length
+    skipped_invoice_elements:invoicesRaw.length-invoices.length,
+    unreadable_credit_elements:unreadableCredits
   };
 }
 

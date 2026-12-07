@@ -167,3 +167,27 @@ assert.equal(relations.credits.get('87658').status,'cancelled');
 assert.equal(relations.credits.has('87661'),false);
 assert.deepEqual(relations.creditsByInvoice.get(original.mark).map(row=>row.mark),['87654']);
 console.log('PASS: correlated MARK decoding and credit eligibility by issuer, buyer, status and reference count');
+
+const {calculateMydataCollectibles}=await import('../lib/mydata-client-matches.ts');
+const laterCredit={...linked,issue_date:'2026-12-05',gross:'-30.01'};
+const anotherCredit={...laterCredit,mark:'87662',gross:'20.00'};
+const collectible=(...rows)=>calculateMydataCollectibles([charged,...rows],original.issuer_vat).get(charged.mark);
+assert.deepEqual(collectible(laterCredit,anotherCredit),{
+  creditCents:'5001',collectibleCents:'7399',creditMarks:['87654','87662'],review:false
+});
+assert.equal(collectible({...laterCredit,gross:'124.00'}).collectibleCents,'0');
+assert.equal(collectible({...laterCredit,cancelled_by_mark:'99'}).collectibleCents,'12400');
+assert.equal(collectible({...laterCredit,invoice_type:'5.2',related_marks:[]}).collectibleCents,'12400');
+assert.equal(collectible({...laterCredit,issuer_vat:'111111111'}).collectibleCents,'12400');
+for (const issue of [
+  {related_marks:[original.mark,'99']},{invalid_related_marks:true},{counterpart_vat:'012345678'},
+  {counterpart_country:'CY'},{issue_date:'2026-11-27'},{gross:'124.01'}
+]) {
+  const match=collectible({...laterCredit,...issue});
+  assert.equal(match.collectibleCents,null);
+  assert.equal(match.review,true);
+}
+const malformedCredit=parseMydataXml(sample.replace(invoice,creditXml.replace('124.00','NaN')));
+assert.equal(malformedCredit.unreadable_credit_elements,1);
+assert.equal(repeated.unreadable_credit_elements,0);
+console.log('PASS: collectible amount after partial, full, later and cancelled credit notes, with ambiguous credits held for review');

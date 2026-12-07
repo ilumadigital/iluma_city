@@ -5,13 +5,15 @@ import { getVerifiedCityUserId } from '@/lib/city-session';
 import { fetchMydataPage } from '@/lib/city-mydata';
 import { decryptMydataCredentials } from '@/lib/city-settings-crypto';
 import { MydataReadError, safeMydataError } from '@/lib/mydata-read-errors';
-import { collectMydataPages, matchMydataInvoices, mergeMydataPeriod,
+import { calculateMydataCollectibles, collectMydataPages, matchMydataInvoices, mergeMydataPeriod,
   billingVatKey, isBillableInvoice, isIssuedBy, type BillingClient, type MydataSource } from '@/lib/mydata-client-matches';
 import { readInvoiceReceipts, receiptToken } from '@/lib/city-invoice-receipts';
-import { receiptCents, type InvoiceReceipts } from '@/lib/city-receipt-amounts';
+import type { InvoiceReceipts } from '@/lib/city-receipt-amounts';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
+
+const athensDate = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Athens',year:'numeric',month:'2-digit',day:'2-digit'});
 
 const json=(value:unknown,status=200) =>
   NextResponse.json(value,{status,headers:{'Cache-Control':'no-store'}});
@@ -78,9 +80,9 @@ export async function GET(req:NextRequest) {
       );
       return rows;
     });
-    const readBatch = async (source: MydataSource) => {
-      const first = await fetchMydataPage({...args,source},credentials);
-      return collectMydataPages(first,continuation => fetchMydataPage({...args,source,continuation},credentials),deadline);
+    const readBatch = async (source: MydataSource, query: Parameters<typeof fetchMydataPage>[0] = args) => {
+      const first = await fetchMydataPage({...query,source,deadline},credentials);
+      return collectMydataPages(first,continuation => fetchMydataPage({...query,source,continuation,deadline},credentials),deadline);
     };
     if (req.nextUrl.searchParams.get('view') === 'period') {
       const [transmitted, received] = await Promise.allSettled([readBatch('transmitted'),readBatch('received')]);
@@ -97,16 +99,53 @@ export async function GET(req:NextRequest) {
       const byVat=new Map(clients.map(client=>[billingVatKey(client.vat_country,client.vat_number),client]));
       const issuer=credentials.issuerVat;
       const receipts:Record<string,InvoiceReceipts>={};
+      const asOf = athensDate.format(new Date());
+      let balancesComplete = true;
       if (issuer && process.env.CITY_CRM_ENABLED==='true') {
-        for (const invoice of invoices) {
-          if (!isIssuedBy(invoice,issuer) || !invoice.counterpart_country || !invoice.counterpart_vat) continue;
-          const client=byVat.get(billingVatKey(invoice.counterpart_country,invoice.counterpart_vat));
-          if (!client) continue;
-          const gross=receiptCents(invoice.gross);
-          const token=isBillableInvoice(invoice) && gross && Object.values(sources).every(source=>source.complete)
+        const matched = invoices.flatMap(invoice => {
+          if (!isIssuedBy(invoice,issuer) || !invoice.counterpart_country || !invoice.counterpart_vat) return [];
+          const client = byVat.get(billingVatKey(invoice.counterpart_country,invoice.counterpart_vat));
+          return client ? [{invoice,client}] : [];
+        });
+        let settlementRows = invoices.filter(invoice=>invoice.issue_date<=asOf);
+        if (matched.some(({invoice})=>invoice.issue_date<=asOf&&isBillableInvoice(invoice))) {
+          const complete = (result: typeof transmitted) => result.status==='fulfilled' &&
+            result.value.complete && result.value.unreadableCredits===0;
+          balancesComplete = [transmitted,received].every(complete);
+          if (balancesComplete && toIso<asOf) {
+            const nextDay = new Date(Date.parse(toIso+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+            const query = {mark:'0',dateFrom:dateParam(nextDay)!,dateTo:dateParam(asOf)!,invoiceType:'5.1' as const};
+            if (Date.now()>=deadline) balancesComplete = false;
+            else {
+              const [laterTransmitted,laterReceived] = await Promise.allSettled([
+                readBatch('transmitted',query),readBatch('received',query)
+              ]);
+              const later = {
+                transmitted:laterTransmitted.status==='fulfilled' ? laterTransmitted.value : undefined,
+                received:laterReceived.status==='fulfilled' ? laterReceived.value : undefined
+              };
+              balancesComplete = [laterTransmitted,laterReceived].every(complete);
+              const cancellations = new Map([
+                ...(later.transmitted?.cancellations ?? []),...(later.received?.cancellations ?? [])
+              ]);
+              settlementRows = [
+                ...settlementRows.map(row=>({...row,cancelled_by_mark:cancellations.get(row.mark) ?? row.cancelled_by_mark})),
+                ...mergeMydataPeriod(later,nextDay,asOf).filter(row=>row.invoice_type==='5.1')
+              ];
+            }
+          }
+        }
+        const amounts = calculateMydataCollectibles(settlementRows,issuer);
+        for (const {invoice,client} of matched) {
+          const amount = amounts.get(invoice.mark);
+          const collectibleCents = balancesComplete ? amount?.collectibleCents ?? null : null;
+          const token = collectibleCents && collectibleCents!=='0'
             ? receiptToken(stored.organization_id,userId,{mark:invoice.mark,clientId:client.id,
-              country:client.vat_country,vat:client.vat_number,issuer,grossCents:String(gross)}) : null;
-          receipts[invoice.mark]={token,entries:[]};
+              country:client.vat_country,vat:client.vat_number,issuer,grossCents:collectibleCents}) : null;
+          receipts[invoice.mark] = {token,entries:[],collectibleCents,
+            creditCents:collectibleCents!==null ? amount?.creditCents ?? '0' : '0',
+            creditMarks:balancesComplete ? amount?.creditMarks ?? [] : [],
+            creditReview:!!amount?.review};
         }
         const marks=Object.keys(receipts);
         if (marks.length) {
@@ -116,7 +155,7 @@ export async function GET(req:NextRequest) {
         }
       }
       return json({
-        invoices,sources,receipts,clients,issuer_vat:issuer??null
+        invoices,sources,receipts,clients,balancesComplete,asOf,issuer_vat:issuer??null
       });
     }
     const page = await fetchMydataPage(args,credentials);

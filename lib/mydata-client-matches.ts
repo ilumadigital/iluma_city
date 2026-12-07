@@ -1,4 +1,5 @@
 import type { MydataInvoice, MydataPage } from './mydata-parser.ts';
+import { receiptCents } from './city-receipt-amounts.ts';
 
 export type BillingClient = { id: string; name: string; vat_country: string; vat_number: string };
 export type MydataSource = 'transmitted' | 'received';
@@ -33,7 +34,8 @@ export function relateMydataCredits(rows: PeriodInvoice[], issuer: string) {
         credit.counterpart_country===invoice.counterpart_country&&credit.counterpart_vat===invoice.counterpart_vat
         ? [invoice] : [];
     });
-    const linked=credit.invoice_type==='5.1'&&!credit.invalid_related_marks&&references.length===1&&invoices.length===1;
+    const linked=credit.invoice_type==='5.1'&&!credit.invalid_related_marks&&references.length===1&&
+      invoices.length===1&&credit.issue_date>=invoices[0].issue_date;
     credits.set(credit.mark,{status:linked?'linked':'review',invoices});
     if (linked) {
       const target=invoices[0].mark;
@@ -45,6 +47,37 @@ export function relateMydataCredits(rows: PeriodInvoice[], issuer: string) {
   return {credits,creditsByInvoice};
 }
 
+export function calculateMydataCollectibles(rows: PeriodInvoice[], issuer: string) {
+  const { credits, creditsByInvoice } = relateMydataCredits(rows,issuer);
+  const review = new Set<string>();
+  for (const row of rows) {
+    if (row.invoice_type==='5.1' && credits.get(row.mark)?.status==='review') {
+      for (const mark of row.related_marks ?? []) review.add(mark);
+    }
+  }
+  const amounts = new Map<string,{creditCents:string;collectibleCents:string|null;creditMarks:string[];review:boolean}>();
+  for (const row of rows) {
+    if (!isIssuedBy(row,issuer) || !isBillableInvoice(row)) continue;
+    const gross = receiptCents(row.gross);
+    const matches = creditsByInvoice.get(row.mark) ?? [];
+    let credit = BigInt(0);
+    let needsReview = review.has(row.mark);
+    for (const match of matches) {
+      const cents = receiptCents(match.gross.replace(/^-/,''));
+      if (cents===null) needsReview = true;
+      else credit += cents;
+    }
+    if (gross===null || credit>gross) needsReview = true;
+    amounts.set(row.mark,{
+      creditCents:String(credit),
+      collectibleCents:!needsReview && gross!==null ? String(gross-credit) : null,
+      creditMarks:matches.map(match=>match.mark),
+      review:needsReview
+    });
+  }
+  return amounts;
+}
+
 export async function collectMydataPages(first: MydataPage,
   next: (cursor: NonNullable<MydataPage['continuation']>) => Promise<MydataPage>,
   deadline: number) {
@@ -54,10 +87,12 @@ export async function collectMydataPages(first: MydataPage,
   let page = first;
   let pageCount = 0;
   let excludedMalformed = 0;
+  let unreadableCredits = 0;
   let complete = false;
   for (;;) {
     pageCount++;
     excludedMalformed += page.skipped_invoice_elements;
+    unreadableCredits += page.unreadable_credit_elements ?? 0;
     for (const invoice of page.invoices) {
       if (!invoices.has(invoice.mark)) invoices.set(invoice.mark, invoice);
       if (invoice.cancelled_by_mark) cancellations.set(invoice.mark, invoice.cancelled_by_mark);
@@ -72,7 +107,7 @@ export async function collectMydataPages(first: MydataPage,
     visited.add(key);
     page = await next(page.continuation);
   }
-  return { invoices: [...invoices.values()], cancellations, pageCount, complete, excludedMalformed };
+  return { invoices: [...invoices.values()], cancellations, pageCount, complete, excludedMalformed, unreadableCredits };
 }
 
 function byDateAndMark(a: MydataInvoice, b: MydataInvoice) {
