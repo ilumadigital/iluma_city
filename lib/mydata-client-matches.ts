@@ -11,6 +11,9 @@ export type MatchedInvoice = MydataInvoice & {
 
 const invoiceTypes = new Set(['1.1', '1.2', '1.3', '1.6', '2.1', '2.2', '2.3', '2.4']);
 const creditTypes = new Set(['5.1', '5.2']);
+export function isBillableInvoice(row: MydataInvoice) {
+  return invoiceTypes.has(row.invoice_type) && !row.cancelled_by_mark;
+}
 
 export async function collectMydataPages(first: MydataPage,
   next: (cursor: NonNullable<MydataPage['continuation']>) => Promise<MydataPage>,

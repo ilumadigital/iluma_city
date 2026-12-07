@@ -105,3 +105,15 @@ assert.deepEqual(summarizeBilledInvoices([...sampleCharges,
 assert.equal(isIssuedBy(incoming,original.issuer_vat),false);
 assert.notEqual(billingVatKey('GR',original.counterpart_vat),billingVatKey('CY',original.counterpart_vat));
 console.log('PASS: reconciled five-invoice totals, signed credits, excluded cancellations and non-invoice records');
+
+const {receiptCents,receivedCents} = await import('../lib/city-receipt-amounts.ts');
+assert.equal(receiptCents('35,01'),3501n);
+assert.equal(receiptCents('9999999999999.99'),999999999999999n);
+assert.equal(receiptCents('10,999'),null);
+assert.equal(receiptCents('-4.00'),null);
+assert.equal(receivedCents([
+  {id:'first',cents:'3501',received_on:'2026-12-01',voided:false},
+  {id:'voided',cents:'100',received_on:'2026-12-02',voided:true},
+  {id:'second',cents:'99',received_on:'2026-12-03',voided:false},
+]),3600n);
+console.log('PASS: receipt precision, invalid amounts and cancelled receipt exclusion');

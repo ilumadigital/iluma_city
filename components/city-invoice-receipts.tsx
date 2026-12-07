@@ -1,0 +1,80 @@
+'use client';
+
+import { useState, type FormEvent } from 'react';
+import { receivedCents, receiptCents, type InvoiceReceipt, type InvoiceReceipts } from '@/lib/city-receipt-amounts';
+
+const eur = new Intl.NumberFormat('el-GR',{style:'currency',currency:'EUR'});
+const money = (cents:bigint)=>eur.format(Number(cents)/100);
+const today = ()=>new Intl.DateTimeFormat('sv-SE',{
+  timeZone:'Europe/Athens',year:'numeric',month:'2-digit',day:'2-digit'
+}).format(new Date());
+
+export function CityInvoiceReceipts({mark,gross,receipts,onSaved}:{
+  mark:string; gross:string; receipts:InvoiceReceipts; onSaved:(entries:InvoiceReceipt[])=>void;
+}) {
+  const [form,setForm]=useState<{id:string;amount:string;date:string}|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const paid=receivedCents(receipts.entries);
+  const total=receiptCents(gross);
+  const balance=total!==null ? total-paid : null;
+  const eligible=Boolean(receipts.token&&balance!==null&&balance>=BigInt(0));
+  const entered=form ? receiptCents(form.amount) : null;
+
+  async function send(payload: object) {
+    if (busy) return;
+    setBusy(true);setError('');
+    try {
+      const response=await fetch('/api/city/mydata/receipts',{
+        method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({mark,...payload})
+      });
+      const result=await response.json() as {entries?:InvoiceReceipt[];error?:string};
+      if (!response.ok || !result.entries) throw new Error(result.error||'Η καταχώριση δεν ολοκληρώθηκε.');
+      onSaved(result.entries);
+      setForm(null);
+    } catch (caught) {
+      setError(caught instanceof Error?caught.message:'Η καταχώριση δεν ολοκληρώθηκε.');
+    } finally {setBusy(false);}
+  }
+
+  function record(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!form || !receipts.token || !entered || balance===null || entered>balance) return;
+    void send({action:'record',id:form.id,amount:form.amount,receivedOn:form.date,token:receipts.token});
+  }
+
+  return <div style={{minWidth:190}}>
+    {eligible&&balance!==null ? <>
+      <strong>{paid===BigInt(0)?'Εκκρεμεί έλεγχος':balance===BigInt(0)?'Εξοφλημένο':'Μερικώς εξοφλημένο'}</strong>
+      {paid>BigInt(0)&&<small style={{display:'block'}}>Εισπράξεις {money(paid)} · Απομένουν {money(balance)}</small>}
+      {balance>BigInt(0)&&!form&&<button type="button" className="button button-outline" disabled={busy}
+        onClick={()=>{setError('');setForm({id:crypto.randomUUID(),amount:(Number(balance)/100).toFixed(2),date:today()});}}>
+        Καταχώριση είσπραξης
+      </button>}
+    </> : !receipts.entries.length ? '—' : <small>Καταχωρισμένες εισπράξεις {money(paid)}</small>}
+    {form&&<form onSubmit={record} style={{display:'grid',gap:6,marginTop:8}}>
+      <label>Ποσό (€)<input autoFocus inputMode="decimal" required value={form.amount}
+        maxLength={17} disabled={busy} onChange={event=>setForm({...form,amount:event.target.value})}/></label>
+      <label>Ημερομηνία<input type="date" required value={form.date} disabled={busy}
+        onChange={event=>setForm({...form,date:event.target.value})}/></label>
+      <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
+        <button className="button button-green" disabled={busy||!entered||balance===null||entered>balance||!form.date}>
+          {busy?'Αποθήκευση…':'Αποθήκευση'}
+        </button>
+        <button className="button button-outline" type="button" disabled={busy}
+          onClick={()=>{setForm(null);setError('');}}>Κλείσιμο</button>
+      </div>
+    </form>}
+    {receipts.entries.length>0&&<details style={{marginTop:8}}>
+      <summary>Ιστορικό εισπράξεων</summary>
+      <ul>{receipts.entries.map(entry=><li key={entry.id}>
+        {entry.received_on} · {money(BigInt(entry.cents))}
+        {entry.voided?' · Ακυρωμένη':<button type="button" className="button button-outline" disabled={busy}
+          onClick={()=>{if (window.confirm('Να ακυρωθεί αυτή η καταχώριση είσπραξης;'))
+            void send({action:'void',id:entry.id});}}>Ακύρωση είσπραξης</button>}
+      </li>)}</ul>
+    </details>}
+    {error&&<p role="alert">{error}</p>}
+  </div>;
+}

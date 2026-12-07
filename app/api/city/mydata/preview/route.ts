@@ -6,7 +6,9 @@ import { fetchMydataPage } from '@/lib/city-mydata';
 import { decryptMydataCredentials } from '@/lib/city-settings-crypto';
 import { MydataReadError, safeMydataError } from '@/lib/mydata-read-errors';
 import { collectMydataPages, matchMydataInvoices, mergeMydataPeriod,
-  type BillingClient, type MydataSource } from '@/lib/mydata-client-matches';
+  billingVatKey, isBillableInvoice, isIssuedBy, type BillingClient, type MydataSource } from '@/lib/mydata-client-matches';
+import { readInvoiceReceipts, receiptToken } from '@/lib/city-invoice-receipts';
+import { receiptCents, type InvoiceReceipts } from '@/lib/city-receipt-amounts';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -86,13 +88,35 @@ export async function GET(req:NextRequest) {
       const status = (result: typeof transmitted) => result.status === 'fulfilled'
         ? {complete:result.value.complete, pages:result.value.pageCount, skipped:result.value.excludedMalformed, error:null}
         : {complete:false,pages:0,skipped:0,error:safeMydataError(result.reason).message};
-      return json({
-        invoices:mergeMydataPeriod({
+      const invoices=mergeMydataPeriod({
           transmitted:transmitted.status === 'fulfilled' ? transmitted.value : undefined,
           received:received.status === 'fulfilled' ? received.value : undefined
-        },fromIso,toIso),
-        sources:{transmitted:status(transmitted),received:status(received)},
-        clients:await readClients(), issuer_vat:credentials.issuerVat??null
+        },fromIso,toIso);
+      const sources={transmitted:status(transmitted),received:status(received)};
+      const clients=await readClients();
+      const byVat=new Map(clients.map(client=>[billingVatKey(client.vat_country,client.vat_number),client]));
+      const issuer=credentials.issuerVat;
+      const receipts:Record<string,InvoiceReceipts>={};
+      if (issuer && process.env.CITY_CRM_ENABLED==='true') {
+        for (const invoice of invoices) {
+          if (!isIssuedBy(invoice,issuer) || !invoice.counterpart_country || !invoice.counterpart_vat) continue;
+          const client=byVat.get(billingVatKey(invoice.counterpart_country,invoice.counterpart_vat));
+          if (!client) continue;
+          const gross=receiptCents(invoice.gross);
+          const token=isBillableInvoice(invoice) && gross && Object.values(sources).every(source=>source.complete)
+            ? receiptToken(stored.organization_id,userId,{mark:invoice.mark,clientId:client.id,
+              country:client.vat_country,vat:client.vat_number,issuer,grossCents:String(gross)}) : null;
+          receipts[invoice.mark]={token,entries:[]};
+        }
+        const marks=Object.keys(receipts);
+        if (marks.length) {
+          const entries=await withCityTenant(userId,stored.organization_id,'read',(db,org)=>readInvoiceReceipts(db,org,marks));
+          for (const {invoice_mark,id,cents,received_on,voided} of entries)
+            receipts[invoice_mark].entries.push({id,cents,received_on,voided});
+        }
+      }
+      return json({
+        invoices,sources,receipts,clients,issuer_vat:issuer??null
       });
     }
     const page = await fetchMydataPage(args,credentials);
