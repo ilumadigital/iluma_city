@@ -136,3 +136,34 @@ assert.equal(sheet.rows[0].receivedOn,'2026-12-01');
 assert.deepEqual(sheet.rejected.map(row=>row.line),[3,4]);
 assert.throws(()=>parseReceiptSheet([['name','amount']]),/ΜΑΡΚ/);
 console.log('PASS: receipt import CSV and Excel columns, date validation, decimal amounts and long MARK checks');
+
+const {relateMydataCredits}=await import('../lib/mydata-client-matches.ts');
+const creditXml=invoice.replace('<inv:invoiceType>2.1</inv:invoiceType>',
+  '<inv:invoiceType>5.1</inv:invoiceType><inv:correlatedInvoices>000123456789012345</inv:correlatedInvoices>'+
+  '<inv:correlatedInvoices>123456789012345</inv:correlatedInvoices>');
+const decodedCredit=parseMydataXml(sample.replace(invoice,creditXml)).invoices[0];
+assert.deepEqual(decodedCredit.related_marks,[original.mark]);
+assert.equal(decodedCredit.invalid_related_marks,false);
+const badCredit=parseMydataXml(sample.replace(invoice,creditXml.replace(
+  '<inv:correlatedInvoices>123456789012345</inv:correlatedInvoices>',
+  '<inv:correlatedInvoices>bad</inv:correlatedInvoices>'))).invoices[0];
+assert.equal(badCredit.invalid_related_marks,true);
+const charged={...original,source:'transmitted'};
+const linked={...decodedCredit,mark:'87654',source:'transmitted'};
+const relations=relateMydataCredits([
+  charged,linked,
+  {...linked,mark:'87655',invoice_type:'5.2'},
+  {...linked,mark:'87656',counterpart_vat:'012345678'},
+  {...linked,mark:'87657',related_marks:[original.mark,'99']},
+  {...linked,mark:'87658',cancelled_by_mark:'99'},
+  {...linked,mark:'87659',invalid_related_marks:true},
+  {...linked,mark:'87660',related_marks:['99']},
+  {...linked,mark:'87661',issuer_vat:'111111111'},
+],original.issuer_vat);
+assert.equal(relations.credits.get('87654').status,'linked');
+for (const mark of ['87655','87656','87657','87659','87660'])
+  assert.equal(relations.credits.get(mark).status,'review');
+assert.equal(relations.credits.get('87658').status,'cancelled');
+assert.equal(relations.credits.has('87661'),false);
+assert.deepEqual(relations.creditsByInvoice.get(original.mark).map(row=>row.mark),['87654']);
+console.log('PASS: correlated MARK decoding and credit eligibility by issuer, buyer, status and reference count');

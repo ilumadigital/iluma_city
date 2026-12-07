@@ -8,7 +8,7 @@ import { CityInvoiceReceipts } from './city-invoice-receipts';
 import { CityBatchReceipt } from './city-batch-receipt';
 import { CityReceiptImport } from './city-receipt-import';
 import { receiptCents, receivedCents, type InvoiceReceipt, type InvoiceReceipts } from '@/lib/city-receipt-amounts';
-import { billingVatKey, customerVatOptions, isIssuedBy, selectIssuedInvoices, summarizeBilledInvoices, type BillingClient,
+import { billingVatKey, customerVatOptions, isIssuedBy, relateMydataCredits, selectIssuedInvoices, summarizeBilledInvoices, type BillingClient,
   type MydataSource, type PeriodInvoice } from '@/lib/mydata-client-matches';
 
 type ReadStatus = { complete: boolean; pages: number; skipped: number; error: string | null };
@@ -101,6 +101,8 @@ function InvoiceList({clientId}:{clientId:string}) {
   }));
   const complete = Boolean(data && Object.values(data.sources).every(source=>source.complete && source.skipped===0));
   const totals = filtering && complete ? summarizeBilledInvoices(rows) : null;
+  const related = relateMydataCredits(rows,data?.issuer_vat??'');
+  const forReview=[...related.credits.values()].filter(credit=>credit.status==='review').length;
   const eligible = filtering ? [...rows].reverse().flatMap(row=>{
     const ledger=data?.receipts?.[row.mark],gross=receiptCents(row.gross);
     if (!ledger?.token||!gross) return [];
@@ -261,8 +263,9 @@ function InvoiceList({clientId}:{clientId:string}) {
           {' · '}Υπόλοιπο από τιμολόγια με καταχώριση {formatCents(receiptsSummary.remaining)}
           {receiptsSummary.unchecked>0&&' · Εκκρεμεί έλεγχος σε '+receiptsSummary.unchecked+' τιμολόγια'}
         </p>}
-        {filtering&&<p><small>Τα υπόλοιπα ανά τιμολόγιο βασίζονται στις εισπράξεις που καταχωρίστηκαν στο CITY.
-          Τα πιστωτικά εμφανίζονται στο σύνολο τιμολόγησης.</small></p>}
+        {filtering&&<p><small>Τα υπόλοιπα ανά τιμολόγιο βασίζονται στις καταχωρισμένες εισπράξεις.
+          Ο συμψηφισμός πιστωτικών εμφανίζεται μόνο στο σύνολο τιμολόγησης.</small></p>}
+        {forReview>0&&<p role="status">Πιστωτικά για έλεγχο στην περίοδο {forReview}.</p>}
         {filtering&&buyer&&<CityBatchReceipt key={buyer.id+range.from+range.to+version}
           invoices={eligible} onSaved={applyReceipts}/>}
         <p role="status">{rows.length} {filtering?'παραστατικά προς τον επιλεγμένο λήπτη':'παραστατικά περιόδου'}.
@@ -275,12 +278,20 @@ function InvoiceList({clientId}:{clientId:string}) {
               const issued = Boolean(data.issuer_vat&&isIssuedBy(item,data.issuer_vat));
               const client = issued&&item.counterpart_country&&item.counterpart_vat
                 ? clientsByVat.get(billingVatKey(item.counterpart_country,item.counterpart_vat)) : undefined;
+              const credit = related.credits.get(item.mark);
+              const credits = related.creditsByInvoice.get(item.mark);
               return <tr key={item.mark}>
               <td>{sourceLabels[item.source]}</td>
               <td>{item.issue_date}</td>
               <td>{item.invoice_type} · {[item.series,item.serial].filter(Boolean).join(' / ')||'—'}
                 {['5.1','5.2'].includes(item.invoice_type)&&<small> · Πιστωτικό</small>}
                 {item.cancelled_by_mark&&<small> · Ακυρωμένο</small>}
+                {credit?.status==='linked'&&<small style={{display:'block'}}>Αρχικό ΜΑΡΚ {credit.invoices[0].mark}</small>}
+                {credit?.status==='review'&&<small style={{display:'block'}}>
+                  {item.invoice_type==='5.2'?'Μη συσχετιζόμενο · Για έλεγχο':'Συσχέτιση για έλεγχο'}
+                  {Boolean(item.related_marks?.length)&&' · Αναφορές ΜΑΡΚ '+item.related_marks.join(', ')}
+                </small>}
+                {credits&&<small style={{display:'block'}}>Πιστωτικά ΜΑΡΚ {credits.map(row=>row.mark).join(', ')}</small>}
               </td>
               <td>{item.issuer_name&&<div>{item.issuer_name}</div>}{[item.issuer_country,item.issuer_vat].filter(Boolean).join(' ')}</td>
               <td>{item.counterpart_name&&<div>{item.counterpart_name}</div>}

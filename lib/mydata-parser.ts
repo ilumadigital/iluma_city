@@ -48,6 +48,8 @@ export type MydataInvoice = {
   invoice_type: string; series: string | null; serial: string | null;
   net: string; vat: string; gross: string;
   cancelled_by_mark: string | null;
+  related_marks: string[];
+  invalid_related_marks: boolean;
 };
 export type MydataCancellation = { invoice_mark: string; cancellation_mark: string };
 export type MydataPage = {
@@ -117,6 +119,7 @@ function parseInvoice(input: unknown): MydataInvoice | null {
       !type || type.length > 12 || !net || !vat || !gross) return null;
   const country = countryCode(counterpart.country);
   const partyName = text(counterpart.name);
+  const related = list(header.correlatedInvoices).map(mark);
   return {
     mark:invoiceMark, uid:text(item.uid) || null, issuer_vat:issuerVat,
     issuer_country:issuerCountry, issuer_name:issuerName && issuerName.length<=200 ? issuerName : null,
@@ -125,7 +128,9 @@ function parseInvoice(input: unknown): MydataInvoice | null {
     issue_date:issueDate, invoice_type:type,
     series:text(header.series).slice(0,50) || null,
     serial:text(header.aa).slice(0,50) || null,
-    net,vat,gross, cancelled_by_mark:mark(item.cancelledByMark)
+    net,vat,gross, cancelled_by_mark:mark(item.cancelledByMark),
+    related_marks:[...new Set(related.filter((value):value is string=>value!==null))],
+    invalid_related_marks:related.includes(null)
   };
 }
 
