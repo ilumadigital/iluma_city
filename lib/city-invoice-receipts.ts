@@ -5,12 +5,13 @@ import type { InvoiceReceipt } from './city-receipt-amounts';
 import { CityAccessError } from './city-tenant';
 import { decryptMydataCredentials } from './city-settings-crypto';
 
+// grossCents is the collectible amount after confirmed credits.
 type ReceiptClaim = { mark: string; clientId: string; country: string; vat: string; issuer: string; grossCents: string };
 
 function signature(org: string, user: string, body: string) {
   const key = process.env.BETTER_AUTH_SECRET;
   if (!key || key.length<32) throw new Error('RECEIPT_SIGNING_UNAVAILABLE');
-  return createHmac('sha256',key).update(JSON.stringify(['city-invoice-receipt:v1',org,user,body])).digest();
+  return createHmac('sha256',key).update(JSON.stringify(['city-invoice-receipt:v2',org,user,body])).digest();
 }
 
 export function receiptToken(org: string, user: string, claim: ReceiptClaim) {

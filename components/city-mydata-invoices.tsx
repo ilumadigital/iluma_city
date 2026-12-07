@@ -7,7 +7,7 @@ import { CityMydataIssuerSetting } from './city-mydata-issuer-setting';
 import { CityInvoiceReceipts } from './city-invoice-receipts';
 import { CityBatchReceipt } from './city-batch-receipt';
 import { CityReceiptImport } from './city-receipt-import';
-import { receiptCents, receivedCents, type InvoiceReceipt, type InvoiceReceipts } from '@/lib/city-receipt-amounts';
+import { receivedCents, type InvoiceReceipt, type InvoiceReceipts } from '@/lib/city-receipt-amounts';
 import { billingVatKey, customerVatOptions, isIssuedBy, relateMydataCredits, selectIssuedInvoices, summarizeBilledInvoices, type BillingClient,
   type MydataSource, type PeriodInvoice } from '@/lib/mydata-client-matches';
 
@@ -17,6 +17,8 @@ type Preview = {
   clients: BillingClient[];
   sources: Record<MydataSource, ReadStatus>;
   issuer_vat:string|null;
+  balancesComplete:boolean;
+  asOf:string;
   receipts?:Record<string,InvoiceReceipts>;
 };
 const sourceLabels = { transmitted:'Δικές μας διαβιβάσεις', received:'Διαβιβάσεις τρίτων' };
@@ -104,25 +106,25 @@ function InvoiceList({clientId}:{clientId:string}) {
   const related = relateMydataCredits(rows,data?.issuer_vat??'');
   const forReview=[...related.credits.values()].filter(credit=>credit.status==='review').length;
   const eligible = filtering ? [...rows].reverse().flatMap(row=>{
-    const ledger=data?.receipts?.[row.mark],gross=receiptCents(row.gross);
-    if (!ledger?.token||!gross) return [];
-    const balance=gross-receivedCents(ledger.entries);
+    const ledger=data?.receipts?.[row.mark];
+    if (!ledger?.token||ledger.collectibleCents===null) return [];
+    const balance=BigInt(ledger.collectibleCents)-receivedCents(ledger.entries);
     if (balance<=BigInt(0)) return [];
     const label=[row.series,row.serial].filter(Boolean).join(' / ')||'ΜΑΡΚ '+row.mark;
     return [{mark:row.mark,label,date:row.issue_date,balance,token:ledger.token}];
   }) : [];
-  const receiptsSummary = {received:BigInt(0),remaining:BigInt(0),unchecked:0};
-  if (filtering && complete) {
+  const receiptsSummary = {received:BigInt(0),remaining:BigInt(0),known:0,review:0};
+  if (filtering) {
     for (const row of rows) {
       const ledger=data?.receipts?.[row.mark];
-      const gross=receiptCents(row.gross);
-      if (!ledger?.token || !gross) continue;
+      if (!ledger) continue;
       const paid=receivedCents(ledger.entries);
-      if (paid===BigInt(0)) receiptsSummary.unchecked++;
-      else {
-        receiptsSummary.received+=paid;
-        if (gross>paid) receiptsSummary.remaining+=gross-paid;
-      }
+      receiptsSummary.received+=paid;
+      const collectible=ledger.collectibleCents===null ? null : BigInt(ledger.collectibleCents);
+      if (ledger.creditReview || (collectible!==null && paid>collectible)) receiptsSummary.review++;
+      if (collectible===null) continue;
+      receiptsSummary.known++;
+      if (collectible>paid) receiptsSummary.remaining+=collectible-paid;
     }
   }
 
@@ -258,13 +260,15 @@ function InvoiceList({clientId}:{clientId:string}) {
         </div>}
         {filtering&&!complete&&<p role="status">Τα σύνολα θα εμφανιστούν όταν η ανάκτηση επιστρέψει πλήρη και αναγνώσιμα στοιχεία.</p>}
         {totals&&totals.count>0&&<p><small>Συνήθη τιμολόγια πώλησης και υπηρεσιών μείον πιστωτικά, εκτός ακυρωμένων.</small></p>}
-        {filtering&&complete&&(receiptsSummary.received>BigInt(0)||receiptsSummary.unchecked>0)&&<p>
-          <strong>Εισπράξεις {formatCents(receiptsSummary.received)}</strong>
-          {' · '}Υπόλοιπο από τιμολόγια με καταχώριση {formatCents(receiptsSummary.remaining)}
-          {receiptsSummary.unchecked>0&&' · Εκκρεμεί έλεγχος σε '+receiptsSummary.unchecked+' τιμολόγια'}
+        {filtering&&(receiptsSummary.known>0||receiptsSummary.received>BigInt(0)||receiptsSummary.review>0)&&<p>
+          <strong>Καταχωρισμένες εισπράξεις {formatCents(receiptsSummary.received)}</strong>
+          {receiptsSummary.known>0&&' · '+(receiptsSummary.review>0?'Υπόλοιπο ελεγμένων τιμολογίων ':'Υπόλοιπο ')+
+            formatCents(receiptsSummary.remaining)+' έως '+data.asOf.split('-').reverse().join('/')}
+          {receiptsSummary.review>0&&' · Προς έλεγχο '+receiptsSummary.review+' τιμολόγια'}
         </p>}
-        {filtering&&<p><small>Τα υπόλοιπα ανά τιμολόγιο βασίζονται στις καταχωρισμένες εισπράξεις.
-          Ο συμψηφισμός πιστωτικών εμφανίζεται μόνο στο σύνολο τιμολόγησης.</small></p>}
+        {filtering&&!data.balancesComplete&&<p role="status">
+          Η ανάκτηση πιστωτικών από το myDATA έμεινε ημιτελής. Πάτησε «Ανανέωση» για να εμφανιστούν τα υπόλοιπα.
+        </p>}
         {forReview>0&&<p role="status">Πιστωτικά για έλεγχο στην περίοδο {forReview}.</p>}
         {filtering&&buyer&&<CityBatchReceipt key={buyer.id+range.from+range.to+version}
           invoices={eligible} onSaved={applyReceipts}/>}
@@ -279,7 +283,7 @@ function InvoiceList({clientId}:{clientId:string}) {
               const client = issued&&item.counterpart_country&&item.counterpart_vat
                 ? clientsByVat.get(billingVatKey(item.counterpart_country,item.counterpart_vat)) : undefined;
               const credit = related.credits.get(item.mark);
-              const credits = related.creditsByInvoice.get(item.mark);
+              const credits = data.receipts?.[item.mark]?.creditMarks ?? related.creditsByInvoice.get(item.mark)?.map(row=>row.mark) ?? [];
               return <tr key={item.mark}>
               <td>{sourceLabels[item.source]}</td>
               <td>{item.issue_date}</td>
@@ -291,7 +295,7 @@ function InvoiceList({clientId}:{clientId:string}) {
                   {item.invoice_type==='5.2'?'Μη συσχετιζόμενο · Για έλεγχο':'Συσχέτιση για έλεγχο'}
                   {Boolean(item.related_marks?.length)&&' · Αναφορές ΜΑΡΚ '+item.related_marks.join(', ')}
                 </small>}
-                {credits&&<small style={{display:'block'}}>Πιστωτικά ΜΑΡΚ {credits.map(row=>row.mark).join(', ')}</small>}
+                {credits.length>0&&<small style={{display:'block'}}>Πιστωτικά ΜΑΡΚ {credits.join(', ')}</small>}
               </td>
               <td>{item.issuer_name&&<div>{item.issuer_name}</div>}{[item.issuer_country,item.issuer_vat].filter(Boolean).join(' ')}</td>
               <td>{item.counterpart_name&&<div>{item.counterpart_name}</div>}
@@ -301,7 +305,7 @@ function InvoiceList({clientId}:{clientId:string}) {
               <td>{amount.format(Number(item.net))}</td><td>{amount.format(Number(item.vat))}</td>
               <td><b>{amount.format(Number(item.gross))}</b></td><td>{item.mark}</td>
               {filtering&&<td>{data.receipts?.[item.mark] ?
-                <CityInvoiceReceipts mark={item.mark} gross={item.gross} receipts={data.receipts[item.mark]}
+                <CityInvoiceReceipts mark={item.mark} receipts={data.receipts[item.mark]}
                   onSaved={applyReceipts}/> : '—'}</td>}
             </tr>;}) : <tr><td colSpan={filtering?11:10}>{invalidLink || (buyer&&!data.issuer_vat) ? '—' : filtering
               ? 'Δεν βρέθηκαν παραστατικά από το δικό σου ΑΦΜ προς το επιλεγμένο ΑΦΜ λήπτη.'
