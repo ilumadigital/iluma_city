@@ -106,7 +106,8 @@ export async function GET(req:NextRequest,context:{params:Promise<{id:string}>})
           'SELECT id,company_name FROM city_crm.leads WHERE organization_id=$1 AND client_id=$2 AND deleted_at IS NULL ORDER BY company_name,id',
           [org,id]
         );
-        return {client,leads,financeAvailable:role==='owner'||role==='admin'};
+        return {client,leads,financeAvailable:role==='owner'||role==='admin',
+          agreementsAvailable:role==='owner'||role==='admin'||role==='finance'};
       });
     return json(profile);
   } catch (error) { return fail(error); }

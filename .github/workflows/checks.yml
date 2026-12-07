@@ -28,6 +28,8 @@ jobs:
         run: npm run test:timologio-clients
       - name: VIES response fixtures
         run: npm run test:city-vat
+      - name: Financial agreement amount and installment tests
+        run: node --disable-warning=ExperimentalWarning --test tests/city-financial-fields.test.mjs
       - name: TypeScript
         run: npm run typecheck
       - name: Build

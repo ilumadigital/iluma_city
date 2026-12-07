@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { CityFinancial } from './city-financial';
 import { CityRegistryDetails } from './city-vat-lookup';
 import { buildClientStatement, statementAmount, statementMoney, statementPageSize,
   type ClientStatement } from '@/lib/city-client-statement';
@@ -16,10 +17,11 @@ type ClientProfile = {
   };
   leads:{id:string;company_name:string}[];
   financeAvailable:boolean;
+  agreementsAvailable:boolean;
 };
 type Statement=ReturnType<typeof buildClientStatement>;
 type FinanceTab='documents'|'movements'|'receipts';
-const tabs = {documents:'Εκδοθέντα παραστατικά',movements:'Όλες οι κινήσεις',receipts:'Εισπράξεις',details:'Στοιχεία πελάτη'} as const;
+const tabs = {documents:'Εκδοθέντα παραστατικά',movements:'Όλες οι κινήσεις',receipts:'Εισπράξεις',projects:'Έργα και συμφωνίες',details:'Στοιχεία πελάτη'} as const;
 type Tab=keyof typeof tabs;
 const greekDate=(date:string)=>date.split('-').reverse().join('/');
 const isCredit=(type:string)=>type==='5.1'||type==='5.2';
@@ -155,7 +157,7 @@ export function CityClientPage({id}:{id:string}) {
   },[id,version]);
 
   const statement=data?buildClientStatement(data):null;
-  const financeTab:FinanceTab=tab==='details'?'documents':tab;
+  const financeTab:FinanceTab=tab==='details'||tab==='projects'?'documents':tab;
   const rows=statement?.[financeTab]??[];
   const eligibleToPrint=!!(profile?.financeAvailable&&statement&&data?.complete&&!financeError&&!error);
 
@@ -177,12 +179,15 @@ export function CityClientPage({id}:{id:string}) {
           </div>}
         </header>
         <section className="panel"><div className="panel-body">
-          {profile.financeAvailable&&<div role="group" aria-label="Προβολή καρτέλας" className="city-client-actions">
-            {Object.entries(tabs).map(([key,label])=><button type="button" key={key}
+          {(profile.financeAvailable||profile.agreementsAvailable)&&<div role="group" aria-label="Προβολή καρτέλας" className="city-client-actions">
+            {Object.entries(tabs).filter(([key])=>key==='details'||(key==='projects'
+              ?profile.agreementsAvailable:profile.financeAvailable)).map(([key,label])=><button type="button" key={key}
               className={'button '+(tab===key?'button-green':'button-outline')} aria-pressed={tab===key}
               onClick={()=>{setTab(key as Tab);setLimit(statementPageSize);}}>{label}</button>)}
           </div>}
-          {(!profile.financeAvailable||tab==='details')?<Identity profile={profile}/>:<>
+          {tab==='projects'&&profile.agreementsAvailable
+            ?<CityFinancial client={{id,name:profile.client.name,email:profile.client.email}}/>
+            :(!profile.financeAvailable||tab==='details')?<Identity profile={profile}/>:<>
             {financeError&&<p role="alert">{financeError}</p>}
             {data?.notice&&<p role="status">{data.notice}</p>}
             {(financeError||data?.notice)&&<button type="button" className="button button-outline"

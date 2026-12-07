@@ -1,0 +1,48 @@
+import { timingSafeEqual } from 'node:crypto';
+import { NextResponse, type NextRequest } from 'next/server';
+import { applyFinancialAction, dueFinancialInstallments } from '@/lib/city-financial-db';
+import { claimFinancialEmail, financialDeliveryConfig, finishFinancialEmail, sendFinancialEmail } from '@/lib/city-financial-mail';
+import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+const json = (body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'no-store'}});
+
+function workerAuthorized(req:NextRequest) {
+  const key = process.env.CITY_FINANCIAL_WORKER_TOKEN;
+  const candidate = req.headers.get('authorization');
+  if (!key || !/^[a-f0-9]{64}$/i.test(key) || !candidate || candidate.length!==71) return false;
+  return timingSafeEqual(Buffer.from('Bearer '+key),Buffer.from(candidate,'utf8').subarray(0,71))
+    && !req.headers.has('origin');
+}
+
+export async function POST(req:NextRequest) {
+  const actor = process.env.CITY_FINANCIAL_AUTOMATION_ACTOR;
+  const orgId = process.env.CITY_FINANCIAL_AUTOMATION_ORG;
+  if (!workerAuthorized(req) || process.env.CITY_CRM_ENABLED!=='true' || !actor || !orgId)
+    return json({error:'Not found'},404);
+  try {
+    const due = await withCityTenant(actor,orgId,'finance',dueFinancialInstallments);
+    let activated = 0;
+    for (const row of due) {
+      try {
+        await withCityTenant(actor,orgId,'finance',(db,org)=>applyFinancialAction(db,org,actor,row.id,{
+          action:'activate',clientId:row.client_id,receivableId:row.id
+        }));
+        activated++;
+      } catch (issue) {
+        if (!(issue instanceof CityAccessError) || issue.status!==409) throw issue;
+      }
+    }
+    const delivery = financialDeliveryConfig();
+    if (!delivery) return json({activated,delivery:'disabled'});
+    const job = await withCityTenant(actor,orgId,'finance',(db,org)=>
+      claimFinancialEmail(db,org,delivery.from,delivery.testRecipient));
+    if (job.status!=='send') return json({activated,delivery:job.status});
+    const result = await sendFinancialEmail(orgId,job,delivery.apiKey);
+    await withCityTenant(actor,orgId,'finance',(db,org)=>finishFinancialEmail(db,org,job,result));
+    return json({activated,delivery:result.ok?'sent':result.retry?'retry':'failed'});
+  } catch {
+    return json({error:'Worker unavailable'},503);
+  }
+}

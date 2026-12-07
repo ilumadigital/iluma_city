@@ -50,3 +50,15 @@ button:disabled{opacity:.42;cursor:not-allowed}
   .city-client-print tr{break-inside:avoid}
   .city-client-print th,.city-client-print td{white-space:normal;padding:5px;border-bottom:1px solid #ccc;color:#000}
 }
+
+.city-financial{display:grid;gap:14px;scroll-margin-top:24px}
+.city-financial form,.city-financial-agreement{border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.city-financial fieldset{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:8px;min-width:0}
+.city-financial legend{font-weight:650;padding:0 6px}
+.city-financial-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:12px;margin:8px 0 12px}
+.city-financial-form label{display:grid;align-content:start;gap:5px;font-weight:600;min-width:0}
+.city-financial-form input,.city-financial-form select,.city-financial-form textarea{width:100%;min-height:36px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);padding:8px;font:inherit;font-weight:400}
+.city-financial .button:disabled{opacity:.55;cursor:not-allowed}
+.city-financial [role=alert]{color:var(--red,#bd262d)}
+.city-financial-form .city-financial-check{display:flex;align-items:center}
+.city-financial-check input[type=checkbox]{width:auto;min-height:auto}

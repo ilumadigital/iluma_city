@@ -2,15 +2,19 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { CityBankAccounts } from './city-bank';
+import { CityFinancialSettings } from './city-financial-settings';
 import { CityMydataIssuerSetting } from './city-mydata-issuer-setting';
 
-type Section = 'mydata'|'company'|'team'|'security'|'integrations'|'notifications'|'automation'|'data';
+type Section = 'bank'|'documents'|'mydata'|'company'|'team'|'security'|'integrations'|'notifications'|'automation'|'data';
 type Status = {
   configured:boolean; updated_at:string|null; external_access:string; issuer_vat:string|null;
   local_invoice_import_enabled:boolean;aade_writes_enabled:boolean;
 };
 const sections:{id:Section;icon:string;label:string;description:string;active:boolean}[]=[
   {id:'mydata',icon:'▤',label:'ΑΑΔΕ myDATA',description:'API credentials και ανάγνωση τιμολογίων',active:true},
+  {id:'documents',icon:'▤',label:'Πρότυπα εγγράφων',description:'Προτιμολόγια και αποδείξεις είσπραξης',active:true},
+  {id:'bank',icon:'▣',label:'Τραπεζικοί λογαριασμοί',description:'Οδηγίες τραπεζικής μεταφοράς',active:true},
   {id:'company',icon:'▣',label:'Εταιρεία',description:'Επωνυμία, στοιχεία, εμφάνιση',active:false},
   {id:'team',icon:'◉',label:'Χρήστες & ρόλοι',description:'Ομάδα, προσκλήσεις, δικαιώματα',active:false},
   {id:'security',icon:'◇',label:'Ασφάλεια',description:'2FA, πρόσβαση, συνεδρίες',active:true},
@@ -177,7 +181,9 @@ export function CitySettings() {
             </p>
           </>}
 
-          {active!=='mydata'&&active!=='security'&&<>
+          {active==='documents'&&<CityFinancialSettings/>}
+          {active==='bank'&&<CityBankAccounts/>}
+          {active!=='mydata'&&active!=='security'&&active!=='documents'&&active!=='bank'&&<>
             <h3>{item.label}</h3>
             <p>{item.description}</p>
             <div style={{border:'1px dashed rgba(135,135,135,.4)',borderRadius:10,padding:24}}>

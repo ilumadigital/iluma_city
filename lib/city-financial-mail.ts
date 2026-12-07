@@ -1,0 +1,162 @@
+import 'server-only';
+import { randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
+import { getFinancialDocument, persistDocumentPdf, type FinancialDocument } from './city-financial-documents';
+import { escapeHtml, linkUrl } from './city-payment-links';
+
+type Envelope = { from: string; to: string[]; subject: string; html: string; text: string };
+type Job = { id: string; document_id: string; recipient: string; envelope: Envelope | null; attempts: number };
+type Delivery = {
+  status:'send'; jobId:string; lease:string; attempts:number; envelope:Envelope; kind:FinancialDocument['kind']; pdf:Buffer;
+} | {status:'empty'|'skipped'};
+
+export function financialDeliveryConfig() {
+  const mode = process.env.CITY_FINANCIAL_EMAIL_MODE;
+  const from = process.env.CITY_FINANCIAL_EMAIL_FROM;
+  const apiKey = process.env.CITY_RESEND_API_KEY;
+  const testRecipient = mode==='test' ? process.env.CITY_FINANCIAL_EMAIL_TEST_RECIPIENT : undefined;
+  if ((mode!=='live' && mode!=='test') || !from || !apiKey || (mode==='test' && !testRecipient)) return null;
+  return { mode,from,apiKey,testRecipient };
+}
+
+function buildEnvelope(job:Job,document:FinancialDocument,from:string,paymentLink:string|null,testRecipient?:string):Envelope {
+  const s = document.snapshot;
+  const title = document.kind==='proforma' ? s.settings.proformaTitle : s.settings.receiptTitle;
+  const money = new Intl.NumberFormat('el-GR',{style:'currency',currency:s.currency}).format(Number(s.amountCents)/100);
+  if (testRecipient) {
+    // Test delivery can use a real test inbox. It never includes customer details, links or attachments.
+    return {from,to:[testRecipient],subject:'[CITY TEST] Δοκιμή οικονομικού email',
+      text:'Η δοκιμαστική αποστολή ολοκληρώθηκε.',html:'<p>Η δοκιμαστική αποστολή ολοκληρώθηκε.</p>'};
+  }
+  const lines = [
+    'Καλησπέρα σας,',
+    title+' '+document.number+(s.projectTitle?' για το έργο «'+s.projectTitle+'»':'')+'.',
+    (document.kind==='proforma'?'Αρχικό ποσό αιτήματος ':'Εισπράχθηκε ')+money+'.',
+    'Το έγγραφο επισυνάπτεται σε PDF.'
+  ];
+  if (s.dueOn) lines.push('Ημερομηνία λήξης '+s.dueOn.split('-').reverse().join('/')+'.');
+  const html = lines.map(line=>'<p>'+escapeHtml(line)+'</p>').join('')
+    +(paymentLink?'<p><a href="'+escapeHtml(paymentLink)+'">Προχωρήστε στην πληρωμή</a></p>':'')
+    +'<p>'+escapeHtml(s.settings.issuer)+'</p>';
+  const text = [...lines,...(paymentLink?['Προχωρήστε στην πληρωμή '+paymentLink]:[]),s.settings.issuer].join('\n\n');
+  return {from,to:[job.recipient],subject:title+' '+document.number,html,text};
+}
+
+export async function claimFinancialEmail(db:PoolClient,org:string,from:string,testRecipient?:string):Promise<Delivery> {
+  const {rows:[job]} = await db.query<Job>(`
+    SELECT id,document_id,recipient,envelope,attempts FROM city_crm.financial_email_queue
+    WHERE organization_id=$1 AND finished_as IS NULL AND next_attempt_at<=now()
+      AND (lease_until IS NULL OR lease_until<now())
+      AND ($2::text IS NULL OR recipient=$2)
+    ORDER BY next_attempt_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
+  `,[org,testRecipient??null]);
+  if (!job) return {status:'empty'};
+  const doc = await getFinancialDocument(db,org,job.document_id);
+  if (!doc) throw new Error('FINANCIAL_DOCUMENT_UNAVAILABLE');
+  let link: string|null = null;
+  if (doc.kind==='proforma' && !testRecipient) {
+    const {rows:[state]} = await db.query<{nonce:string;open:boolean;expired:boolean}>(`
+      SELECT link.nonce, link.revoked_at IS NOT NULL OR link.expires_at<=now() AS expired,
+        r.amount_cents>COALESCE((SELECT sum(a.amount_cents) FROM city_crm.financial_allocations a
+          WHERE a.organization_id=r.organization_id AND a.receivable_id=r.id AND NOT EXISTS (
+            SELECT 1 FROM city_crm.financial_payments x WHERE x.organization_id=a.organization_id AND x.reversed_payment_id=a.payment_id
+          )),0) AS open
+      FROM city_crm.financial_documents doc
+      JOIN city_crm.financial_public_links link ON link.organization_id=doc.organization_id AND link.request_id=doc.request_id
+      JOIN city_crm.financial_payment_requests rq ON rq.organization_id=link.organization_id AND rq.id=link.request_id
+      JOIN city_crm.financial_receivables r ON r.organization_id=rq.organization_id AND r.id=rq.receivable_id
+      WHERE doc.organization_id=$1 AND doc.id=$2
+    `,[org,doc.id]);
+    if (!state?.open || state.expired) {
+      await db.query("UPDATE city_crm.financial_email_queue SET finished_as='suppressed',last_error=$3 WHERE organization_id=$1 AND id=$2",
+        [org,job.id,state?.expired?'link_inactive':'request_closed']);
+      return {status:'skipped'};
+    }
+    link = linkUrl(state.nonce,org);
+    if (!link) {
+      await db.query("UPDATE city_crm.financial_email_queue SET next_attempt_at=now()+interval '10 minutes',last_error='portal_unconfigured' WHERE organization_id=$1 AND id=$2",
+        [org,job.id]);
+      return {status:'skipped'};
+    }
+  }
+
+  if (doc.kind==='collection_receipt' && !testRecipient) {
+    const {rowCount} = await db.query(`
+      SELECT 1 FROM city_crm.financial_documents doc
+      JOIN city_crm.financial_payments reversal ON reversal.organization_id=doc.organization_id AND reversal.reversed_payment_id=doc.payment_id
+      WHERE doc.organization_id=$1 AND doc.id=$2
+    `,[org,doc.id]);
+    if (rowCount) {
+      await db.query("UPDATE city_crm.financial_email_queue SET finished_as='suppressed',last_error='payment_reversed' WHERE organization_id=$1 AND id=$2",
+        [org,job.id]);
+      return {status:'skipped'};
+    }
+  }
+
+  // Keep the entire first envelope, so retries use the same provider idempotency key and payload.
+  const envelope = job.envelope??buildEnvelope(job,doc,from,link,testRecipient);
+  if (job.envelope && (testRecipient ? job.envelope.to[0]!==testRecipient||!job.envelope.subject.startsWith('[CITY TEST]')
+    : job.envelope.subject.startsWith('[CITY TEST]') || (link!==null && !job.envelope.text.includes(link)))) {
+    await db.query("UPDATE city_crm.financial_email_queue SET finished_as='failed',last_error='delivery_context_changed' WHERE organization_id=$1 AND id=$2",
+      [org,job.id]);
+    return { status:'skipped' };
+  }
+
+  const lease = randomUUID();
+  const {rowCount} = await db.query(`
+    UPDATE city_crm.financial_email_queue
+    SET envelope=$3,claim_id=$4,attempts=attempts+1,first_attempt_at=COALESCE(first_attempt_at,now()),
+      lease_until=now()+interval '2 minutes'
+    WHERE organization_id=$1 AND id=$2 AND attempts<7
+      AND (first_attempt_at IS NULL OR first_attempt_at>now()-interval '20 hours')
+  `,[org,job.id,JSON.stringify(envelope),lease]);
+  if (!rowCount) {
+    await db.query("UPDATE city_crm.financial_email_queue SET finished_as='failed',last_error='retry_window_closed' WHERE organization_id=$1 AND id=$2",
+      [org,job.id]);
+    return {status:'skipped'};
+  }
+
+  try {
+    const pdf = testRecipient ? Buffer.alloc(0) : await persistDocumentPdf(db,org,doc);
+    return {status:'send',jobId:job.id,lease,attempts:job.attempts+1,envelope,kind:doc.kind,pdf};
+  } catch {
+    // PDF errors occur before dispatch. Release this claim and retry without reissuing the document.
+    await finishFinancialEmail(db,org,{jobId:job.id,lease,attempts:job.attempts+1},
+      {ok:false,retry:true,error:'pdf_generation_failed'});
+    return {status:'skipped'};
+  }
+}
+
+type SendResult = {ok:true;providerId:string} | {ok:false;retry:boolean;error:string};
+type Claim = Extract<Delivery,{status:'send'}>;
+
+export async function sendFinancialEmail(org:string,claim:Claim,key:string,send=fetch):Promise<SendResult> {
+  try {
+    const response = await send('https://api.resend.com/emails',{
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
+      headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':'city/'+org+'/'+claim.jobId},
+      body:JSON.stringify({...claim.envelope,attachments:claim.pdf.length ? [{
+        filename:claim.kind==='proforma'?'proforma.pdf':'collection-receipt.pdf',
+        content:claim.pdf.toString('base64')
+      }] : []})
+    });
+    if (!response.ok) return {ok:false,retry:response.status===429||response.status===409||response.status>=500,
+      error:'provider_http_'+response.status};
+    const result = await response.json() as {id?:unknown};
+    if (typeof result.id!=='string' || result.id.length>200 || !result.id) return {ok:false,retry:true,error:'provider_response'};
+    return {ok:true,providerId:result.id};
+  } catch {
+    return {ok:false,retry:true,error:'provider_unavailable'};
+  }
+}
+
+export async function finishFinancialEmail(db:PoolClient,org:string,claim:Pick<Claim,'jobId'|'lease'|'attempts'>,result:SendResult) {
+  const disposition = result.ok?'sent':result.retry&&claim.attempts<7?null:'failed';
+  const delaySeconds = Math.min(900,30 * 2**(claim.attempts-1));
+  await db.query(`
+    UPDATE city_crm.financial_email_queue SET finished_as=$4::text,
+      sent_at=CASE WHEN $4='sent' THEN now() END,provider_id=$5,last_error=$6,
+      next_attempt_at=now()+make_interval(secs=>$7),lease_until=NULL,claim_id=NULL
+    WHERE organization_id=$1 AND id=$2 AND claim_id=$3 AND finished_as IS NULL
+  `, [org,claim.jobId,claim.lease,disposition,result.ok?result.providerId:null,result.ok?null:result.error,delaySeconds]);
+}
