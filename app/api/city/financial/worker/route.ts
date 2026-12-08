@@ -23,12 +23,17 @@ export async function POST(req:NextRequest) {
   if (!workerAuthorized(req) || process.env.CITY_CRM_ENABLED!=='true' || !actor || !orgId)
     return json({error:'Not found'},404);
   const delivery = financialDeliveryConfig();
+  const testJobId = req.nextUrl.searchParams.get('testJobId');
+  if (testJobId !== null && (delivery?.mode !== 'test' ||
+    !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(testJobId))) {
+    return json({error:'Invalid test job'},400);
+  }
   const paused = process.env.CITY_FINANCIAL_AUTOMATIONS_PAUSED==='true';
-  if (paused && delivery?.mode!=='mailpit') return json({paused:true});
+  if (paused && testJobId===null && delivery?.mode!=='mailpit') return json({paused:true});
   try {
     let cycles=0;
     let activated=0;
-    if (!paused) {
+    if (!paused && testJobId===null) {
       const dueServices = await withCityTenant(actor,orgId,'finance',dueSubscriptions);
       for (const service of dueServices) {
         if (await withCityTenant(actor,orgId,'finance',(db,org)=>generateBillingCycle(db,org,actor,service.id))) cycles++;
@@ -47,7 +52,7 @@ export async function POST(req:NextRequest) {
     }
     if (!delivery) return json({activated,cycles,delivery:'disabled'});
     const job = await withCityTenant(actor,orgId,'finance',(db,org)=>
-      claimFinancialEmail(db,org,delivery.from,delivery.testRecipient));
+      claimFinancialEmail(db,org,delivery.from,delivery.testRecipient,testJobId??undefined));
     if (job.status!=='send') return json({activated,cycles,delivery:job.status});
     const result = delivery.mode==='mailpit'
       ? await sendFinancialPreviewToMailpit(job)
