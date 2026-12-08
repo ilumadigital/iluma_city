@@ -9,8 +9,10 @@ const headers = {
   'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 };
 
-export function paymentHtml(title:string, contents:string, status=200) {
+export function paymentHtml(title:string, contents:string, status=200,
+  referrerPolicy: 'no-referrer'|'same-origin' = 'no-referrer') {
   return new Response(`<!doctype html><html lang="el"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="${referrerPolicy}">
 <title>${escapeHtml(title)} | ILUMA</title><style>
 *{box-sizing:border-box}body{margin:0;background:#f2f4ef;color:#162721;font:16px/1.5 system-ui,sans-serif}
 main{width:min(92%,660px);margin:clamp(28px,10vh,100px) auto;background:#fff;border:1px solid #dfe6df;border-radius:20px;padding:clamp(22px,6vw,48px)}
@@ -21,7 +23,7 @@ border:1px solid #cdd9d0;border-radius:6px;min-width:0;font:inherit}button{borde
 border-radius:8px;padding:10px 14px;font:inherit;cursor:pointer}details{margin-top:16px;border-top:1px solid #e4e9e3;padding:10px 0}
 summary{cursor:pointer;font-weight:650}code{overflow-wrap:anywhere}.description{white-space:pre-wrap}dl{margin:26px 0}dl div{display:flex;gap:12px;justify-content:space-between;border-top:1px solid #e4e9e3;padding:10px 0}
 dd{margin:0;font-weight:650;text-align:right}.balance{font-size:1.15em}a{display:inline-block;background:#214f3c;color:white;border-radius:8px;padding:10px 14px;text-decoration:none}
-</style><main><div class="header">ILUMA</div><h1>${escapeHtml(title)}</h1>${contents}</main></html>`,{status,headers});
+</style><main><div class="header">ILUMA</div><h1>${escapeHtml(title)}</h1>${contents}</main></html>`,{status,headers:{...headers,'Referrer-Policy':referrerPolicy}});
 }
 
 export function cardAmountPreview(request: PaymentRequestView, submitted?: FormData) {
@@ -38,7 +40,7 @@ export function cardAmountPreview(request: PaymentRequestView, submitted?: FormD
     <p><strong>${e(snapshot.projectTitle || snapshot.itemLabel)}</strong></p>
     <p>${e(snapshot.itemLabel)}</p>`;
   if (balance <= BigInt(0)) {
-    return paymentHtml(title, details + '<p>Το αίτημα έχει εξοφληθεί.</p>', submitted ? 409 : 200);
+    return paymentHtml(title, details + '<p>Το αίτημα έχει εξοφληθεί.</p>', submitted ? 409 : 200,'same-origin');
   }
 
   let amountInput = centsInput(String(balance));
@@ -63,6 +65,7 @@ export function cardAmountPreview(request: PaymentRequestView, submitted?: FormD
     }
   }
 
+  // Native same-origin form submissions must retain their Origin header.
   return paymentHtml(title, `${details}
     <dl><div class="balance"><dt>Ανεξόφλητο υπόλοιπο</dt><dd>${money(balance)}</dd></div></dl>
     <form method="post">
@@ -71,5 +74,5 @@ export function cardAmountPreview(request: PaymentRequestView, submitted?: FormD
       </label>
       <button type="submit">Έλεγχος ποσού</button>
     </form>
-    ${outcome}`, status);
+    ${outcome}`, status,'same-origin');
 }
