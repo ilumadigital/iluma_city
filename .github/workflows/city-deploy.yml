@@ -98,7 +98,7 @@ jobs:
           scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             db/migrations/0012_city_receipt_batches.sql \
             "root@$DEPLOY_HOST:/opt/iluma-city-private/0012_city_receipt_batches.sql"
-          for financial in 0013_city_financial_core.sql 0014_city_financial_documents.sql 0015_city_bank_transfers.sql 0016_city_invoice_reconciliation.sql 0017_city_website_leads.sql 0018_city_recurring_billing.sql; do
+          for financial in 0013_city_financial_core.sql 0014_city_financial_documents.sql 0015_city_bank_transfers.sql 0016_city_invoice_reconciliation.sql 0017_city_website_leads.sql 0018_city_recurring_billing.sql 0019_city_gateway_settings.sql; do
             scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
               "db/migrations/$financial" "root@$DEPLOY_HOST:/opt/iluma-city-private/$financial"
             ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
@@ -477,12 +477,17 @@ jobs:
             0015_city_bank_transfers:financial_bank_file_views \
             0016_city_invoice_reconciliation:financial_invoice_allocations \
             0017_city_website_leads:website_lead_submissions \
-            0018_city_recurring_billing:financial_billing_cycles; do
+            0018_city_recurring_billing:financial_billing_cycles \
+            0019_city_gateway_settings:gateway_constraint; do
             migration_file="/opt/iluma-city-private/${mapping%%:*}.sql"
             schema_marker="${mapping#*:}"
             test -s "$migration_file"
-            present="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc \
-              "SELECT to_regclass('city_crm.$schema_marker') IS NOT NULL")"
+            if [ "$schema_marker" = gateway_constraint ]; then
+              marker_sql="SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='city_crm.integration_credentials'::regclass AND conname='city_integration_credentials_provider')"
+            else
+              marker_sql="SELECT to_regclass('city_crm.$schema_marker') IS NOT NULL"
+            fi
+            present="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc "$marker_sql")"
             if [ "$present" = f ]; then
               install -d -m 700 /root/iluma-city-db-backups
               financial_backup="/root/iluma-city-db-backups/iluma_city_pre_${mapping%%:*}_$(date -u +%Y%m%dT%H%M%SZ).dump"

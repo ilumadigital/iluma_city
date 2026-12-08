@@ -10,6 +10,7 @@ on:
       - "lib/city-payment-links.ts"
       - "lib/city-invoice-reconciliation.ts"
       - "lib/city-invoice-receipts.ts"
+      - "lib/city-gateway.ts"
       - "lib/city-website-leads.ts"
       - "lib/city-recurring-*.ts"
       - ".github/workflows/crm-db.yml"
