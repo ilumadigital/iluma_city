@@ -58,7 +58,7 @@ export function previewFinancialEmail(document:FinancialDocument,recipient:strin
   return {recipient,subject:envelope.subject,text:envelope.text};
 }
 
-export async function claimFinancialEmail(db:PoolClient,org:string,from:string,testRecipient?:string):Promise<Delivery> {
+export async function claimFinancialEmail(db:PoolClient,org:string,from:string,testRecipient?:string,testJobId?:string):Promise<Delivery> {
   // After downtime keep only the latest scheduled notice that is due for each document.
   // An envelope already sent to a provider stays eligible for a same-key retry.
   if (!testRecipient) await db.query(`
@@ -73,8 +73,9 @@ export async function claimFinancialEmail(db:PoolClient,org:string,from:string,t
     WHERE organization_id=$1 AND finished_as IS NULL AND next_attempt_at<=now()
       AND (lease_until IS NULL OR lease_until<now())
       AND ($2::text IS NULL OR recipient=$2)
+      AND ($3::uuid IS NULL OR id=$3)
     ORDER BY next_attempt_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
-  `,[org,testRecipient??null]);
+  `,[org,testRecipient??null,testJobId??null]);
   if (!job) return {status:'empty'};
   const doc = await getFinancialDocument(db,org,job.document_id);
   if (!doc) throw new Error('FINANCIAL_DOCUMENT_UNAVAILABLE');

@@ -128,6 +128,21 @@ try {
   assert.equal((await workspace()).totals[0].collected_cents,'61500');
 
   const mailFrom='Test <test@example.test>';
+  await inContext(async db => {
+    const { rows: [candidate] } = await db.query(
+      'SELECT id, recipient FROM city_crm.financial_email_queue WHERE organization_id=$1 AND finished_as IS NULL AND next_attempt_at<=now() ORDER BY next_attempt_at,id LIMIT 1',
+      [org]
+    );
+    assert.ok(candidate);
+    const missing = await claimFinancialEmail(db,org,mailFrom,candidate.recipient,'00000000-0000-0000-0000-000000000000');
+    assert.equal(missing.status,'empty');
+    await db.query('SAVEPOINT targeted_email');
+    const targeted = await claimFinancialEmail(db,org,mailFrom,candidate.recipient,candidate.id);
+    assert.equal(targeted.status,'send');
+    assert.equal(targeted.jobId,candidate.id);
+    assert.equal(targeted.pdf.length,0);
+    await db.query('ROLLBACK TO SAVEPOINT targeted_email');
+  });
   const job=await inContext(db=>claimFinancialEmail(db,org,mailFrom));
   assert.equal(job.status,'send');
   const providerTimeout=await sendFinancialEmail(org,job,'test-only',()=>{
