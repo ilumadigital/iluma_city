@@ -1,5 +1,6 @@
 import 'server-only';
 import { centsInput, financialAmount, FinancialInputError } from './city-financial-fields';
+import { sandboxCheckoutLimitCents } from './city-gateway';
 import { escapeHtml, type PaymentRequestView } from './city-payment-links';
 
 const headers = {
@@ -26,7 +27,7 @@ dd{margin:0;font-weight:650;text-align:right}.balance{font-size:1.15em}a{display
 </style><main><div class="header">ILUMA</div><h1>${escapeHtml(title)}</h1>${contents}</main></html>`,{status,headers:{...headers,'Referrer-Policy':referrerPolicy}});
 }
 
-export function cardAmountPreview(request: PaymentRequestView, submitted?: FormData) {
+export function cardAmountPreview(request: PaymentRequestView, submitted?: FormData, canStartSandbox=false) {
   const snapshot = request.snapshot;
   const balance = BigInt(snapshot.amountCents) - BigInt(request.paidCents);
   const e = escapeHtml;
@@ -35,7 +36,7 @@ export function cardAmountPreview(request: PaymentRequestView, submitted?: FormD
   }).format(Number(amount) / 100));
   const title = 'Πληρωμή με κάρτα';
   const details = `
-    <p>Δοκιμή επιλογής ποσού. Η προεπισκόπηση δεν χρεώνει κάρτα.</p>
+    <p>${canStartSandbox ? 'Δοκιμή ποσού με δυνατότητα συνέχειας στο Nexi Sandbox.' : 'Δοκιμή επιλογής ποσού. Η προεπισκόπηση δεν χρεώνει κάρτα.'}</p>
     <p>${e(snapshot.clientName)} · ${e(request.number)}</p>
     <p><strong>${e(snapshot.projectTitle || snapshot.itemLabel)}</strong></p>
     <p>${e(snapshot.itemLabel)}</p>`;
@@ -46,11 +47,21 @@ export function cardAmountPreview(request: PaymentRequestView, submitted?: FormD
   let amountInput = centsInput(String(balance));
   let outcome = '';
   let status = 200;
+  let checkout = '';
   if (submitted) {
     const value = submitted.get('amount');
     amountInput = typeof value === 'string' ? value.slice(0, 20) : '';
     try {
       const amount = financialAmount(value, 'Ποσό προς πληρωμή');
+      if (canStartSandbox && amount<=BigInt(sandboxCheckoutLimitCents)) {
+        checkout = `<form method="post">
+          <input type="hidden" name="action" value="sandbox-checkout">
+          <input type="hidden" name="amount" value="${centsInput(String(amount))}">
+          <button type="submit">Δημιουργία δοκιμαστικού checkout ${money(amount)}</button>
+        </form>`;
+      } else if (canStartSandbox) {
+        checkout = '<p>Το ανώτατο ποσό της δοκιμής είναι '+money(BigInt(sandboxCheckoutLimitCents))+'.</p>';
+      }
       if (amount < balance) {
         outcome = `<p>Μετά από αυτή την πληρωμή θα απομένουν <strong>${money(balance - amount)}</strong>.</p>`;
       } else if (amount > balance) {
@@ -74,5 +85,5 @@ export function cardAmountPreview(request: PaymentRequestView, submitted?: FormD
       </label>
       <button type="submit">Έλεγχος ποσού</button>
     </form>
-    ${outcome}`, status,'same-origin');
+    ${outcome}${checkout}`, status,'same-origin');
 }
