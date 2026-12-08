@@ -12,11 +12,11 @@ export const dynamic = 'force-dynamic';
 type DocumentParams = {params:Promise<{id:string}>};
 
 async function documentResponse(req:NextRequest,{params}:DocumentParams,submitted=false) {
+  const preview = req.nextUrl.searchParams.get('preview')==='card';
   try {
     if (process.env.CITY_CRM_ENABLED!=='true') throw new CityAccessError(503,'Η οικονομική διαχείριση είναι ανενεργή.');
     const user = await getVerifiedCityUserId(req);
     if (!user) throw new CityAccessError(401,'Απαιτείται σύνδεση.');
-    const preview = req.nextUrl.searchParams.get('preview')==='card';
     let fields:FormData|undefined;
     if (submitted) {
       if (!preview) return new Response(null,{status:405,headers:{Allow:'GET'}});
@@ -40,7 +40,8 @@ async function documentResponse(req:NextRequest,{params}:DocumentParams,submitte
     });
   } catch (issue) {
     const status = issue instanceof CityAccessError ? issue.status : issue instanceof FinancialInputError ? 400 : 503;
-    return NextResponse.json({error:status===503?'Το PDF δεν είναι διαθέσιμο.':(issue as Error).message},
+    const unavailable = preview ? 'Η προεπισκόπηση ποσού δεν είναι διαθέσιμη.' : 'Το PDF δεν είναι διαθέσιμο.';
+    return NextResponse.json({error:status===503?unavailable:(issue as Error).message},
       {status,headers:{'Cache-Control':'no-store'}});
   }
 }
