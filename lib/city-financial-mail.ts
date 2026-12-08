@@ -58,7 +58,9 @@ export function previewFinancialEmail(document:FinancialDocument,recipient:strin
   return {recipient,subject:envelope.subject,text:envelope.text};
 }
 
-export async function claimFinancialEmail(db:PoolClient,org:string,from:string,testRecipient?:string,testJobId?:string):Promise<Delivery> {
+export async function claimFinancialEmail(db:PoolClient,org:string,from:string,testRecipient?:string,testJobId?:string,includeDocument=false):Promise<Delivery> {
+  if (includeDocument && (!testRecipient || !testJobId)) throw new Error('INVALID_FULL_EMAIL_TEST');
+  const previewRecipient = includeDocument ? undefined : testRecipient;
   // After downtime keep only the latest scheduled notice that is due for each document.
   // An envelope already sent to a provider stays eligible for a same-key retry.
   if (!testRecipient) await db.query(`
@@ -81,7 +83,7 @@ export async function claimFinancialEmail(db:PoolClient,org:string,from:string,t
   if (!doc) throw new Error('FINANCIAL_DOCUMENT_UNAVAILABLE');
   let link: string|null = null;
   let remainingCents: string|null = null;
-  if (doc.kind==='proforma' && !testRecipient) {
+  if (doc.kind==='proforma' && !previewRecipient) {
     const {rows:[state]} = await db.query<{nonce:string;remaining:string;expired:boolean;paused:boolean;cancelled:boolean;late:boolean}>(`
       SELECT link.nonce, link.revoked_at IS NOT NULL OR link.expires_at<=now() AS expired,
         COALESCE(s.state='paused' OR s.pause_pending AND EXISTS (SELECT 1 FROM city_crm.financial_bank_submissions proof
@@ -120,7 +122,7 @@ export async function claimFinancialEmail(db:PoolClient,org:string,from:string,t
     }
   }
 
-  if (doc.kind==='collection_receipt' && !testRecipient) {
+  if (doc.kind==='collection_receipt' && !previewRecipient) {
     const {rowCount} = await db.query(`
       SELECT 1 FROM city_crm.financial_documents doc
       JOIN city_crm.financial_payments reversal ON reversal.organization_id=doc.organization_id AND reversal.reversed_payment_id=doc.payment_id
@@ -134,8 +136,11 @@ export async function claimFinancialEmail(db:PoolClient,org:string,from:string,t
   }
 
   // Keep the entire first envelope, so retries use the same provider idempotency key and payload.
-  const envelope = job.envelope??buildEnvelope(job,doc,from,link,remainingCents,testRecipient);
-  if (job.envelope && (testRecipient ? job.envelope.to[0]!==testRecipient||!job.envelope.subject.startsWith('[CITY TEST]')
+  const envelope = job.envelope??buildEnvelope(job,doc,from,link,remainingCents,previewRecipient);
+  if (includeDocument && (envelope.to.length!==1 || envelope.to[0]!==testRecipient)) {
+    throw new Error('INVALID_FULL_EMAIL_TEST_RECIPIENT');
+  }
+  if (job.envelope && (previewRecipient ? job.envelope.to[0]!==previewRecipient||!job.envelope.subject.startsWith('[CITY TEST]')
     : job.envelope.subject.startsWith('[CITY TEST]') || (link!==null && !job.envelope.text.includes(link)))) {
     await db.query("UPDATE city_crm.financial_email_queue SET finished_as='failed',last_error='delivery_context_changed' WHERE organization_id=$1 AND id=$2",
       [org,job.id]);
@@ -157,7 +162,7 @@ export async function claimFinancialEmail(db:PoolClient,org:string,from:string,t
   }
 
   try {
-    const pdf = testRecipient ? Buffer.alloc(0) : await persistDocumentPdf(db,org,doc);
+    const pdf = previewRecipient ? Buffer.alloc(0) : await persistDocumentPdf(db,org,doc);
     return {status:'send',jobId:job.id,lease,attempts:job.attempts+1,envelope,kind:doc.kind,pdf};
   } catch {
     // PDF errors occur before dispatch. Release this claim and retry without reissuing the document.
