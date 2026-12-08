@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { applyFinancialAction, dueFinancialInstallments } from '@/lib/city-financial-db';
 import { claimFinancialEmail, financialDeliveryConfig, finishFinancialEmail, sendFinancialEmail, sendFinancialPreviewToMailpit } from '@/lib/city-financial-mail';
+import { paymentPortalConfig } from '@/lib/city-payment-links';
 import { dueSubscriptions, generateBillingCycle } from '@/lib/city-recurring-billing';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 
@@ -29,6 +30,15 @@ export async function POST(req:NextRequest) {
     return json({error:'Invalid test job'},400);
   }
   const paused = process.env.CITY_FINANCIAL_AUTOMATIONS_PAUSED==='true';
+  const includeDocument = req.nextUrl.searchParams.get('includeDocument');
+  if (includeDocument !== null) {
+    if (includeDocument !== '1' || testJobId === null || !paused || !delivery?.testRecipient) {
+      return json({error:'Invalid full email test'},400);
+    }
+    if (paymentPortalConfig()?.org !== orgId) {
+      return json({error:'Payment portal unconfigured'},409);
+    }
+  }
   if (paused && testJobId===null && delivery?.mode!=='mailpit') return json({paused:true});
   try {
     let cycles=0;
@@ -52,7 +62,7 @@ export async function POST(req:NextRequest) {
     }
     if (!delivery) return json({activated,cycles,delivery:'disabled'});
     const job = await withCityTenant(actor,orgId,'finance',(db,org)=>
-      claimFinancialEmail(db,org,delivery.from,delivery.testRecipient,testJobId??undefined));
+      claimFinancialEmail(db,org,delivery.from,delivery.testRecipient,testJobId??undefined,includeDocument==='1'));
     if (job.status!=='send') return json({activated,cycles,delivery:job.status});
     const result = delivery.mode==='mailpit'
       ? await sendFinancialPreviewToMailpit(job)
