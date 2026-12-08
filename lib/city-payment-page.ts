@@ -37,7 +37,7 @@ export function cardAmountPreview(request: PaymentRequestView, submitted?: FormD
     <p>${e(snapshot.clientName)} · ${e(request.number)}</p>
     <p><strong>${e(snapshot.projectTitle || snapshot.itemLabel)}</strong></p>
     <p>${e(snapshot.itemLabel)}</p>`;
-  if (balance <= 0n) {
+  if (balance <= BigInt(0)) {
     return paymentHtml(title, details + '<p>Το αίτημα έχει εξοφληθεί.</p>', submitted ? 409 : 200);
   }
 
