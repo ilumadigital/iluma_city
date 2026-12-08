@@ -39,20 +39,34 @@ export function verifyPaymentLink(token: string, config: NonNullable<ReturnType<
   return nonce;
 }
 
-export async function readPublicRequest(db: PoolClient,org: string,nonce: string) {
-  const {rows:[row]} = await db.query<Omit<FinancialDocument,'pdf'> & {requestId:string; paidCents:string}>(`
+export type PaymentRequestView = Omit<FinancialDocument,'pdf'> & {requestId:string; paidCents:string};
+
+async function readPaymentRequest(db: PoolClient,org: string,id: string,lookup: 'link'|'document') {
+  const match = lookup==='link' ? `EXISTS (
+    SELECT 1 FROM city_crm.financial_public_links l
+    WHERE l.organization_id=rq.organization_id AND l.request_id=rq.id
+      AND l.nonce=$2 AND l.revoked_at IS NULL AND l.expires_at>now()
+  )` : 'd.id=$2';
+  const {rows:[row]} = await db.query<PaymentRequestView>(`
     SELECT d.id,d.kind,d.number,d.snapshot,rq.id AS "requestId",
       COALESCE((SELECT sum(a.amount_cents) FROM city_crm.financial_allocations a
         WHERE a.organization_id=r.organization_id AND a.receivable_id=r.id AND NOT EXISTS (
           SELECT 1 FROM city_crm.financial_payments x WHERE x.organization_id=a.organization_id AND x.reversed_payment_id=a.payment_id
         )),0)::text AS "paidCents"
-    FROM city_crm.financial_public_links l
-    JOIN city_crm.financial_payment_requests rq ON rq.organization_id=l.organization_id AND rq.id=l.request_id
+    FROM city_crm.financial_payment_requests rq
     JOIN city_crm.financial_receivables r ON r.organization_id=rq.organization_id AND r.id=rq.receivable_id
     JOIN city_crm.financial_documents d ON d.organization_id=rq.organization_id AND d.request_id=rq.id
-    WHERE l.organization_id=$1 AND l.nonce=$2 AND l.revoked_at IS NULL AND expires_at>now()
-  `,[org,nonce]);
+    WHERE rq.organization_id=$1 AND ${match}
+  `,[org,id]);
   return row??null;
+}
+
+export function readPublicRequest(db: PoolClient,org: string,nonce: string) {
+  return readPaymentRequest(db,org,nonce,'link');
+}
+
+export function readProformaRequest(db: PoolClient,org: string,documentId: string) {
+  return readPaymentRequest(db,org,documentId,'document');
 }
 
 export const escapeHtml = (value:string) => value.replace(/[&<>"']/g,char=>({

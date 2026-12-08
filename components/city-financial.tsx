@@ -363,6 +363,8 @@ export function CityFinancial({client}:{client?:Customer}) {
                 onClick={()=>void save({action:'change_link',clientId:agreement.client_id,receivableId:row.id,
                   intent:row.payment_url?'revoke':'renew'})}>{row.payment_url?'Ανάκληση συνδέσμου':'Επανέκδοση συνδέσμου'}</button>}
               {row.document_id&&<a className="button button-outline" href={'/api/city/financial/documents/'+row.document_id}>Προτιμολόγιο PDF</a>}
+              {row.document_id&&remaining(row)>BigInt(0)&&<a className="button button-outline"
+                href={'/api/city/financial/documents/'+row.document_id+'?preview=card'} target="_blank" rel="noreferrer">Δοκιμή ποσού κάρτας</a>}
               {!row.request_id&&remaining(row)>BigInt(0)&&<button type="button" className="button button-outline" disabled={busy}
                 onClick={()=>void save({action:'activate',clientId:agreement.client_id,receivableId:row.id})}>Ενεργοποίηση</button>}
               {remaining(row)>BigInt(0)&&<button className="button button-outline" type="button" disabled={busy}
