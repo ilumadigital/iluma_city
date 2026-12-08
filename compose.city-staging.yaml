@@ -70,6 +70,8 @@ services:
     environment:
       MP_DATABASE: /data/mailpit.db
       MP_MAX_MESSAGES: "200"
+      MP_IGNORE_DUPLICATE_IDS: "true"
+      MP_ALLOWED_HOSTS: "localhost,127.0.0.1"
       MP_DISABLE_VERSION_CHECK: "true"
     volumes:
       - staging_mail:/data
