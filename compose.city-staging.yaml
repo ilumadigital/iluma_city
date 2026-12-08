@@ -1,0 +1,121 @@
+name: iluma-city-staging
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: city_stage_dba
+      POSTGRES_DB: iluma_city
+      POSTGRES_PASSWORD: ${CITY_STAGE_DB_PASSWORD:?Run scripts/city-staging.sh start}
+      CITY_STAGE_AUTH_PASSWORD: ${CITY_STAGE_AUTH_PASSWORD:?Run scripts/city-staging.sh start}
+      CITY_STAGE_CRM_PASSWORD: ${CITY_STAGE_CRM_PASSWORD:?Run scripts/city-staging.sh start}
+    volumes:
+      - staging_database:/var/lib/postgresql/data
+      - ./scripts/city-staging-db-init.sh:/docker-entrypoint-initdb.d/10-city-staging.sh:ro
+      - ./db/migrations:/city-staging/migrations:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U city_stage_dba -d iluma_city"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+    mem_limit: 512m
+
+  tools:
+    profiles: [setup]
+    image: iluma-city-staging-tools:local
+    build:
+      context: .
+      dockerfile: Dockerfile.city-tools
+    environment:
+      CITY_DATABASE_URL: postgresql://city_stage_dba:${CITY_STAGE_DB_PASSWORD:?Run scripts/city-staging.sh start}@db:5432/iluma_city
+      BETTER_AUTH_URL: http://127.0.0.1:3316
+      BETTER_AUTH_SECRET: ${CITY_STAGE_BETTER_AUTH_SECRET:?Run scripts/city-staging.sh start}
+
+  scanner:
+    image: clamav/clamav:1.4_base
+    network_mode: none
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - chown clamav:clamav /run/clamav && exec /usr/sbin/clamd --config-file=/staging/clamd.conf
+    volumes:
+      - staging_scanner:/run/clamav
+      - ./deploy/city-staging-clamav:/staging:ro
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/clamav/clamd.sock"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    mem_limit: 256m
+
+  app:
+    image: iluma-city-staging-app:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+      scanner:
+        condition: service_healthy
+    environment:
+      CITY_DATABASE_URL: postgresql://city_auth_app:${CITY_STAGE_AUTH_PASSWORD:?Run scripts/city-staging.sh start}@db:5432/iluma_city
+      CITY_CRM_DATABASE_URL: postgresql://city_crm_app:${CITY_STAGE_CRM_PASSWORD:?Run scripts/city-staging.sh start}@db:5432/iluma_city
+      CITY_SETTINGS_ENCRYPTION_KEY: ${CITY_STAGE_SETTINGS_KEY:?Run scripts/city-staging.sh start}
+      BETTER_AUTH_URL: http://127.0.0.1:3316
+      BETTER_AUTH_SECRET: ${CITY_STAGE_BETTER_AUTH_SECRET:?Run scripts/city-staging.sh start}
+      CITY_CRM_ENABLED: "true"
+      CITY_MYDATA_READ_ENABLED: "false"
+      CITY_MYDATA_SYNC_ENABLED: "false"
+      CITY_FINANCIAL_EMAIL_MODE: mailpit
+      CITY_FINANCIAL_AUTOMATION_ORG: 8184cda9-bf44-4000-8507-7bd5365e3b58
+      CITY_FINANCIAL_AUTOMATION_ACTOR: city-staging-mailer
+      CITY_FINANCIAL_WORKER_TOKEN: ${CITY_STAGE_WORKER_TOKEN:?Run scripts/city-staging.sh start}
+      CITY_FINANCIAL_CLAMD_SOCKET: /run/clamav/clamd.sock
+      CITY_PAYMENT_PORTAL_ORIGIN: http://127.0.0.1:3316
+      CITY_PAYMENT_LINK_KEY: ${CITY_STAGE_PAYMENT_LINK_KEY:?Run scripts/city-staging.sh start}
+      CITY_FINANCIAL_AUTOMATIONS_PAUSED: "true"
+      CITY_WEBSITE_LEAD_ENABLED: "false"
+      NEXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      - staging_scanner:/run/clamav:ro
+    ports:
+      - "127.0.0.1:3316:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    mem_limit: 768m
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    environment:
+      MP_DATABASE: /data/mailpit.db
+      MP_MAX_MESSAGES: "200"
+      MP_IGNORE_DUPLICATE_IDS: "true"
+      MP_ALLOWED_HOSTS: "localhost,127.0.0.1"
+      MP_DISABLE_VERSION_CHECK: "true"
+    volumes:
+      - staging_mail:/data
+    ports:
+      - "127.0.0.1:8025:8025"
+    mem_limit: 128m
+
+  mail-worker:
+    image: iluma-city-staging-app:local
+    command: ["node", "/staging/city-staging-mail-worker.mjs"]
+    environment:
+      CITY_FINANCIAL_WORKER_TOKEN: ${CITY_STAGE_WORKER_TOKEN:?Run scripts/city-staging.sh start}
+    volumes:
+      - ./scripts/city-staging-mail-worker.mjs:/staging/city-staging-mail-worker.mjs:ro
+    depends_on:
+      app:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    mem_limit: 128m
+
+volumes:
+  staging_database:
+  staging_mail:
+  staging_scanner:

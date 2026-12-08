@@ -35,7 +35,11 @@ export async function GET(req: NextRequest) {
     if (!userId) return json({ error: 'Unauthorized' }, 401);
     const data = await withCityTenant(userId, req.headers.get('x-city-organization-id'), 'read', async (client, organizationId) => {
       const rows = await client.query(
-        'SELECT id,company_name,city,phone,source,status,created_at,version FROM city_crm.leads WHERE organization_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100',
+        `SELECT l.id,l.company_name,l.city,l.phone,l.source,l.status,l.created_at,l.version,website.details AS website_details
+         FROM city_crm.leads l
+         LEFT JOIN city_crm.website_lead_submissions website
+           ON website.organization_id=l.organization_id AND website.lead_id=l.id
+         WHERE l.organization_id=$1 AND l.deleted_at IS NULL ORDER BY l.created_at DESC LIMIT 100`,
         [organizationId]
       );
       return { organization_id: organizationId, leads: rows.rows };

@@ -1,0 +1,43 @@
+name: CITY isolated staging smoke
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/city-staging.yml'
+      - 'compose.city-staging.yaml'
+      - 'deploy/city-staging-clamav/**'
+      - 'scripts/city-staging*.sh'
+      - 'scripts/check-city-staging.mjs'
+      - 'db/migrations/**'
+      - 'Dockerfile*'
+      - 'app/api/auth/**'
+      - 'app/api/city/financial/**'
+      - 'app/pay/**'
+      - 'lib/city-financial-*.ts'
+      - 'lib/city-payment-links.ts'
+      - 'lib/city-staging-preview.ts'
+      - 'package.json'
+permissions:
+  contents: read
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Start private staging and exercise the financial flow
+        run: |
+          set -Eeuo pipefail
+          CITY_STAGE_CI_PASSWORD="$(openssl rand -hex 18)"
+          echo "::add-mask::$CITY_STAGE_CI_PASSWORD"
+          export CITY_STAGE_CI_PASSWORD
+          bash scripts/city-staging.sh start
+          node scripts/check-city-staging.mjs
+      - name: Container status on failure
+        if: failure()
+        run: |
+          if [ -f .env.city-staging.local ]; then
+            docker compose --env-file .env.city-staging.local -f compose.city-staging.yaml ps -a
+          fi

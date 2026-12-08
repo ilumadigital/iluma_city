@@ -16,6 +16,12 @@ CREATE ROLE city_crm_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCRE
 \i db/migrations/0010_city_client_registry_import.sql
 \i db/migrations/0011_city_invoice_receipts.sql
 \i db/migrations/0012_city_receipt_batches.sql
+\i db/migrations/0013_city_financial_core.sql
+\i db/migrations/0014_city_financial_documents.sql
+\i db/migrations/0015_city_bank_transfers.sql
+\i db/migrations/0016_city_invoice_reconciliation.sql
+\i db/migrations/0017_city_website_leads.sql
+\i db/migrations/0018_city_recurring_billing.sql
 
 -- Regression: the production release preflight must check the actual
 -- least-privilege column INSERT grants, never demand table-wide INSERT.
@@ -904,3 +910,42 @@ END $$;
 COMMIT;
 RESET ROLE;
 \echo PASS: grouped allocations are unique and retain their batch identity
+
+-- New financial records use CRM membership and immutable money fields.
+SET ROLE city_crm_runtime;
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-owner',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+INSERT INTO city_crm.financial_agreements (organization_id,client_id,title,category,description,offer_reference,agreed_on,
+  notes,currency,net_cents,vat_cents,total_cents,vat_included,draft_plan)
+SELECT organization_id,id,'Test agreement','','','','2026-12-07','','EUR',10000,2400,12400,false,'[]'
+FROM city_crm.clients WHERE idempotency_key='test-billing-client-b';
+DO $$
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM city_crm.financial_agreements WHERE title='Test agreement')
+ THEN RAISE EXCEPTION 'Owner could not create and read a financial agreement'; END IF;
+ IF has_column_privilege('city_crm_runtime','city_crm.financial_payments','amount_cents','UPDATE')
+   OR has_column_privilege('city_crm_runtime','city_crm.financial_documents','snapshot','UPDATE')
+   OR has_table_privilege('city_crm_runtime','city_crm.financial_changes','DELETE')
+ THEN RAISE EXCEPTION 'Financial history is mutable'; END IF;
+END $$;
+COMMIT;
+BEGIN;
+SELECT set_config('app.city_user_id','alpha-sales',true);
+SELECT set_config('app.city_org_id','11111111-1111-4111-8111-111111111111',true);
+DO $$
+BEGIN
+ IF EXISTS (SELECT 1 FROM city_crm.financial_agreements)
+ THEN RAISE EXCEPTION 'Sales role saw a privileged financial agreement'; END IF;
+ BEGIN
+   INSERT INTO city_crm.financial_agreements (organization_id,client_id,title,category,description,offer_reference,agreed_on,
+     notes,currency,net_cents,vat_cents,total_cents,vat_included,draft_plan)
+   SELECT organization_id,id,'Unauthorized agreement','','','','2026-12-07','','EUR',100,0,100,true,'[]'
+   FROM city_crm.clients WHERE idempotency_key='test-billing-client-b';
+   RAISE EXCEPTION 'Sales role created a financial agreement';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+COMMIT;
+RESET ROLE;
+\echo PASS: financial isolation and immutable payment, document and audit history

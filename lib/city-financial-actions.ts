@@ -1,0 +1,59 @@
+import {
+  agreementInput, FinancialInputError, financialAmount, financialCurrency, financialDate,
+  financialId, financialText, financialVersion
+} from './city-financial-fields';
+
+export function financialAction(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new FinancialInputError('Μη έγκυρα στοιχεία.');
+  const raw = value as Record<string, unknown>;
+  const clientId = financialId(raw.clientId);
+  switch (raw.action) {
+    case 'save': {
+      const id = raw.id ? financialId(raw.id) : null;
+      const version = id ? financialVersion(raw.version) : null;
+      const intent = raw.intent;
+      if (intent !== 'draft' && intent !== 'finalize') throw new FinancialInputError('Μη έγκυρη ενέργεια.');
+      return { action: raw.action, clientId, id, version, intent, agreement: agreementInput(raw) };
+    }
+    case 'activate':
+      return { action: raw.action, clientId, receivableId: financialId(raw.receivableId) };
+    case 'change_link': {
+      if (raw.intent!=='revoke'&&raw.intent!=='renew') throw new FinancialInputError('Μη έγκυρη ενέργεια συνδέσμου.');
+      const days = raw.days??60;
+      if (typeof days!=='number'||!Number.isInteger(days)||days<1||days>365)
+        throw new FinancialInputError('Η ισχύς του συνδέσμου πρέπει να είναι από 1 έως 365 ημέρες.');
+      return {action:raw.action,clientId,receivableId:financialId(raw.receivableId),intent:raw.intent,days};
+    }
+    case 'collect': {
+      const method = raw.method;
+      if (method !== 'bank_transfer' && method !== 'cash' && method !== 'other')
+        throw new FinancialInputError('Επίλεξε τρόπο είσπραξης.');
+      return {
+        action: raw.action, clientId, method,
+        currency: financialCurrency(raw.currency),
+        amountCents: String(financialAmount(raw.amount, 'Είσπραξη')),
+        receivedOn: financialDate(raw.receivedOn, 'Είσπραξη', true)!,
+        reference: financialText(raw.reference, 160, 'Αναφορά πληρωμής'),
+        notes: financialText(raw.notes, 1000, 'Σημειώσεις είσπραξης'),
+        receivableId: raw.receivableId ? financialId(raw.receivableId) : null,
+        sendReceipt: raw.sendReceipt===true || raw.sendReceipt==='on'
+      };
+    }
+    case 'allocate':
+      return {
+        action: raw.action, clientId, paymentId: financialId(raw.paymentId),
+        receivableId: financialId(raw.receivableId),
+        amountCents: String(financialAmount(raw.amount, 'Κατανομή'))
+      };
+    case 'reverse':
+      return {
+        action: raw.action, clientId, paymentId: financialId(raw.paymentId),
+        receivedOn: financialDate(raw.receivedOn, 'Αντιλογισμός', true)!,
+        reason: financialText(raw.reason, 1000, 'Αιτιολογία', true)
+      };
+    default:
+      throw new FinancialInputError('Μη έγκυρη ενέργεια.');
+  }
+}
+export type FinancialAction = ReturnType<typeof financialAction>;

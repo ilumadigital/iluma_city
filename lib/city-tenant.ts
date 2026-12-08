@@ -14,7 +14,7 @@ const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9
 export async function withCityTenant<T>(
   authUserId: string,
   requestedOrganization: string | null,
-  mode: 'read' | 'write',
+  mode: 'read' | 'write' | 'finance',
   operation: (client: PoolClient, organizationId: string, role: Role) => Promise<T>
 ): Promise<T> {
   if (!authUserId) throw new CityAccessError(401, 'Unauthorized');
@@ -47,6 +47,9 @@ export async function withCityTenant<T>(
     const { organization_id, role } = memberships.rows[0];
     if (mode === 'write' && !['owner', 'admin', 'sales'].includes(role)) {
       throw new CityAccessError(403, 'Insufficient role');
+    }
+    if (mode === 'finance' && !['owner', 'admin', 'finance'].includes(role)) {
+      throw new CityAccessError(403, 'Απαιτείται πρόσβαση στα οικονομικά.');
     }
     await client.query("SELECT set_config('app.city_org_id',$1,true)", [organization_id]);
     const result = await operation(client, organization_id, role);

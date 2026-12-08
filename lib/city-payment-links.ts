@@ -1,0 +1,60 @@
+import 'server-only';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import type { PoolClient } from 'pg';
+import { cityStagingMailpitEnabled, stagingOrigin } from './city-staging-preview';
+import type { FinancialDocument } from './city-financial-documents';
+
+export function paymentPortalConfig() {
+  const org = process.env.CITY_FINANCIAL_AUTOMATION_ORG;
+  const actor = process.env.CITY_FINANCIAL_AUTOMATION_ACTOR;
+  const key = process.env.CITY_PAYMENT_LINK_KEY;
+  const url = process.env.CITY_PAYMENT_PORTAL_ORIGIN;
+  if (!org || !actor || !key || !/^[a-f0-9]{64}$/i.test(key) || !url) return null;
+  try {
+    const origin = new URL(url);
+    if (origin.origin!==url) return null;
+    if (origin.protocol!=='https:' && !(url===stagingOrigin && cityStagingMailpitEnabled())) return null;
+    return { org,actor,key:Buffer.from(key,'hex'),origin };
+  } catch {
+    return null;
+  }
+}
+
+function signature(nonce:string,org:string,key:Buffer) {
+  return createHmac('sha256',key).update('ILUMA City payment link/v1\0'+org+'\0'+nonce).digest();
+}
+
+export function linkUrl(nonce: string, org: string) {
+  const config = paymentPortalConfig();
+  if (!config || config.org!==org) return null;
+  return config.origin.origin+'/pay/'+nonce.replaceAll('-','')+'.'+signature(nonce,org,config.key).toString('base64url');
+}
+
+export function verifyPaymentLink(token: string, config: NonNullable<ReturnType<typeof paymentPortalConfig>>) {
+  const match = /^([a-f0-9]{8})([a-f0-9]{4})([a-f0-9]{4})([a-f0-9]{4})([a-f0-9]{12})\.([A-Za-z0-9_-]{43})$/.exec(token);
+  if (!match) return null;
+  const nonce = match.slice(1,6).join('-');
+  const proof = Buffer.from(match[6],'base64url');
+  if (proof.toString('base64url')!==match[6] || !timingSafeEqual(proof,signature(nonce,config.org,config.key))) return null;
+  return nonce;
+}
+
+export async function readPublicRequest(db: PoolClient,org: string,nonce: string) {
+  const {rows:[row]} = await db.query<Omit<FinancialDocument,'pdf'> & {requestId:string; paidCents:string}>(`
+    SELECT d.id,d.kind,d.number,d.snapshot,rq.id AS "requestId",
+      COALESCE((SELECT sum(a.amount_cents) FROM city_crm.financial_allocations a
+        WHERE a.organization_id=r.organization_id AND a.receivable_id=r.id AND NOT EXISTS (
+          SELECT 1 FROM city_crm.financial_payments x WHERE x.organization_id=a.organization_id AND x.reversed_payment_id=a.payment_id
+        )),0)::text AS "paidCents"
+    FROM city_crm.financial_public_links l
+    JOIN city_crm.financial_payment_requests rq ON rq.organization_id=l.organization_id AND rq.id=l.request_id
+    JOIN city_crm.financial_receivables r ON r.organization_id=rq.organization_id AND r.id=rq.receivable_id
+    JOIN city_crm.financial_documents d ON d.organization_id=rq.organization_id AND d.request_id=rq.id
+    WHERE l.organization_id=$1 AND l.nonce=$2 AND l.revoked_at IS NULL AND expires_at>now()
+  `,[org,nonce]);
+  return row??null;
+}
+
+export const escapeHtml = (value:string) => value.replace(/[&<>"']/g,char=>({
+  '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+})[char]!);

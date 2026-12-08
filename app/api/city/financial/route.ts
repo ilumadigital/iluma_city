@@ -1,0 +1,99 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { financialAction } from '@/lib/city-financial-actions';
+import { applyFinancialAction, previewAgreementProforma, readFinancialWorkspace } from '@/lib/city-financial-db';
+import { pdfResponse, renderFinancialPdf } from '@/lib/city-financial-documents';
+import { previewFinancialEmail } from '@/lib/city-financial-mail';
+import { agreementInput, financialId, FinancialInputError } from '@/lib/city-financial-fields';
+import { getVerifiedCityUserId } from '@/lib/city-session';
+import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+const json = (body: unknown, status=200) =>
+  NextResponse.json(body,{status,headers:{'Cache-Control':'no-store'}});
+
+function failure(error: unknown) {
+  if (error instanceof CityAccessError) return json({error:error.message},error.status);
+  if (error instanceof FinancialInputError) return json({error:error.message},400);
+  if (error instanceof SyntaxError) return json({error:'Μη έγκυρα στοιχεία.'},400);
+  return json({error:'Η οικονομική διαχείριση δεν είναι διαθέσιμη. Δοκίμασε ξανά.'},503);
+}
+
+function checkFeature() {
+  if (process.env.CITY_CRM_ENABLED!=='true') throw new CityAccessError(503,'Η οικονομική διαχείριση είναι ανενεργή.');
+}
+
+async function verifiedUser(req: NextRequest) {
+  const user = await getVerifiedCityUserId(req);
+  if (!user) throw new CityAccessError(401,'Απαιτείται σύνδεση.');
+  return user;
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    checkFeature();
+    const user = await verifiedUser(req);
+    const raw = req.nextUrl.searchParams.get('client');
+    const clientId = raw===null ? null : financialId(raw);
+    const offsetText = req.nextUrl.searchParams.get('offset')??'0';
+    if (!/^\d{1,6}$/.test(offsetText)) throw new FinancialInputError('Μη έγκυρη σελίδα.');
+    return json(await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',
+      (db,org) => readFinancialWorkspace(db,org,clientId,Number(offsetText))));
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+async function readAction(req: NextRequest) {
+  if (req.headers.get('origin')!==process.env.BETTER_AUTH_URL) throw new CityAccessError(403,'Μη έγκυρη προέλευση.');
+  if (req.headers.get('content-type')?.split(';',1)[0].trim()!=='application/json')
+    throw new CityAccessError(415,'Απαιτούνται στοιχεία JSON.');
+  if (!req.body) throw new FinancialInputError('Λείπουν τα στοιχεία.');
+  const reader = req.body.getReader();
+  const maxBytes = 512 * 1024;
+  const decoder = new TextDecoder('utf-8',{fatal:true});
+  let bytes = 0;
+  let body = '';
+  try {
+    while (true) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes>maxBytes) {
+        await reader.cancel();
+        throw new CityAccessError(413,'Το αίτημα είναι πολύ μεγάλο.');
+      }
+      body += decoder.decode(value,{stream:true});
+    }
+    body += decoder.decode();
+  } catch (error) {
+    if (error instanceof TypeError) throw new FinancialInputError('Μη έγκυρη κωδικοποίηση.');
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  return JSON.parse(body) as unknown;
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    checkFeature();
+    const user = await verifiedUser(req);
+    const payload = await readAction(req);
+    const format = req.nextUrl.searchParams.get('preview');
+    if (format==='pdf'||format==='email') {
+      const input=agreementInput(payload);
+      const {document,recipient}=await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',
+        (db,org)=>previewAgreementProforma(db,org,user,input));
+      return format==='pdf' ? pdfResponse(await renderFinancialPdf(document),document.kind,true)
+        : json(previewFinancialEmail(document,recipient));
+    }
+    const key = financialId(req.headers.get('idempotency-key'));
+    const action = financialAction(payload);
+    const result = await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',
+      (db,org) => applyFinancialAction(db,org,user,key,action));
+    return json({result});
+  } catch (error) {
+    return failure(error);
+  }
+}

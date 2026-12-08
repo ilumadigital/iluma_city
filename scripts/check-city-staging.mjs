@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import { createHmac, randomUUID } from 'node:crypto';
+import { setTimeout } from 'node:timers/promises';
+
+const origin = 'http://127.0.0.1:3316';
+const password = process.env.CITY_STAGE_CI_PASSWORD;
+const clientId = '54bab127-3b9b-4bbe-a37a-7aa076ae253a';
+const email = 'tester@iluma.test';
+assert.match(password ?? '', /^[a-f0-9]{36}$/, 'A disposable staging password is required');
+const cookies = new Map();
+
+async function call(path, { body, key, status = 200 } = {}) {
+  const headers = { origin: origin, cookie: [...cookies].map(([name,value])=>name+'='+value).join('; ') };
+  if (body) headers['content-type'] = 'application/json';
+  if (key) headers['idempotency-key'] = key;
+  const response = await fetch(origin+path,{
+    method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(10000)
+  });
+  assert.equal(response.status,status,path);
+  for (const header of response.headers.getSetCookie()) {
+    const pair = header.split(';',1)[0];
+    const end = pair.indexOf('=');
+    cookies.set(pair.slice(0,end),pair.slice(end+1));
+  }
+  return response;
+}
+
+async function readMail(path) {
+  const response = await fetch('http://127.0.0.1:8025'+path,{signal:AbortSignal.timeout(3000)});
+  assert.equal(response.status,200,path);
+  return response;
+}
+
+async function expectMail(subjectPrefix,filename,documentPath) {
+  for (let attempt=0;attempt<30;attempt++) {
+    const {messages} = await (await readMail('/api/v1/messages')).json();
+    const matches = messages.filter(message=>message.Subject.startsWith(subjectPrefix));
+    assert.ok(matches.length<=1,'Mailpit received duplicate emails for '+subjectPrefix);
+    if (matches.length===1) {
+      const message = await (await readMail('/api/v1/message/'+matches[0].ID)).json();
+      assert.equal(message.To[0].Address,'client@example.test');
+      assert.ok(message.HTML);
+      assert.ok(message.Text);
+      assert.equal(message.Attachments.length,1);
+      const attachment = message.Attachments[0];
+      assert.equal(attachment.FileName,filename);
+      const part = '/api/v1/message/'+message.ID+'/part/'+attachment.PartID;
+      const mailPdf = Buffer.from(await (await readMail(part)).arrayBuffer());
+      const originalPdf = Buffer.from(await (await call(documentPath)).arrayBuffer());
+      assert.equal(mailPdf.subarray(0,5).toString(),'%PDF-');
+      assert.deepEqual(mailPdf,originalPdf,'Mailpit attachment matches the issued PDF');
+      return message;
+    }
+    await setTimeout(1000);
+  }
+  assert.fail('Message did not appear in Mailpit: '+subjectPrefix);
+}
+
+function authenticatorCode(uri) {
+  const params = new URL(uri).searchParams;
+  const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const base32 = params.get('secret').toUpperCase().replace(/=+$/,'');
+  const bytes = [];
+  let value = 0;
+  let bits = 0;
+  for (const char of base32) {
+    const index = characters.indexOf(char);
+    assert.ok(index>=0,'Unexpected TOTP secret encoding');
+    value = (value<<5)|index;
+    bits += 5;
+    if (bits>=8) {
+      bits -= 8;
+      bytes.push((value>>bits)&255);
+    }
+  }
+  const time = Buffer.alloc(8);
+  time.writeBigUInt64BE(BigInt(Math.floor(Date.now()/1000/Number(params.get('period')??'30'))));
+  const result = createHmac((params.get('algorithm')??'SHA1').toLowerCase(),Buffer.from(bytes)).update(time).digest();
+  const offset = result[result.length-1]&15;
+  return String((result.readUInt32BE(offset)&0x7fffffff)%1000000).padStart(6,'0');
+}
+
+await call('/api/city/financial',{status:401});
+await call('/api/auth/sign-in/email',{body:{email,password}});
+await call('/api/city/financial',{status:403});
+const enrollment = await (await call('/api/auth/two-factor/enable',{body:{password,method:'totp',issuer:'ILUMA CITY'}})).json();
+assert.equal(enrollment.method,'totp');
+await call('/api/auth/two-factor/verify-totp',{body:{code:authenticatorCode(enrollment.totpURI),trustDevice:false}});
+
+const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Athens'}).format(new Date());
+const agreement = {
+  action:'save',intent:'finalize',clientId,title:'Staging agreement',agreedOn:today,
+  currency:'EUR',amount:'1000',vat:'0',vatIncluded:true,
+  installments:[{label:'Προκαταβολή',basis:'percent',value:'40'},{label:'Παράδοση',basis:'percent',value:'60'}]
+};
+
+const preview = await call('/api/city/financial?preview=pdf',{body:agreement});
+assert.match(preview.headers.get('content-type'),/^application\/pdf$/);
+assert.equal(Buffer.from(await preview.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+
+const finalized = await (await call('/api/city/financial',{body:agreement,key:randomUUID()})).json();
+const workspacePath = '/api/city/financial?client='+clientId;
+const getWorkspace = async () => (await call(workspacePath)).json();
+let view = await getWorkspace();
+const first = view.receivables.find(row=>row.agreement_id===finalized.result.id&&row.ordinal===1);
+const second = view.receivables.find(row=>row.agreement_id===finalized.result.id&&row.ordinal===2);
+assert.equal(first.amount_cents,'40000');
+assert.equal(second.amount_cents,'60000');
+assert.ok(first.request_id);
+assert.ok(['queued','sent'].includes(first.email_status));
+assert.equal(second.request_id,null);
+const proformaPath = '/api/city/financial/documents/'+first.document_id;
+const proformaPdf = await call(proformaPath);
+assert.equal(Buffer.from(await proformaPdf.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+assert.ok(first.payment_url,'Staging payment link was issued');
+
+
+const proformaMail = await expectMail('Προτιμολόγιο ','proforma.pdf',proformaPath);
+assert.ok(proformaMail.HTML.includes(first.payment_url));
+const publicPage = await fetch(first.payment_url,{signal:AbortSignal.timeout(5000)});
+assert.equal(publicPage.status,200);
+const paymentPage = await publicPage.text();
+assert.ok(paymentPage.includes('Staging agreement'));
+assert.ok(paymentPage.includes('Δοκιμαστική τράπεζα'));
+
+const proof = await fetch(first.payment_url+'/pdf',{signal:AbortSignal.timeout(5000)});
+assert.equal(proof.status,200);
+const proofBytes = await proof.arrayBuffer();
+const deposit = new FormData();
+deposit.set('bank','124ecdf1-baac-426c-8a3c-e783a26f0107');
+deposit.set('amount','100');
+deposit.set('date',today);
+deposit.set('pdf',new Blob([proofBytes],{type:'application/pdf'}),'staging-proof.pdf');
+const upload = await fetch(first.payment_url+'/deposit',{
+  method:'POST',headers:{origin},body:deposit,signal:AbortSignal.timeout(12000)
+});
+if (upload.status!==201) throw new Error('Deposit HTTP '+upload.status+' '+(await upload.text()).match(/<h1>.*?<\/h1>/)?.[0]);
+const bankPath = '/api/city/financial/bank';
+const {submissions} = await (await call(bankPath)).json();
+assert.equal(submissions.length,1);
+assert.equal(submissions[0].state,'pending');
+assert.deepEqual(await (await call(bankPath+'/'+submissions[0].id)).arrayBuffer(),proofBytes);
+assert.equal((await getWorkspace()).receivables.find(row=>row.id===first.id).paid_cents,'0');
+
+const {paymentId} = await (await call(bankPath,{body:{
+  action:'confirm',id:submissions[0].id,receivedOn:today,amount:'100',sendReceipt:true
+}})).json();
+view = await getWorkspace();
+const balance = view.receivables.find(row=>row.id===first.id);
+assert.equal(BigInt(balance.amount_cents)-BigInt(balance.paid_cents),30000n);
+const receiptPath = '/api/city/financial/documents/'+view.payments.find(row=>row.id===paymentId).document_id;
+const receiptPdf = await call(receiptPath);
+assert.equal(Buffer.from(await receiptPdf.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+await expectMail('Απόδειξη είσπραξης ','collection-receipt.pdf',receiptPath);
+console.log('PASS staging 2FA, Mailpit, scanned proof, pending balance, confirmation and receipt');

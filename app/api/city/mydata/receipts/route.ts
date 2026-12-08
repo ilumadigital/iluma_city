@@ -63,7 +63,7 @@ export async function POST(req:NextRequest) {
         );
       }
       const updated=await readInvoiceReceipts(db,org,[mark]);
-      return json({entries:updated.map(({id,cents,received_on,voided,batch_id})=>({id,cents,received_on,voided,batch_id}))});
+      return json({entries:updated.map(({id,cents,received_on,voided,batch_id,financial_payment_id})=>({id,cents,received_on,voided,batch_id,financial_payment_id}))});
     });
   } catch(error) {
     if (error instanceof CityAccessError) return json({error:error.message},error.status);

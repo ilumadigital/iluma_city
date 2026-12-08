@@ -1,0 +1,78 @@
+import type { FinancialCurrency, FinancialInstallmentDraft, FinancialMethod } from './city-financial-fields';
+
+export type FinancialAgreement = {
+  id: string;
+  client_id: string;
+  client_name: string;
+  title: string;
+  category: string;
+  description: string;
+  offer_reference: string;
+  agreed_on: string;
+  starts_on: string | null;
+  ends_on: string | null;
+  notes: string;
+  recipient_email: string | null;
+  currency: FinancialCurrency;
+  net_cents: string;
+  vat_cents: string;
+  total_cents: string;
+  paid_cents: string;
+  vat_included: boolean;
+  finalized_at: string | null;
+  draft_plan: FinancialInstallmentDraft[];
+  version: number;
+};
+
+export type FinancialReceivable = {
+  id: string;
+  agreement_id: string;
+  ordinal: number;
+  label: string;
+  amount_cents: string;
+  paid_cents: string;
+  due_on: string | null;
+  activate_on: string | null;
+  milestone: string;
+  description: string;
+  notes: string;
+  request_id: string | null;
+  payment_url: string | null;
+  document_id: string | null;
+  email_status: string | null;
+};
+
+export type FinancialPayment = {
+  id: string;
+  currency: FinancialCurrency;
+  amount_cents: string;
+  allocated_cents: string;
+  received_on: string;
+  method: FinancialMethod;
+  reference: string;
+  notes: string;
+  reversed_payment_id: string | null;
+  reversed: boolean;
+  document_id: string | null;
+  email_status: string | null;
+};
+
+export type FinancialTotals = {
+  currency: FinancialCurrency;
+  agreed_cents: string;
+  paid_cents: string;
+  open_cents: string;
+  future_cents: string;
+  collected_cents: string;
+  credit_cents: string;
+};
+
+export type FinancialWorkspace = {
+  agreements: FinancialAgreement[];
+  receivables: FinancialReceivable[];
+  payments: FinancialPayment[];
+  totals: FinancialTotals[];
+  more: boolean;
+  organizationId: string;
+  publicLinks: boolean;
+};

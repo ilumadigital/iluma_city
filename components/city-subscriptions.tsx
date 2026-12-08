@@ -1,0 +1,176 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { CustomerPicker, type Customer } from './city-financial';
+import { financialCurrencies, type FinancialCurrency } from '@/lib/city-financial-fields';
+
+type Subscription = {
+  id:string;client_id:string;client_name:string;title:string;kind:'domain'|'hosting'|'recurring';
+  category:string;provider:string;domain:string;state:'active'|'paused'|'cancelled';expires_on:string|null;next_due_on:string;
+  currency:FinancialCurrency;total_cents:string;cost_cents:string|null;billing_months:number;version:number;
+  last_due_on:string|null;last_paid_cents:string|null;last_renewed_at:string|null;last_document_id:string|null;
+};
+type SubscriptionPage={subscriptions:Subscription[];more:boolean};
+const path='/api/city/financial/subscriptions';
+const dateLabel=(date:string|null)=>date?.split('-').reverse().join('/')||'—';
+const localDate=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Athens'}).format(new Date());
+const money=(cents:string,currency:FinancialCurrency)=>new Intl.NumberFormat('el-GR',{style:'currency',currency}).format(Number(cents)/100);
+const outline='button button-outline';
+
+function awaitingRenewal(value:Subscription) {
+  return value.state==='active'&&value.kind!=='recurring'&&!value.last_renewed_at&&value.last_due_on===value.next_due_on
+    && BigInt(value.last_paid_cents??'0')>=BigInt(value.total_cents);
+}
+
+function statusLabel(s:Subscription) {
+  if (s.state==='paused') return 'Σε παύση';
+  if (s.state==='cancelled') return 'Ακυρωμένη';
+  if (awaitingRenewal(s)) return 'Εξοφλημένη · αναμένει ανανέωση';
+  if (s.kind!=='recurring'&&s.expires_on&&s.expires_on<localDate()) return 'Έληξε';
+  if (s.last_renewed_at) return 'Ανανεώθηκε';
+  if (!s.last_due_on) return 'Προγραμματισμένη';
+  if (BigInt(s.last_paid_cents??'0')>=BigInt(s.total_cents)) return 'Εξοφλήθηκε';
+  return BigInt(s.last_paid_cents??'0')>BigInt(0)?'Μερική εξόφληση':'Αναμένει πληρωμή';
+}
+
+export function CitySubscriptions({mode}:{mode:'monthly'|'renewals'}) {
+  const [offset,setOffset] = useState(0);
+  const [page,setPage] = useState<SubscriptionPage|null>(null);
+  const [refresh,setRefresh] = useState(0);
+  const [create,setCreate] = useState(false);
+  const [selected,setSelected] = useState<Customer|null>(null);
+  const [renew,setRenew] = useState<Subscription|null>(null);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  const [notice,setNotice] = useState('');
+  const retry=useRef<string|null>(null);
+  useEffect(()=>{
+    const controller=new AbortController();
+    void fetch(path+'?mode='+mode+'&offset='+offset,{cache:'no-store',signal:controller.signal})
+      .then(async response=>{
+        const result=await response.json();
+        if (!response.ok) throw new Error(result.error||'Η ανάκτηση απέτυχε.');
+        setPage(result);
+      })
+      .catch(issue=>{if (!controller.signal.aborted) setError(issue.message);});
+    return ()=>controller.abort();
+  },[mode,offset,refresh]);
+
+  async function save(values:Record<string,unknown>,message:string) {
+    if (busy) return false;
+    setError('');setNotice('');setBusy(true);
+    try {
+      const response=await fetch(path,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(values)});
+      if (!response.ok) throw new Error((await response.json()).error||'Η ενέργεια δεν ολοκληρώθηκε.');
+      setNotice(message);setRefresh(value=>value+1);
+      return true;
+    } catch (issue) {
+      setError(issue instanceof Error?issue.message:'Η ενέργεια δεν ολοκληρώθηκε.');
+      return false;
+    } finally {setBusy(false);}
+  }
+
+  async function add(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected) return;
+    const values=Object.fromEntries(new FormData(event.currentTarget));
+    retry.current??=crypto.randomUUID();
+    if (await save({...values,action:'create',id:retry.current,clientId:selected.id,
+      pausePending:values.pausePending==='on'},'Η υπηρεσία καταχωρίστηκε.')) {
+      retry.current=null;setCreate(false);setSelected(null);setOffset(0);
+    }
+  }
+
+  async function renewService(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!renew) return;
+    const values=Object.fromEntries(new FormData(event.currentTarget));
+    if (await save({...values,action:'renew',id:renew.id,version:renew.version},'Η ημερομηνία ανανέωσης καταχωρίστηκε.')) setRenew(null);
+  }
+
+  return <section className="panel"><header><h2>{mode==='renewals'?'Domains και hosting':'Επαναλαμβανόμενες υπηρεσίες'}</h2></header>
+    <div className="panel-body city-financial">
+      {error&&<p role="alert">{error}</p>}
+      {notice&&<p role="status">{notice}</p>}
+      {page&&<div><button type="button" className="button button-green" onClick={()=>{setCreate(value=>!value);setRenew(null);}}>
+        {create?'Κλείσιμο':'Νέα υπηρεσία'}</button></div>}
+      {create&&<form onSubmit={add}>
+        <h3>Στοιχεία υπηρεσίας</h3>
+        <CustomerPicker chosen={selected} onChoose={value=>{setSelected(value);retry.current=null;}}/>
+        <fieldset disabled={busy}><legend>Υπηρεσία</legend>
+          <div className="city-financial-form">
+            <label>Τίτλος<input name="title" maxLength={125} required/></label>
+            {mode==='renewals'?<label>Τύπος<select name="kind"><option value="domain">Domain</option><option value="hosting">Hosting</option></select></label>
+              :<input type="hidden" name="kind" value="recurring"/>}
+            <label>Κατηγορία<input name="category" maxLength={100} placeholder={mode==='renewals'?'VPS, Email Hosting':'Support, Marketing, SEO'}/></label>
+            <label>Πάροχος<input name="provider" maxLength={120}/></label>
+            <label>Domain<input name="domain" maxLength={253}/></label>
+            <label>Έναρξη<input required name="startsOn" type="date" defaultValue={localDate()}/></label>
+            <label>Λήξη υπηρεσίας<input name="expiresOn" type="date" required={mode==='renewals'}/></label>
+            <label>Παραλήπτης email<input name="recipientEmail" type="email" key={selected?.id} defaultValue={selected?.email??''}/></label>
+            <label>Περιγραφή<textarea name="description" rows={2} maxLength={2000}/></label>
+            <label>Εσωτερικές σημειώσεις<textarea name="notes" rows={2} maxLength={1000}/></label>
+          </div>
+        </fieldset>
+        <fieldset disabled={busy}><legend>Κύκλος χρέωσης</legend>
+          <div className="city-financial-form">
+            <label>Επόμενη πληρωμή<input name="nextDueOn" type="date" min={localDate()} required/></label>
+            <label>Διάστημα σε μήνες<input name="months" type="number" defaultValue={mode==='renewals'?12:1} min={1} max={36} required/></label>
+            <label>Σταθερή ημέρα μήνα (προαιρετικό)<input name="billingDay" type="number" min={1} max={31}/></label>
+            <label>Νόμισμα<select name="currency">{financialCurrencies.map(currency=><option key={currency}>{currency}</option>)}</select></label>
+            <label>Πληρωτέο ποσό<input name="total" inputMode="decimal" required/></label>
+            <label>Ποσό ΦΠΑ<input name="vat" inputMode="decimal" defaultValue="0" required/></label>
+            <label>Εσωτερικό κόστος<input name="cost" inputMode="decimal"/></label>
+            <label>Ημέρες πριν τη λήξη<input name="reminders" maxLength={39} defaultValue={mode==='renewals'?'30,15,7,3,1,0':'10,5,3,0'}/></label>
+            <label className="city-financial-check"><input name="pausePending" type="checkbox"/> Παύση email όσο ελέγχεται καταθετήριο</label>
+          </div>
+        </fieldset>
+        <button type="submit" className="button button-green" disabled={!selected||busy}>Καταχώριση υπηρεσίας</button>
+      </form>}
+      {renew&&<form onSubmit={renewService}>
+        <h3>Επιβεβαίωση ανανέωσης {renew.title}</h3>
+        <fieldset disabled={busy}><legend>Ημερομηνίες μετά την πραγματική ανανέωση</legend>
+          <div className="city-financial-form">
+            <label>Νέα λήξη<input type="date" name="expiresOn" required/></label>
+            <label>Επόμενη πληρωμή (προαιρετικό)<input type="date" name="nextDueOn"/></label>
+          </div>
+        </fieldset>
+        <div className="city-client-actions">
+          <button type="submit" className="button button-green" disabled={busy}>Η ανανέωση ολοκληρώθηκε</button>
+          <button type="button" className={outline} onClick={()=>setRenew(null)}>Κλείσιμο</button>
+        </div>
+      </form>}
+      {!page&&!error&&<p role="status">Ανάκτηση υπηρεσιών…</p>}
+      {page&&page.subscriptions.length===0&&<p>Δεν υπάρχουν καταχωρισμένες υπηρεσίες.</p>}
+      {page&&page.subscriptions.length>0&&<div className="scroll-x"><table>
+        <thead><tr><th>Πελάτης και υπηρεσία</th><th>Χρέωση</th><th>Επόμενη πληρωμή</th><th>Λήξη υπηρεσίας</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
+        <tbody>{page.subscriptions.map(s=><tr key={s.id}>
+          <td><b>{s.title}</b><small><Link href={'/clients/'+s.client_id}>{s.client_name}</Link></small>
+            {(s.domain||s.provider)&&<small>{[s.domain,s.provider].filter(Boolean).join(' · ')}</small>}</td>
+          <td>{money(s.total_cents,s.currency)} / {s.billing_months} μ.
+            {s.cost_cents!==null&&<small>Κόστος {money(s.cost_cents,s.currency)}</small>}</td>
+          <td>{dateLabel(s.next_due_on)}</td><td>{dateLabel(s.expires_on)}</td><td>{statusLabel(s)}</td>
+          <td><div className="city-client-actions">
+            {s.last_document_id&&<a href={'/api/city/financial/documents/'+s.last_document_id} className={outline}>Προτιμολόγιο PDF</a>}
+            {awaitingRenewal(s)&&<button type="button" className={outline} onClick={()=>{setCreate(false);setRenew(s);}}>Καταχώριση ανανέωσης</button>}
+            {s.state!=='cancelled'&&<>
+              <button type="button" className={outline} disabled={busy} onClick={()=>void save(
+                {action:'state',id:s.id,version:s.version,state:s.state==='paused'?'active':'paused'},'Η κατάσταση ενημερώθηκε.'
+              )}>{s.state==='paused'?'Συνέχιση':'Παύση'}</button>
+              <button type="button" className={outline} disabled={busy} onClick={()=>{
+                if (window.confirm('Να ακυρωθούν οι μελλοντικοί κύκλοι και ειδοποιήσεις για την υπηρεσία;'))
+                  void save({action:'state',id:s.id,version:s.version,state:'cancelled'},'Η υπηρεσία ακυρώθηκε.');
+              }}>Ακύρωση</button>
+            </>}
+          </div></td>
+        </tr>)}</tbody>
+      </table></div>}
+      <div className="city-client-actions">
+        {offset>0&&<button type="button" className={outline} onClick={()=>setOffset(offset-30)}>Προηγούμενα</button>}
+        {page?.more&&<button type="button" className={outline} onClick={()=>setOffset(offset+30)}>Επόμενα</button>}
+      </div>
+    </div>
+  </section>;
+}

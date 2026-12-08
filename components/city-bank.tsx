@@ -1,0 +1,159 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useState, type FormEvent } from 'react';
+import { financialCurrencies, type FinancialCurrency } from '@/lib/city-financial-fields';
+
+const url='/api/city/financial/bank';
+const button='button button-outline';
+const localDate=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Athens'}).format(new Date());
+type Account = {id:string;name:string;beneficiary:string;iban:string;bic:string;currency:FinancialCurrency;active:boolean};
+type Submission = {
+  id:string;client_id:string;client_name:string;label:string;project_title:string;currency:FinancialCurrency;bank_name:string;
+  declared_cents:string|null;deposited_on:string|null;depositor:string;notes:string;state:'pending'|'confirmed'|'rejected';
+  created_at:string;reviewed_at:string|null;reviewed_by:string|null;review_note:string|null;
+};
+type AccountPage={accounts:Account[];uploadConfigured:boolean};
+type SubmissionsPage={submissions:Submission[];more:boolean};
+const states={pending:'Σε έλεγχο',confirmed:'Επιβεβαιωμένη',rejected:'Απορρίφθηκε'};
+const money=(cents:string,currency:FinancialCurrency)=>new Intl.NumberFormat('el-GR',{style:'currency',currency}).format(Number(cents)/100);
+
+async function call<T>(path:string,signal:AbortSignal|undefined,body?:Record<string,unknown>) {
+  const request = body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {};
+  const response=await fetch(path,{...request,credentials:'same-origin',cache:'no-store',signal});
+  const data=await response.json();
+  if (!response.ok) throw new Error(data.error||'Η ενέργεια δεν ολοκληρώθηκε.');
+  return data as T;
+}
+
+function useBankPage<T>(path:string) {
+  const [data,setData] = useState<T|null>(null);
+  const [failure,setFailure] = useState('');
+  const [status,setStatus] = useState('');
+  const [version,setVersion] = useState(0);
+  const [busy,setBusy] = useState(false);
+  useEffect(()=>{
+    const controller=new AbortController();
+    void call<T>(path,controller.signal).then(result=>setData(result))
+      .catch(issue=>{if (!controller.signal.aborted) setFailure(issue.message);});
+    return ()=>controller.abort();
+  },[path,version]);
+  async function save(values:Record<string,unknown>,message:string) {
+    if (busy) return false;
+    setBusy(true);setFailure('');setStatus('');
+    try {
+      await call(url,undefined,values);
+      setStatus(message);
+      setVersion(current=>current+1);
+      return true;
+    } catch (issue) {
+      setFailure(issue instanceof Error?issue.message:'Η ενέργεια δεν ολοκληρώθηκε.');
+      setVersion(current=>current+1);
+      return false;
+    } finally {setBusy(false);}
+  }
+  return {data,failure,status,busy,save};
+}
+
+export function CityBankAccounts() {
+  const {data,failure,status,busy,save} = useBankPage<AccountPage>(url+'?view=accounts');
+  async function submit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form=event.currentTarget;
+    if (await save({view:'accounts',action:'create',...Object.fromEntries(new FormData(form))},'Ο λογαριασμός προστέθηκε.')) form.reset();
+  }
+  return <section className="city-financial">
+    <h3>Τραπεζικοί λογαριασμοί</h3>
+    {failure&&<p role="alert">{failure}</p>}
+    {status&&<p role="status">{status}</p>}
+    {data&&<>
+      <p>Έλεγχος PDF καταθετηρίων {data.uploadConfigured?'ρυθμισμένος':'ανενεργός'}.</p>
+      {data.accounts.length>0&&<div className="scroll-x"><table>
+        <thead><tr><th>Τράπεζα</th><th>IBAN</th><th>Νόμισμα</th><th>Ενεργός</th></tr></thead>
+        <tbody>{data.accounts.map(account=><tr key={account.id}>
+          <td>{account.name}<small>{account.beneficiary}</small></td><td>{account.iban}</td><td>{account.currency}</td>
+          <td><button type="button" className={button} disabled={busy} onClick={()=>void save(
+            {view:'accounts',action:'toggle',id:account.id,active:!account.active},'Ο λογαριασμός ενημερώθηκε.'
+          )}>{account.active?'Απενεργοποίηση':'Ενεργοποίηση'}</button></td>
+        </tr>)}</tbody>
+      </table></div>}
+      <form onSubmit={submit}><fieldset disabled={busy}><legend>Προσθήκη λογαριασμού</legend>
+        <div className="city-financial-form">
+          <label>Τράπεζα<input name="name" required maxLength={120}/></label>
+          <label>Δικαιούχος<input name="beneficiary" required maxLength={160}/></label>
+          <label>IBAN<input name="iban" required maxLength={50}/></label>
+          <label>BIC<input name="bic" maxLength={11}/></label>
+          <label>Νόμισμα<select name="currency">{financialCurrencies.map(currency=><option key={currency}>{currency}</option>)}</select></label>
+          <label>Σειρά εμφάνισης<input name="order" type="number" defaultValue="0" min="0" max="9999"/></label>
+          <label>Οδηγίες<textarea name="instructions" rows={3} maxLength={1000}/></label>
+        </div>
+        <button type="submit" className="button button-green">Αποθήκευση</button>
+      </fieldset></form>
+    </>}
+  </section>;
+}
+
+export function CityBankSubmissions() {
+  const [offset,setOffset] = useState(0);
+  const {data,failure,status,busy,save} = useBankPage<SubmissionsPage>(url+'?offset='+offset);
+  const [review,setReview] = useState<{submission:Submission;mode:'confirm'|'reject'}|null>(null);
+  async function submit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!review) return;
+    const values=Object.fromEntries(new FormData(event.currentTarget));
+    if (await save({...values,action:review.mode,id:review.submission.id,sendReceipt:values.sendReceipt==='on'},
+      review.mode==='confirm'?'Η πραγματική είσπραξη καταχωρίστηκε.':'Το καταθετήριο απορρίφθηκε.')) setReview(null);
+  }
+  return <section className="city-financial">
+    <h3>Καταθετήρια</h3>
+    {failure&&<p role="alert">{failure}</p>}
+    {status&&<p role="status">{status}</p>}
+    {review&&<form key={review.submission.id+review.mode} onSubmit={submit}>
+      <h4>{review.mode==='confirm'?'Επιβεβαίωση είσπραξης':'Απόρριψη καταθετηρίου'}</h4>
+      <p>{review.submission.client_name} · {review.submission.project_title} · {review.submission.bank_name}</p>
+      <fieldset disabled={busy}>
+        <legend>Στοιχεία ελέγχου</legend>
+        <div className="city-financial-form">
+          {review.mode==='confirm'&&<>
+            <label>Πραγματικό ποσό που πιστώθηκε ({review.submission.currency})<input name="amount" inputMode="decimal" required/></label>
+            <label>Ημερομηνία είσπραξης<input type="date" name="receivedOn" defaultValue={localDate()} required/></label>
+            <label>Αναφορά τράπεζας<input name="reference" maxLength={160}/></label>
+            <label className="city-financial-check"><input name="sendReceipt" type="checkbox" defaultChecked/> Αποστολή απόδειξης</label>
+          </>}
+          <label>{review.mode==='confirm'?'Σημείωση':'Αιτιολογία απόρριψης'}<textarea name="note" maxLength={1000} required={review.mode==='reject'}/></label>
+        </div>
+      </fieldset>
+      <div className="city-client-actions">
+        <button type="submit" className="button button-green" disabled={busy}>{review.mode==='confirm'?'Επιβεβαίωση':'Απόρριψη'}</button>
+        <button type="button" className={button} onClick={()=>setReview(null)}>Κλείσιμο</button>
+      </div>
+    </form>}
+    {!data&&!failure&&<p role="status">Ανάκτηση καταθετηρίων…</p>}
+    {data&&data.submissions.length===0&&<p>Δεν υπάρχουν καταθετήρια.</p>}
+    {data&&data.submissions.length>0&&<div className="scroll-x"><table>
+      <thead><tr><th>Πελάτης και έργο</th><th>Δηλωθείσα κατάθεση</th><th>Υποβολή</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
+      <tbody>{data.submissions.map(submission=><tr key={submission.id}>
+        <td><Link href={'/clients/'+submission.client_id}>{submission.client_name}</Link>
+          <small>{submission.project_title} · {submission.label}</small></td>
+        <td>{submission.bank_name}{submission.declared_cents&&<small>{money(submission.declared_cents,submission.currency)}</small>}
+          {submission.deposited_on&&<small>{submission.deposited_on.split('-').reverse().join('/')}</small>}
+          {submission.depositor&&<small>{submission.depositor}</small>}
+          {submission.notes&&<small>{submission.notes}</small>}</td>
+        <td>{new Date(submission.created_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</td>
+        <td>{states[submission.state]}{submission.reviewed_at&&<small>{new Date(submission.reviewed_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</small>}
+          {submission.review_note&&<small>{submission.review_note}</small>}</td>
+        <td><div className="city-client-actions">
+          <a className={button} href={url+'/'+submission.id}>Καταθετήριο PDF</a>
+          {submission.state==='pending'&&<>
+            <button type="button" className={button} onClick={()=>setReview({submission,mode:'confirm'})}>Επιβεβαίωση</button>
+            <button type="button" className={button} onClick={()=>setReview({submission,mode:'reject'})}>Απόρριψη</button>
+          </>}
+        </div></td>
+      </tr>)}</tbody>
+    </table></div>}
+    {(offset>0||data?.more)&&<div className="city-client-actions">
+      {offset>0&&<button type="button" className={button} onClick={()=>setOffset(offset-30)}>Προηγούμενα</button>}
+      {data?.more&&<button type="button" className={button} onClick={()=>setOffset(offset+30)}>Επόμενα</button>}
+    </div>}
+  </section>;
+}
