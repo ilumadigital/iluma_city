@@ -273,7 +273,7 @@ try {
   console.log('PASS reconcile a verified invoice, cap allocations, unlink, exclude reversed payments, and avoid double counting');
   console.log('PASS bank confirmation, immutable PDF, nonduplicating email retry, link revocation and renewal');
   const {encryptIntegrationCredentials,decryptIntegrationCredentials}=await import('../lib/city-settings-crypto.ts');
-  const {gatewayCredentials,verifyGatewayCredentials}=await import('../lib/city-gateway.ts');
+  const {gatewayCredentials,startSandboxCheckout,verifyGatewayCredentials}=await import('../lib/city-gateway.ts');
   const creds=gatewayCredentials({apiKey:'ilg_'+'a'.repeat(48),apiSecret:'b'.repeat(64)});
   const storedGateway=encryptIntegrationCredentials(org,'gateway_staging',creds);
   assert.deepEqual(decryptIntegrationCredentials(org,'gateway_staging',storedGateway),creds);
@@ -297,6 +297,32 @@ try {
     return Response.json({error:'Payment not found'},{status:404});
   });
   await assert.rejects(verifyGatewayCredentials(creds,async ()=>Response.json({error:'Not found'},{status:404})),{status:502});
-  console.log('PASS scoped encrypted Gateway settings and signed read-only probe');
+  const sandboxUrl='https://xpaysandbox.nexigroup.com/checkout/test';
+  const sandboxReply={environment:'staging',status:'redirect',currency:'EUR',amount_cents:150,checkout_url:sandboxUrl};
+  const checkoutKeys=[];
+  const testDocument=randomUUID();
+  const mockCheckout=async (url,options)=>{
+    assert.equal(url,'https://gateway.iluma.gr/api/v1/payments/checkout');
+    assert.equal(options.method,'POST');
+    assert.equal(options.redirect,'error');
+    const headers=options.headers;
+    const canonical=['POST',new URL(url).pathname,headers['X-Iluma-Timestamp'],headers['X-Iluma-Nonce'],
+      createHash('sha256').update(options.body).digest('hex')].join('\n');
+    assert.equal(headers['X-Iluma-Signature'],createHmac('sha256',creds.apiSecret).update(canonical).digest('hex'));
+    assert.equal(JSON.parse(options.body).amount_cents,150);
+    assert.equal(JSON.parse(options.body).product_sku,'CITY-SANDBOX');
+    checkoutKeys.push(headers['Idempotency-Key']);
+    return Response.json(sandboxReply,{status:201});
+  };
+  assert.equal(await startSandboxCheckout(creds,org,testDocument,150,mockCheckout),sandboxUrl);
+  assert.equal(await startSandboxCheckout(creds,org,testDocument,150,mockCheckout),sandboxUrl);
+  assert.match(checkoutKeys[0],/^city-sandbox-[a-f0-9]{64}$/);
+  assert.equal(checkoutKeys[0],checkoutKeys[1]);
+  for (const invalid of [{environment:'production'},{amount_cents:151},{checkout_url:'https://example.test/checkout'}]) {
+    await assert.rejects(startSandboxCheckout(creds,org,testDocument,150,async ()=>
+      Response.json({...sandboxReply,...invalid},{status:201})),{status:502});
+  }
+  await assert.rejects(startSandboxCheckout(creds,org,testDocument,10001,mockCheckout),{status:422});
+  console.log('PASS scoped encrypted Gateway settings, read-only probe and signed sandbox checkout');
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }
