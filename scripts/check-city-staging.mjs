@@ -122,7 +122,10 @@ const foreignPreview = await fetch(origin+cardPath,{
 });
 assert.equal(foreignPreview.status,403);
 const cardPreview = await call(cardPath);
-assert.match(await cardPreview.text(), /name="amount"[^>]+value="400\.00"/);
+assert.equal(cardPreview.headers.get('referrer-policy'),'same-origin');
+const cardForm = await cardPreview.text();
+assert.ok(cardForm.includes('<meta name="referrer" content="same-origin">'));
+assert.match(cardForm, /name="amount"[^>]+value="400\.00"/);
 for (const [amount, expected, status] of [
   ['100,00', /θα απομένουν <strong>[^<]*300,00/, 200],
   ['400', /καλύπτει ολόκληρο το υπόλοιπο/, 200],
@@ -146,6 +149,7 @@ const proformaMail = await expectMail('Προτιμολόγιο ','proforma.pdf'
 assert.ok(proformaMail.HTML.includes(first.payment_url));
 const publicPage = await fetch(first.payment_url,{signal:AbortSignal.timeout(5000)});
 assert.equal(publicPage.status,200);
+assert.equal(publicPage.headers.get('referrer-policy'),'no-referrer');
 const paymentPage = await publicPage.text();
 assert.ok(paymentPage.includes('Staging agreement'));
 assert.ok(paymentPage.includes('Δοκιμαστική τράπεζα'));
