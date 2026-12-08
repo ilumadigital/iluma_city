@@ -113,6 +113,14 @@ const proformaPath = '/api/city/financial/documents/'+first.document_id;
 const proformaPdf = await call(proformaPath);
 assert.equal(Buffer.from(await proformaPdf.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
 const cardPath = proformaPath+'?preview=card';
+const anonymousPreview = await fetch(origin+cardPath,{signal:AbortSignal.timeout(10000)});
+assert.equal(anonymousPreview.status,401);
+const sessionCookie = [...cookies].map(([name,value])=>name+'='+value).join('; ');
+const foreignPreview = await fetch(origin+cardPath,{
+  method:'POST',headers:{origin:'https://example.test',cookie:sessionCookie},
+  body:new URLSearchParams({amount:'1'}),signal:AbortSignal.timeout(10000)
+});
+assert.equal(foreignPreview.status,403);
 const cardPreview = await call(cardPath);
 assert.match(await cardPreview.text(), /name="amount"[^>]+value="400\.00"/);
 for (const [amount, expected, status] of [
@@ -124,7 +132,7 @@ for (const [amount, expected, status] of [
 ]) {
   const preview = await fetch(origin+cardPath,{
     method:'POST',
-    headers:{origin,cookie:[...cookies].map(([name,value])=>name+'='+value).join('; ')},
+    headers:{origin,cookie:sessionCookie},
     body:new URLSearchParams({amount}),signal:AbortSignal.timeout(10000)
   });
   assert.equal(preview.status,status);
