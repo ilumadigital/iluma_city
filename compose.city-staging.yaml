@@ -1,0 +1,64 @@
+name: iluma-city-staging
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: city_stage_dba
+      POSTGRES_DB: iluma_city
+      POSTGRES_PASSWORD: ${CITY_STAGE_DB_PASSWORD:?Run scripts/city-staging.sh start}
+      CITY_STAGE_AUTH_PASSWORD: ${CITY_STAGE_AUTH_PASSWORD:?Run scripts/city-staging.sh start}
+      CITY_STAGE_CRM_PASSWORD: ${CITY_STAGE_CRM_PASSWORD:?Run scripts/city-staging.sh start}
+    volumes:
+      - staging_database:/var/lib/postgresql/data
+      - ./scripts/city-staging-db-init.sh:/docker-entrypoint-initdb.d/10-city-staging.sh:ro
+      - ./db/migrations:/city-staging/migrations:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U city_stage_dba -d iluma_city"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+    mem_limit: 512m
+
+  tools:
+    profiles: [setup]
+    image: iluma-city-staging-tools:local
+    build:
+      context: .
+      dockerfile: Dockerfile.city-tools
+    environment:
+      CITY_DATABASE_URL: postgresql://city_stage_dba:${CITY_STAGE_DB_PASSWORD:?Run scripts/city-staging.sh start}@db:5432/iluma_city
+      BETTER_AUTH_URL: http://127.0.0.1:3316
+      BETTER_AUTH_SECRET: ${CITY_STAGE_BETTER_AUTH_SECRET:?Run scripts/city-staging.sh start}
+
+  app:
+    image: iluma-city-staging-app:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      CITY_DATABASE_URL: postgresql://city_auth_app:${CITY_STAGE_AUTH_PASSWORD:?Run scripts/city-staging.sh start}@db:5432/iluma_city
+      CITY_CRM_DATABASE_URL: postgresql://city_crm_app:${CITY_STAGE_CRM_PASSWORD:?Run scripts/city-staging.sh start}@db:5432/iluma_city
+      CITY_SETTINGS_ENCRYPTION_KEY: ${CITY_STAGE_SETTINGS_KEY:?Run scripts/city-staging.sh start}
+      BETTER_AUTH_URL: http://127.0.0.1:3316
+      BETTER_AUTH_SECRET: ${CITY_STAGE_BETTER_AUTH_SECRET:?Run scripts/city-staging.sh start}
+      CITY_CRM_ENABLED: "true"
+      CITY_MYDATA_READ_ENABLED: "false"
+      CITY_MYDATA_SYNC_ENABLED: "false"
+      CITY_FINANCIAL_EMAIL_MODE: "off"
+      CITY_FINANCIAL_AUTOMATIONS_PAUSED: "true"
+      CITY_WEBSITE_LEAD_ENABLED: "false"
+      NEXT_TELEMETRY_DISABLED: "1"
+    ports:
+      - "127.0.0.1:3316:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    mem_limit: 768m
+
+volumes:
+  staging_database:
