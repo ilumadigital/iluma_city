@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { registerHooks } from 'node:module';
-import { createHmac,randomUUID } from 'node:crypto';
+import { createHash,createHmac,randomUUID } from 'node:crypto';
 import pg from 'pg';
 
 registerHooks({resolve(specifier,context,next) {
@@ -257,5 +257,31 @@ try {
   console.log('PASS website HMAC, stale signatures, honeypot, secure attribution and duplicate submissions');
   console.log('PASS reconcile a verified invoice, cap allocations, unlink, exclude reversed payments, and avoid double counting');
   console.log('PASS bank confirmation, immutable PDF, nonduplicating email retry, link revocation and renewal');
+  const {encryptIntegrationCredentials,decryptIntegrationCredentials}=await import('../lib/city-settings-crypto.ts');
+  const {gatewayCredentials,verifyGatewayCredentials}=await import('../lib/city-gateway.ts');
+  const creds=gatewayCredentials({apiKey:'ilg_'+'a'.repeat(48),apiSecret:'b'.repeat(64)});
+  const storedGateway=encryptIntegrationCredentials(org,'gateway_staging',creds);
+  assert.deepEqual(decryptIntegrationCredentials(org,'gateway_staging',storedGateway),creds);
+  assert.throws(()=>decryptIntegrationCredentials(org,'mydata',storedGateway));
+  assert.throws(()=>decryptIntegrationCredentials(randomUUID(),'gateway_staging',storedGateway));
+  const probeGateway=await inContext(db=>db.query(
+    "INSERT INTO city_crm.integration_credentials (organization_id,provider,encrypted_payload,updated_by) VALUES ($1,'gateway_staging',$2,$3)",
+    [org,storedGateway,admin]),admin);
+  assert.equal(probeGateway.rowCount,1);
+  assert.equal((await inContext(db=>db.query("SELECT provider FROM city_crm.integration_credentials WHERE provider='gateway_staging'"),salesperson)).rowCount,0);
+  await verifyGatewayCredentials(creds,async (url,options)=>{
+    const path=new URL(url).pathname;
+    assert.equal(new URL(url).origin,'https://gateway.iluma.gr');
+    assert.match(path,/^\/api\/v1\/payments\/by-request-key\/city-connection-test-[a-f0-9]{32}$/);
+    assert.equal(options.method,'GET');
+    assert.equal(options.body,undefined);
+    assert.equal(options.redirect,'error');
+    const headers=options.headers;
+    const canonical=['GET',path,headers['X-Iluma-Timestamp'],headers['X-Iluma-Nonce'],createHash('sha256').update('').digest('hex')].join('\n');
+    assert.equal(headers['X-Iluma-Signature'],createHmac('sha256',creds.apiSecret).update(canonical).digest('hex'));
+    return Response.json({error:'Payment not found'},{status:404});
+  });
+  await assert.rejects(verifyGatewayCredentials(creds,async ()=>Response.json({error:'Not found'},{status:404})),{status:502});
+  console.log('PASS scoped encrypted Gateway settings and signed read-only probe');
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }
