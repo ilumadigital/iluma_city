@@ -47,7 +47,12 @@ services:
       CITY_CRM_ENABLED: "true"
       CITY_MYDATA_READ_ENABLED: "false"
       CITY_MYDATA_SYNC_ENABLED: "false"
-      CITY_FINANCIAL_EMAIL_MODE: "off"
+      CITY_FINANCIAL_EMAIL_MODE: mailpit
+      CITY_FINANCIAL_AUTOMATION_ORG: 8184cda9-bf44-4000-8507-7bd5365e3b58
+      CITY_FINANCIAL_AUTOMATION_ACTOR: city-staging-mailer
+      CITY_FINANCIAL_WORKER_TOKEN: ${CITY_STAGE_WORKER_TOKEN:?Run scripts/city-staging.sh start}
+      CITY_PAYMENT_PORTAL_ORIGIN: http://127.0.0.1:3316
+      CITY_PAYMENT_LINK_KEY: ${CITY_STAGE_PAYMENT_LINK_KEY:?Run scripts/city-staging.sh start}
       CITY_FINANCIAL_AUTOMATIONS_PAUSED: "true"
       CITY_WEBSITE_LEAD_ENABLED: "false"
       NEXT_TELEMETRY_DISABLED: "1"
@@ -60,5 +65,32 @@ services:
       retries: 30
     mem_limit: 768m
 
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    environment:
+      MP_DATABASE: /data/mailpit.db
+      MP_MAX_MESSAGES: "200"
+      MP_DISABLE_VERSION_CHECK: "true"
+    volumes:
+      - staging_mail:/data
+    ports:
+      - "127.0.0.1:8025:8025"
+    mem_limit: 128m
+
+  mail-worker:
+    image: iluma-city-staging-app:local
+    command: ["node", "/staging/city-staging-mail-worker.mjs"]
+    environment:
+      CITY_FINANCIAL_WORKER_TOKEN: ${CITY_STAGE_WORKER_TOKEN:?Run scripts/city-staging.sh start}
+    volumes:
+      - ./scripts/city-staging-mail-worker.mjs:/staging/city-staging-mail-worker.mjs:ro
+    depends_on:
+      app:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    mem_limit: 128m
+
 volumes:
   staging_database:
+  staging_mail:

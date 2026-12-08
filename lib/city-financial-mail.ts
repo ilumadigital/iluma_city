@@ -1,5 +1,7 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
+import { createTransport } from 'nodemailer';
+import { cityStagingMailpitEnabled } from './city-staging-preview';
 import type { PoolClient } from 'pg';
 import { getFinancialDocument, persistDocumentPdf, type FinancialDocument } from './city-financial-documents';
 import { escapeHtml, linkUrl } from './city-payment-links';
@@ -10,8 +12,15 @@ type Delivery = {
   status:'send'; jobId:string; lease:string; attempts:number; envelope:Envelope; kind:FinancialDocument['kind']; pdf:Buffer;
 } | {status:'empty'|'skipped'};
 
-export function financialDeliveryConfig() {
+type FinancialDeliveryConfig =
+  | {mode:'mailpit';from:string;testRecipient:undefined}
+  | {mode:'live'|'test';from:string;apiKey:string;testRecipient:string|undefined};
+
+export function financialDeliveryConfig():FinancialDeliveryConfig|null {
   const mode = process.env.CITY_FINANCIAL_EMAIL_MODE;
+  if (mode==='mailpit') {
+    return cityStagingMailpitEnabled() ? {mode,from:'ILUMA City <city@iluma.test>',testRecipient:undefined} : null;
+  }
   const from = process.env.CITY_FINANCIAL_EMAIL_FROM;
   const apiKey = process.env.CITY_RESEND_API_KEY;
   const testRecipient = mode==='test' ? process.env.CITY_FINANCIAL_EMAIL_TEST_RECIPIENT : undefined;
@@ -177,6 +186,30 @@ export async function sendFinancialEmail(org:string,claim:Claim,key:string,send=
     return {ok:true,providerId:result.id};
   } catch {
     return {ok:false,retry:true,error:'provider_unavailable'};
+  }
+}
+
+export async function sendFinancialPreviewToMailpit(claim:Claim):Promise<SendResult> {
+  if (!cityStagingMailpitEnabled()) return {ok:false,retry:false,error:'mailpit_disabled'};
+  const transport = createTransport({
+    host:'mailpit',port:1025,ignoreTLS:true,connectionTimeout:5000,greetingTimeout:5000,socketTimeout:10000,
+    disableFileAccess:true,disableUrlAccess:true
+  });
+  const messageId = '<city.'+claim.jobId+'@iluma.test>';
+  try {
+    await transport.sendMail({
+      ...claim.envelope,messageId,
+      attachments:claim.pdf.length ? [{
+        filename:claim.kind==='proforma'?'proforma.pdf':'collection-receipt.pdf',
+        content:claim.pdf,contentType:'application/pdf'
+      }] : []
+    });
+    return {ok:true,providerId:messageId};
+  } catch (issue) {
+    const response = (issue as {responseCode?:number}).responseCode;
+    return {ok:false,retry:typeof response!=='number'||response<500,error:'mailpit_delivery_failed'};
+  } finally {
+    transport.close();
   }
 }
 

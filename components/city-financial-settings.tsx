@@ -8,7 +8,7 @@ const labels = {
   receiptTitle:'Τίτλος απόδειξης',receiptPrefix:'Πρόθεμα απόδειξης'
 };
 type Settings = {
-  configuration:Record<keyof typeof labels,string>;version:number;emailMode:'live'|'test'|'disabled';portalEnabled:boolean;
+  configuration:Record<keyof typeof labels,string>;version:number;emailMode:'live'|'test'|'mailpit'|'disabled';portalEnabled:boolean;
 };
 const path = '/api/city/financial/settings';
 
@@ -64,7 +64,7 @@ export function CityFinancialSettings() {
     {error&&<p role="alert">{error}</p>}
     {message&&<p role="status">{message}</p>}
     {settings&&<>
-      <p>Αποστολή email {settings.emailMode==='live'?'ενεργή':settings.emailMode==='test'?'σε δοκιμή':'ανενεργή'}. Σύνδεσμοι αιτημάτων {settings.portalEnabled?'ενεργοί':'ανενεργοί'}.</p>
+      <p>Αποστολή email {settings.emailMode==='live'?'ενεργή':settings.emailMode==='test'?'σε δοκιμή':settings.emailMode==='mailpit'?'στο Mailpit':'ανενεργή'}. Σύνδεσμοι αιτημάτων {settings.portalEnabled?'ενεργοί':'ανενεργοί'}.</p>
       <form onSubmit={submit}>
         <fieldset disabled={busy}><legend>Πρότυπο {settings.version||'προεπιλογής'}</legend>
           <div className="city-financial-form">{Object.entries(labels).map(([field,label])=>{

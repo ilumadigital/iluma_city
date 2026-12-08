@@ -1,6 +1,7 @@
 import 'server-only';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { PoolClient } from 'pg';
+import { cityStagingMailpitEnabled, stagingOrigin } from './city-staging-preview';
 import type { FinancialDocument } from './city-financial-documents';
 
 export function paymentPortalConfig() {
@@ -11,7 +12,8 @@ export function paymentPortalConfig() {
   if (!org || !actor || !key || !/^[a-f0-9]{64}$/i.test(key) || !url) return null;
   try {
     const origin = new URL(url);
-    if (origin.protocol!=='https:' || origin.origin!==url) return null;
+    if (origin.origin!==url) return null;
+    if (origin.protocol!=='https:' && !(url===stagingOrigin && cityStagingMailpitEnabled())) return null;
     return { org,actor,key:Buffer.from(key,'hex'),origin };
   } catch {
     return null;

@@ -34,7 +34,7 @@ if [[ "$action" != start ]]; then
   if [[ "$action" == status ]]; then
     "${compose[@]}" ps
   else
-    "${compose[@]}" stop app db
+    "${compose[@]}" stop mail-worker app mailpit db
   fi
   exit
 fi
@@ -56,6 +56,17 @@ fi
 for setting in CITY_STAGE_DB_PASSWORD CITY_STAGE_AUTH_PASSWORD CITY_STAGE_CRM_PASSWORD CITY_STAGE_BETTER_AUTH_SECRET CITY_STAGE_SETTINGS_KEY; do
   unset "$setting"
   grep -Eq "^${setting}=[a-f0-9]{64}$" "$stage_env" || fail 'The staging env file is incomplete.'
+done
+# Extend installations created before Mailpit without replacing their existing secrets.
+command -v openssl >/dev/null || fail 'OpenSSL is required to generate staging credentials.'
+for setting in CITY_STAGE_WORKER_TOKEN CITY_STAGE_PAYMENT_LINK_KEY; do
+  unset "$setting"
+  if ! grep -q "^${setting}=" "$stage_env"; then
+    generated_secret="$(openssl rand -hex 32)"
+    printf '%s=%s\n' "$setting" "$generated_secret" >> "$stage_env"
+    unset generated_secret
+  fi
+  grep -Eq "^${setting}=[a-f0-9]{64}$" "$stage_env" || fail 'The staging mail settings are incomplete.'
 done
 
 # Reject a checkout whose credentials differ from the already attached staging DB.
@@ -119,7 +130,7 @@ BEGIN
   SELECT id INTO STRICT test_owner FROM public."user" WHERE email='tester@iluma.test' AND role='admin';
   INSERT INTO city_crm.organizations (id,name) VALUES (test_org,'ILUMA STAGING') ON CONFLICT DO NOTHING;
   INSERT INTO city_crm.members (organization_id,auth_user_id,role)
-    VALUES (test_org,test_owner,'owner') ON CONFLICT DO NOTHING;
+    VALUES (test_org,test_owner,'owner'),(test_org,'city-staging-mailer','finance') ON CONFLICT DO NOTHING;
   INSERT INTO city_crm.clients (organization_id,id,name,email,idempotency_key)
     VALUES (test_org,test_client,'Δοκιμαστικός Πελάτης','client@example.test','city-staging-demo-client')
     ON CONFLICT (organization_id,id) DO NOTHING;
@@ -127,5 +138,5 @@ END $$;
 COMMIT;
 SQL
 
-"${compose[@]}" up -d --wait --wait-timeout 120 app
-printf '\nCity staging: %s/login\nΛογαριασμός: %s\nΜετά τη σύνδεση, ενεργοποίησε το 2FA από τη σελίδα Ασφάλεια.\n' "$stage_url" "$admin_email"
+"${compose[@]}" up -d --wait --wait-timeout 120 app mailpit mail-worker
+printf '\nCity staging: %s/login\nMailpit: http://127.0.0.1:8025\nΛογαριασμός: %s\nΜετά τη σύνδεση, ενεργοποίησε το 2FA από τη σελίδα Ασφάλεια.\n' "$stage_url" "$admin_email"

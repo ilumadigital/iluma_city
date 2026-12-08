@@ -10,6 +10,11 @@ on:
       - 'Dockerfile*'
       - 'app/api/auth/**'
       - 'app/api/city/financial/**'
+      - 'app/pay/**'
+      - 'lib/city-financial-*.ts'
+      - 'lib/city-payment-links.ts'
+      - 'lib/city-staging-preview.ts'
+      - 'package.json'
 permissions:
   contents: read
 jobs:
