@@ -1,5 +1,6 @@
 import { type NextRequest } from 'next/server';
 import { bankAccounts, bankMaxBytes, bankUploadEnabled, submitBankTransfer, validatedBankPdf } from '@/lib/city-bank-transfers';
+import { cityStagingMailpitEnabled } from '@/lib/city-staging-preview';
 import { FinancialInputError } from '@/lib/city-financial-fields';
 import { getFinancialDocument, pdfResponse, persistDocumentPdf } from '@/lib/city-financial-documents';
 import { escapeHtml, paymentPortalConfig, readPublicRequest, verifyPaymentLink } from '@/lib/city-payment-links';
@@ -48,6 +49,7 @@ export async function GET(req:NextRequest,{params}:{params:Promise<{token:string
         if (!file) return unavailable();
         return pdfResponse(await persistDocumentPdf(db,org,file),file.kind);
       }
+      const staging = cityStagingMailpitEnabled();
       const s = request.snapshot;
       const e = escapeHtml;
       const money = (cents:string) => e(new Intl.NumberFormat('el-GR',{style:'currency',currency:s.currency}).format(Number(cents)/100));
@@ -59,7 +61,7 @@ export async function GET(req:NextRequest,{params}:{params:Promise<{token:string
         ${account.bic?'<div><dt>BIC</dt><dd>'+e(account.bic)+'</dd></div>':''}
         <div><dt>Αιτιολογία κατάθεσης</dt><dd><code>${e(request.number)}</code></dd></div></dl>
         ${account.instructions?'<p class="description">'+e(account.instructions)+'</p>':''}
-        <p>Αφού ολοκληρώσετε την κατάθεση, ανεβάστε το καταθετήριο για έλεγχο.</p>
+        <p>${staging?'Ανεβάστε ένα δοκιμαστικό PDF για να προσομοιώσετε την κατάθεση.':'Αφού ολοκληρώσετε την κατάθεση, ανεβάστε το καταθετήριο για έλεγχο.'}</p>
         <form action="/pay/${e(token)}/deposit" method="post" enctype="multipart/form-data">
           <input type="hidden" name="bank" value="${e(account.id)}">
           <label>Καταθετήριο PDF έως 4 MB<input type="file" name="pdf" accept="application/pdf" required></label>
@@ -70,6 +72,7 @@ export async function GET(req:NextRequest,{params}:{params:Promise<{token:string
           <button type="submit">Υποβολή καταθετηρίου</button>
         </form></details>`).join('');
       return html(s.projectTitle||s.itemLabel,`
+        ${staging?'<p><strong>Δοκιμαστικό περιβάλλον</strong> · Χρησιμοποιήστε εικονικό καταθετήριο.</p>':''}
         <p>${e(s.clientName)} · ${e(request.number)}</p>
         <p><strong>${e(s.itemLabel)}</strong></p>
         ${s.itemDescription?'<p class="description">'+e(s.itemDescription)+'</p>':''}

@@ -30,6 +30,23 @@ services:
       BETTER_AUTH_URL: http://127.0.0.1:3316
       BETTER_AUTH_SECRET: ${CITY_STAGE_BETTER_AUTH_SECRET:?Run scripts/city-staging.sh start}
 
+  scanner:
+    image: clamav/clamav:1.4_base
+    network_mode: none
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - chown clamav:clamav /run/clamav && exec /usr/sbin/clamd --config-file=/staging/clamd.conf
+    volumes:
+      - staging_scanner:/run/clamav
+      - ./deploy/city-staging-clamav:/staging:ro
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/clamav/clamd.sock"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    mem_limit: 256m
+
   app:
     image: iluma-city-staging-app:local
     build:
@@ -37,6 +54,8 @@ services:
       dockerfile: Dockerfile
     depends_on:
       db:
+        condition: service_healthy
+      scanner:
         condition: service_healthy
     environment:
       CITY_DATABASE_URL: postgresql://city_auth_app:${CITY_STAGE_AUTH_PASSWORD:?Run scripts/city-staging.sh start}@db:5432/iluma_city
@@ -51,11 +70,14 @@ services:
       CITY_FINANCIAL_AUTOMATION_ORG: 8184cda9-bf44-4000-8507-7bd5365e3b58
       CITY_FINANCIAL_AUTOMATION_ACTOR: city-staging-mailer
       CITY_FINANCIAL_WORKER_TOKEN: ${CITY_STAGE_WORKER_TOKEN:?Run scripts/city-staging.sh start}
+      CITY_FINANCIAL_CLAMD_SOCKET: /run/clamav/clamd.sock
       CITY_PAYMENT_PORTAL_ORIGIN: http://127.0.0.1:3316
       CITY_PAYMENT_LINK_KEY: ${CITY_STAGE_PAYMENT_LINK_KEY:?Run scripts/city-staging.sh start}
       CITY_FINANCIAL_AUTOMATIONS_PAUSED: "true"
       CITY_WEBSITE_LEAD_ENABLED: "false"
       NEXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      - staging_scanner:/run/clamav:ro
     ports:
       - "127.0.0.1:3316:3000"
     healthcheck:
@@ -96,3 +118,4 @@ services:
 volumes:
   staging_database:
   staging_mail:
+  staging_scanner:

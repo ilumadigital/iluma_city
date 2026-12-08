@@ -119,15 +119,37 @@ const proformaMail = await expectMail('Προτιμολόγιο ','proforma.pdf'
 assert.ok(proformaMail.HTML.includes(first.payment_url));
 const publicPage = await fetch(first.payment_url,{signal:AbortSignal.timeout(5000)});
 assert.equal(publicPage.status,200);
-assert.ok((await publicPage.text()).includes('Staging agreement'));
+const paymentPage = await publicPage.text();
+assert.ok(paymentPage.includes('Staging agreement'));
+assert.ok(paymentPage.includes('Δοκιμαστική τράπεζα'));
 
-const receipt = await (await call('/api/city/financial',{key:randomUUID(),body:{
-  action:'collect',clientId,currency:'EUR',method:'bank_transfer',receivedOn:today,receivableId:first.id,amount:'100',sendReceipt:true
+const proof = await fetch(first.payment_url+'/pdf',{signal:AbortSignal.timeout(5000)});
+assert.equal(proof.status,200);
+const proofBytes = await proof.arrayBuffer();
+const deposit = new FormData();
+deposit.set('bank','124ecdf1-baac-426c-8a3c-e783a26f0107');
+deposit.set('amount','100');
+deposit.set('date',today);
+deposit.set('pdf',new Blob([proofBytes],{type:'application/pdf'}),'staging-proof.pdf');
+const upload = await fetch(first.payment_url+'/deposit',{
+  method:'POST',headers:{origin},body:deposit,signal:AbortSignal.timeout(12000)
+});
+if (upload.status!==201) throw new Error('Deposit HTTP '+upload.status+' '+(await upload.text()).match(/<h1>.*?<\/h1>/)?.[0]);
+const bankPath = '/api/city/financial/bank';
+const {submissions} = await (await call(bankPath)).json();
+assert.equal(submissions.length,1);
+assert.equal(submissions[0].state,'pending');
+assert.deepEqual(await (await call(bankPath+'/'+submissions[0].id)).arrayBuffer(),proofBytes);
+assert.equal((await getWorkspace()).receivables.find(row=>row.id===first.id).paid_cents,'0');
+
+const {paymentId} = await (await call(bankPath,{body:{
+  action:'confirm',id:submissions[0].id,receivedOn:today,amount:'100',sendReceipt:true
 }})).json();
-const receiptPdf = await call('/api/city/financial/documents/'+receipt.result.documentId);
-assert.equal(Buffer.from(await receiptPdf.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
 view = await getWorkspace();
 const balance = view.receivables.find(row=>row.id===first.id);
 assert.equal(BigInt(balance.amount_cents)-BigInt(balance.paid_cents),30000n);
-await expectMail('Απόδειξη είσπραξης ','collection-receipt.pdf','/api/city/financial/documents/'+receipt.result.documentId);
-console.log('PASS staging login, 2FA, installments, Mailpit proforma and receipt PDFs, payment link and partial collection');
+const receiptPath = '/api/city/financial/documents/'+view.payments.find(row=>row.id===paymentId).document_id;
+const receiptPdf = await call(receiptPath);
+assert.equal(Buffer.from(await receiptPdf.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+await expectMail('Απόδειξη είσπραξης ','collection-receipt.pdf',receiptPath);
+console.log('PASS staging 2FA, Mailpit, scanned proof, pending balance, confirmation and receipt');

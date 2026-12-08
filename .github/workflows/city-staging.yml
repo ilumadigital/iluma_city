@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/city-staging.yml'
       - 'compose.city-staging.yaml'
+      - 'deploy/city-staging-clamav/**'
       - 'scripts/city-staging*.sh'
       - 'scripts/check-city-staging.mjs'
       - 'db/migrations/**'

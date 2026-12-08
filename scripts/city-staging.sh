@@ -34,7 +34,7 @@ if [[ "$action" != start ]]; then
   if [[ "$action" == status ]]; then
     "${compose[@]}" ps
   else
-    "${compose[@]}" stop mail-worker app mailpit db
+    "${compose[@]}" stop mail-worker app scanner mailpit db
   fi
   exit
 fi
@@ -134,9 +134,14 @@ BEGIN
   INSERT INTO city_crm.clients (organization_id,id,name,email,idempotency_key)
     VALUES (test_org,test_client,'Δοκιμαστικός Πελάτης','client@example.test','city-staging-demo-client')
     ON CONFLICT (organization_id,id) DO NOTHING;
+  INSERT INTO city_crm.financial_bank_accounts
+    (organization_id,id,name,beneficiary,iban,bic,currency,instructions)
+    VALUES (test_org,'124ecdf1-baac-426c-8a3c-e783a26f0107','Δοκιμαστική τράπεζα','ILUMA STAGING',
+      'GR00TEST0000000000000000000','','EUR','Εικονικός IBAN για δοκιμή. Μπορείτε να ανεβάσετε το προτιμολόγιο της σελίδας ως δοκιμαστικό PDF.')
+    ON CONFLICT DO NOTHING;
 END $$;
 COMMIT;
 SQL
 
-"${compose[@]}" up -d --wait --wait-timeout 120 app mailpit mail-worker
+"${compose[@]}" up -d --wait --wait-timeout 120 app scanner mailpit mail-worker
 printf '\nCity staging: %s/login\nMailpit: http://127.0.0.1:8025\nΛογαριασμός: %s\nΜετά τη σύνδεση, ενεργοποίησε το 2FA από τη σελίδα Ασφάλεια.\n' "$stage_url" "$admin_email"
