@@ -130,7 +130,10 @@ try {
   const mailFrom='Test <test@example.test>';
   await inContext(async db => {
     const { rows: [candidate] } = await db.query(
-      'SELECT id, recipient FROM city_crm.financial_email_queue WHERE organization_id=$1 AND finished_as IS NULL AND next_attempt_at<=now() ORDER BY next_attempt_at,id LIMIT 1',
+      `SELECT q.id, q.recipient FROM city_crm.financial_email_queue q
+      JOIN city_crm.financial_documents d ON d.organization_id=q.organization_id AND d.id=q.document_id
+      WHERE q.organization_id=$1 AND d.kind='proforma' AND q.finished_as IS NULL AND q.next_attempt_at<=now()
+      ORDER BY q.next_attempt_at,q.id LIMIT 1`,
       [org]
     );
     assert.ok(candidate);
@@ -141,6 +144,17 @@ try {
     assert.equal(targeted.status,'send');
     assert.equal(targeted.jobId,candidate.id);
     assert.equal(targeted.pdf.length,0);
+    await db.query('ROLLBACK TO SAVEPOINT targeted_email');
+    await assert.rejects(claimFinancialEmail(db,org,mailFrom,undefined,candidate.id,true),
+      /INVALID_FULL_EMAIL_TEST/);
+    const wrongRecipient = await claimFinancialEmail(db,org,mailFrom,'other@example.test',candidate.id,true);
+    assert.equal(wrongRecipient.status,'empty');
+    const complete = await claimFinancialEmail(db,org,mailFrom,candidate.recipient,candidate.id,true);
+    assert.equal(complete.status,'send');
+    assert.equal(complete.jobId,candidate.id);
+    assert.deepEqual(complete.envelope.to,[candidate.recipient]);
+    assert.match(complete.envelope.text,/https:\/\/payments\.example\.test\/pay\//);
+    assert.ok(complete.pdf.length>0);
     await db.query('ROLLBACK TO SAVEPOINT targeted_email');
   });
   const job=await inContext(db=>claimFinancialEmail(db,org,mailFrom));
