@@ -112,6 +112,25 @@ assert.equal(second.request_id,null);
 const proformaPath = '/api/city/financial/documents/'+first.document_id;
 const proformaPdf = await call(proformaPath);
 assert.equal(Buffer.from(await proformaPdf.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+const cardPath = proformaPath+'?preview=card';
+const cardPreview = await call(cardPath);
+assert.match(await cardPreview.text(), /name="amount"[^>]+value="400\.00"/);
+for (const [amount, expected, status] of [
+  ['100,00', /θα απομένουν <strong>[^<]*300,00/, 200],
+  ['400', /καλύπτει ολόκληρο το υπόλοιπο/, 200],
+  ['450.00', /Θα πιστωθούν <strong>[^<]*50,00/, 200],
+  ['0', /role="alert"/, 422],
+  ['1.001', /role="alert"/, 422],
+]) {
+  const preview = await fetch(origin+cardPath,{
+    method:'POST',
+    headers:{origin,cookie:[...cookies].map(([name,value])=>name+'='+value).join('; ')},
+    body:new URLSearchParams({amount}),signal:AbortSignal.timeout(10000)
+  });
+  assert.equal(preview.status,status);
+  assert.match(await preview.text(),expected);
+}
+assert.equal((await getWorkspace()).receivables.find(row=>row.id===first.id).paid_cents,'0');
 assert.ok(first.payment_url,'Staging payment link was issued');
 
 
