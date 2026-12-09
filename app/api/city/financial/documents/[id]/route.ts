@@ -4,6 +4,7 @@ import { financialAmount, financialId, FinancialInputError } from '@/lib/city-fi
 import { cardAmountPreview, paymentHtml } from '@/lib/city-payment-page';
 import { nexiSandboxDocumentId, nexiSandboxOrderId, startNexiSandboxCheckout } from '@/lib/city-nexi-sandbox';
 import { testPaymentLinkConfig } from '@/lib/city-financial-mail';
+import { nexiSandboxAutomation, registerNexiSandboxAttempt, validNexiSandboxToken } from '@/lib/city-nexi-sandbox-notification';
 import { deliverNexiSandboxReceipt, prepareNexiSandboxReceipt } from '@/lib/city-nexi-sandbox-receipt';
 import { escapeHtml, readProformaRequest } from '@/lib/city-payment-links';
 import { getVerifiedCityUserId } from '@/lib/city-session';
@@ -58,11 +59,19 @@ async function documentResponse(req:NextRequest,{params}:DocumentParams,submitte
           return {org,orderId,config};
         }
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[orderId]);
-        const url=await startNexiSandboxCheckout(orderId,Number(cents));
+        const automation=nexiSandboxAutomation();
+        const notify=automation?.org===org && Boolean(testPaymentLinkConfig());
+        const checkout=await startNexiSandboxCheckout(orderId,Number(cents),fetch,notify);
+        if (notify) {
+          if (!validNexiSandboxToken(checkout.securityToken)) {
+            throw new CityAccessError(502,'Η Nexi δεν επέστρεψε το διακριτικό ειδοποιήσεων.');
+          }
+          await registerNexiSandboxAttempt(db,org,id,orderId,Number(cents),checkout.securityToken);
+        }
         const amount=new Intl.NumberFormat('el-GR',{style:'currency',currency:'EUR'}).format(Number(cents)/100);
         return paymentHtml('Δοκιμαστικό checkout Nexi',
           '<p>Ποσό δοκιμής <strong>'+escapeHtml(amount)+'</strong>.</p>'+
-          '<a href="'+escapeHtml(url)+'" rel="noreferrer">Άνοιγμα Nexi Sandbox</a>');
+          '<a href="'+escapeHtml(checkout.url)+'" rel="noreferrer">Άνοιγμα Nexi Sandbox</a>');
       }
       const document = await getFinancialDocument(db,org,id);
       if (!document) throw new CityAccessError(404,'Το έγγραφο δεν βρέθηκε.');
