@@ -1,4 +1,5 @@
 import 'server-only';
+import { randomBytes } from 'node:crypto';
 import { centsInput, financialAmount, FinancialInputError } from './city-financial-fields';
 import { nexiSandboxAmountLimitCents } from './city-nexi-sandbox';
 import { escapeHtml, type PaymentRequestView } from './city-payment-links';
@@ -11,20 +12,41 @@ const headers = {
 };
 
 export function paymentHtml(title:string, contents:string, status=200,
-  referrerPolicy: 'no-referrer'|'same-origin' = 'no-referrer') {
-  return new Response(`<!doctype html><html lang="el"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  referrerPolicy: 'no-referrer'|'same-origin' = 'no-referrer', copyEnabled=false) {
+  const nonce = copyEnabled ? randomBytes(18).toString('base64') : '';
+  const csp = headers['Content-Security-Policy'] + (copyEnabled ? "; script-src 'nonce-"+nonce+"'" : '');
+  const script = copyEnabled ? `<script nonce="${nonce}">
+document.addEventListener('click',async function(event){
+  const button=event.target.closest('button[data-copy]');
+  if(!button)return;
+  const field=document.getElementById(button.dataset.copy);
+  const status=document.getElementById('copy-status');
+  if(!field||!status)return;
+  try {
+    await navigator.clipboard.writeText(field.value);
+    status.textContent='Αντιγράφηκε.';
+  } catch {
+    field.focus();field.select();
+    status.textContent='Επιλέχθηκε το κείμενο. Χρησιμοποιήστε την αντιγραφή της συσκευής σας.';
+  }
+});
+</script>` : '';
+  return new Response(`<!doctype html><html lang="el"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="${referrerPolicy}">
 <title>${escapeHtml(title)} | ILUMA</title><style>
-*{box-sizing:border-box}body{margin:0;background:#f2f4ef;color:#162721;font:16px/1.5 system-ui,sans-serif}
-main{width:min(92%,660px);margin:clamp(28px,10vh,100px) auto;background:#fff;border:1px solid #dfe6df;border-radius:20px;padding:clamp(22px,6vw,48px)}
-.header{font-weight:770;letter-spacing:.13em;color:#2d654f}h1{font-size:clamp(1.7rem,5vw,2.4rem);line-height:1.15;overflow-wrap:anywhere}
-p{overflow-wrap:anywhere}
-form{display:grid;gap:12px;margin:10px 0}label{display:grid;gap:4px}input,textarea,select{width:100%;padding:8px;
-border:1px solid #cdd9d0;border-radius:6px;min-width:0;font:inherit}button{border:0;background:#214f3c;color:white;
-border-radius:8px;padding:10px 14px;font:inherit;cursor:pointer}details{margin-top:16px;border-top:1px solid #e4e9e3;padding:10px 0}
-summary{cursor:pointer;font-weight:650}code{overflow-wrap:anywhere}.description{white-space:pre-wrap}dl{margin:26px 0}dl div{display:flex;gap:12px;justify-content:space-between;border-top:1px solid #e4e9e3;padding:10px 0}
-dd{margin:0;font-weight:650;text-align:right}.balance{font-size:1.15em}a{display:inline-block;background:#214f3c;color:white;border-radius:8px;padding:10px 14px;text-decoration:none}
-</style><main><div class="header">ILUMA</div><h1>${escapeHtml(title)}</h1>${contents}</main></html>`,{status,headers:{...headers,'Referrer-Policy':referrerPolicy}});
+*{box-sizing:border-box}body{margin:0;background:#f6f6f6;color:#171717;font:16px/1.55 system-ui,sans-serif}
+main{width:min(calc(100% - 32px),640px);margin:clamp(16px,6vh,64px) auto;background:#fff;border:1px solid #e3e3e3;border-radius:20px;padding:clamp(20px,5vw,40px)}
+.header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:18px;border-bottom:1px solid #e8e8e8}.brand{font-weight:850;font-size:26px;letter-spacing:-.07em}.secure{font-size:.72rem;letter-spacing:.07em;color:#555;text-align:right}
+h1{font-size:clamp(1.65rem,5vw,2.25rem);line-height:1.15;overflow-wrap:anywhere;margin:26px 0 16px;letter-spacing:-.035em}h2{font-size:1.15rem;margin:26px 0 12px}p{overflow-wrap:anywhere;margin:12px 0}
+form{display:grid;gap:16px;margin:16px 0}label{display:grid;gap:6px;font-weight:600;font-size:.92rem}input,textarea,select{width:100%;padding:12px;border:1px solid #c9c9c9;border-radius:8px;min-width:0;font:inherit;color:inherit;background:#fff}input[type=file]{font-size:.85rem}input[readonly]{background:#fafafa}
+button,a{font:inherit;cursor:pointer}button,.primary,a:not(.secondary):not(.method){display:inline-block;background:#171717;color:#fff;border:1px solid #171717;border-radius:9px;padding:12px 16px;text-decoration:none;text-align:center;font-weight:650}button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #4671bf;outline-offset:3px}button:hover,.primary:hover{background:#393939}form>button,.primary{width:100%}
+details{margin-top:16px;border-top:1px solid #e4e4e4;padding:10px 0}summary{cursor:pointer;font-weight:650}code{overflow-wrap:anywhere}.description{white-space:pre-wrap}.muted,.step{color:#555;font-size:.88rem}.step{font-weight:650;letter-spacing:.02em}.secondary{display:inline-block;color:#333;text-underline-offset:3px;padding:10px 0}
+dl{margin:20px 0}dl div{display:flex;gap:12px;justify-content:space-between;border-top:1px solid #e4e4e4;padding:10px 0}dd{margin:0;font-weight:650;text-align:right;overflow-wrap:anywhere;min-width:0}.balance{font-size:1.15em}
+.amount-panel{padding:20px;background:#f5f5f5;border-radius:12px;margin:20px 0}.amount-panel dl{margin:16px 0 0}.amount-large{display:block;font-size:clamp(2rem,7vw,2.8rem);font-weight:750;letter-spacing:-.05em;overflow-wrap:anywhere}
+.method{display:flex;align-items:center;justify-content:space-between;gap:14px;border:1px solid #ddd;border-radius:12px;padding:16px;color:#171717;text-decoration:none;margin:10px 0}.method:hover{border-color:#171717;background:#fafafa}.method strong,.method small{display:block}.method small{color:#555;font-size:.85rem;font-weight:400}.unavailable{background:#fafafa}.notice{border:1px solid #dedede;border-radius:12px;padding:16px;background:#fafafa;margin:18px 0}.notice p{margin:6px 0}
+.copy-row{display:flex;gap:8px;align-items:center}.copy-row input{flex:1}.copy-row button{padding:10px;font-size:.82rem;background:#fff;color:#171717;white-space:nowrap}.copy-row button:hover{background:#eee}.bank-details{display:grid;gap:12px;margin:20px 0}.footer{border-top:1px solid #e8e8e8;margin-top:30px;padding-top:16px;color:#555;text-align:center;font-size:.78rem}
+@media(max-width:390px){main{width:calc(100% - 20px);padding:16px}.copy-row button{padding:8px}.method{padding:12px}}
+</style></head><body><main><div class="header"><span class="brand">ILUMA.</span><span class="secure">SECURE PAYMENTS</span></div><h1>${escapeHtml(title)}</h1>${contents}<footer class="footer">ILUMA Digital Agency · iluma.gr</footer></main>${script}</body></html>`,{status,headers:{...headers,'Content-Security-Policy':csp,'Referrer-Policy':referrerPolicy}});
 }
 
 export function cardAmountPreview(request: PaymentRequestView, submitted?: FormData, canStartSandbox=false, canSendSandboxReceipt=false) {

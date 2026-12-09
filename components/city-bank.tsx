@@ -110,22 +110,27 @@ export function CityBankSubmissions() {
     {status&&<p role="status">{status}</p>}
     {review&&<form key={review.submission.id+review.mode} onSubmit={submit}>
       <h4>{review.mode==='confirm'?'Επιβεβαίωση είσπραξης':'Απόρριψη καταθετηρίου'}</h4>
-      <p>{review.submission.client_name} · {review.submission.project_title} · {review.submission.bank_name}</p>
+      <p><strong>{review.submission.client_name}</strong> · {review.submission.project_title} · {review.submission.label} · {review.submission.bank_name}</p>
+      <p>Δηλωθέν ποσό: <strong>{review.submission.declared_cents?money(review.submission.declared_cents,review.submission.currency):'Δεν δηλώθηκε'}</strong>
+        {review.submission.deposited_on?' · Κατάθεση '+review.submission.deposited_on.split('-').reverse().join('/'):''}</p>
+      <p><a className={button} href={url+'/'+review.submission.id}>Λήψη καταθετηρίου PDF</a></p>
+      {review.mode==='confirm'?<p role="note">Ελέγξτε την πραγματική πίστωση στην τράπεζα πριν επιβεβαιώσετε. Το δηλωθέν ποσό δεν αποτελεί επιβεβαίωση είσπραξης.</p>:
+        <p role="note">Η απόρριψη δεν δημιουργεί είσπραξη και επιτρέπει νέα υποβολή διαφορετικού PDF.</p>}
       <fieldset disabled={busy}>
         <legend>Στοιχεία ελέγχου</legend>
         <div className="city-financial-form">
           {review.mode==='confirm'&&<>
-            <label>Πραγματικό ποσό που πιστώθηκε ({review.submission.currency})<input name="amount" inputMode="decimal" required/></label>
+            <label>Πραγματικό ποσό που πιστώθηκε ({review.submission.currency})<input name="amount" inputMode="decimal" required placeholder="Ποσό από την τράπεζα" maxLength={20}/></label>
             <label>Ημερομηνία είσπραξης<input type="date" name="receivedOn" defaultValue={localDate()} required/></label>
             <label>Αναφορά τράπεζας<input name="reference" maxLength={160}/></label>
-            <label className="city-financial-check"><input name="sendReceipt" type="checkbox" defaultChecked/> Αποστολή απόδειξης</label>
+            <label className="city-financial-check"><input name="sendReceipt" type="checkbox" defaultChecked/> Αποστολή απόδειξης μέσω email</label>
           </>}
           <label>{review.mode==='confirm'?'Σημείωση':'Αιτιολογία απόρριψης'}<textarea name="note" maxLength={1000} required={review.mode==='reject'}/></label>
         </div>
       </fieldset>
       <div className="city-client-actions">
         <button type="submit" className="button button-green" disabled={busy}>{review.mode==='confirm'?'Επιβεβαίωση':'Απόρριψη'}</button>
-        <button type="button" className={button} onClick={()=>setReview(null)}>Κλείσιμο</button>
+        <button type="button" className={button} disabled={busy} onClick={()=>setReview(null)}>Κλείσιμο</button>
       </div>
     </form>}
     {!data&&!failure&&<p role="status">Ανάκτηση καταθετηρίων…</p>}
@@ -141,11 +146,11 @@ export function CityBankSubmissions() {
           {submission.notes&&<small>{submission.notes}</small>}</td>
         <td>{new Date(submission.created_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</td>
         <td>{states[submission.state]}{submission.reviewed_at&&<small>{new Date(submission.reviewed_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</small>}
-          {submission.review_note&&<small>{submission.review_note}</small>}</td>
+          {submission.reviewed_by&&<small>Ελεγκτής: {submission.reviewed_by}</small>}{submission.review_note&&<small>{submission.review_note}</small>}</td>
         <td><div className="city-client-actions">
           <a className={button} href={url+'/'+submission.id}>Καταθετήριο PDF</a>
           {submission.state==='pending'&&<>
-            <button type="button" className={button} onClick={()=>setReview({submission,mode:'confirm'})}>Επιβεβαίωση</button>
+            <button type="button" className={button} disabled={busy} onClick={()=>setReview({submission,mode:'confirm'})}>Επιβεβαίωση</button>
             <button type="button" className={button} onClick={()=>setReview({submission,mode:'reject'})}>Απόρριψη</button>
           </>}
         </div></td>
