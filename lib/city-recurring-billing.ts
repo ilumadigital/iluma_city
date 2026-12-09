@@ -40,11 +40,12 @@ const fields = `
   WHERE s.organization_id=$1
 `;
 
-export async function listSubscriptions(db:PoolClient,org:string,mode:string,offset:number) {
+export async function listSubscriptions(db:PoolClient,org:string,mode:string,offset:number,clientId:string|null=null) {
   const {rows}=await db.query<Subscription>(fields+`
     AND (CASE WHEN $2='renewals' THEN s.kind IN ('domain','hosting') ELSE s.kind='recurring' END)
+    AND ($4::uuid IS NULL OR s.client_id=$4)
     ORDER BY (s.state='active') DESC,s.next_due_on,s.id LIMIT 31 OFFSET $3
-  `,[org,mode,offset]);
+  `,[org,mode,offset,clientId]);
   return {subscriptions:rows.slice(0,30),more:rows.length>30};
 }
 

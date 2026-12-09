@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { readFinancialOverview } from '@/lib/city-financial-overview';
+import { isReceiptDate } from '@/lib/city-receipt-amounts';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 
@@ -12,10 +13,15 @@ export async function GET(req:NextRequest) {
     if (process.env.CITY_CRM_ENABLED!=='true') throw new CityAccessError(503,'Η οικονομική διαχείριση είναι ανενεργή.');
     const actor=await getVerifiedCityUserId(req);
     if (!actor) throw new CityAccessError(401,'Απαιτείται σύνδεση.');
-    const days=req.nextUrl.searchParams.get('days')??'30';
-    if (!['7','30','90'].includes(days)) throw new CityAccessError(400,'Μη έγκυρο διάστημα.');
+    const params=req.nextUrl.searchParams;
+    const days=params.get('days')??'30';
+    const range=params.get('range')??'list';
+    const date=params.get('date');
+    if (!['7','30','60','90','365'].includes(days) ||
+        (range!=='list'&&range!=='day'&&range!=='week'&&range!=='month') ||
+        (date!==null&&!isReceiptDate(date))) throw new CityAccessError(400,'Μη έγκυρο διάστημα.');
     return json(await withCityTenant(actor,req.headers.get('x-city-organization-id'),'finance',
-      (db,org)=>readFinancialOverview(db,org,Number(days))));
+      (db,org)=>readFinancialOverview(db,org,Number(days),range,date)));
   } catch (issue) {
     if (issue instanceof CityAccessError) return json({error:issue.message},issue.status);
     return json({error:'Η οικονομική επισκόπηση δεν είναι διαθέσιμη.'},503);
