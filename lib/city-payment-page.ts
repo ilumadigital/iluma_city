@@ -27,7 +27,7 @@ dd{margin:0;font-weight:650;text-align:right}.balance{font-size:1.15em}a{display
 </style><main><div class="header">ILUMA</div><h1>${escapeHtml(title)}</h1>${contents}</main></html>`,{status,headers:{...headers,'Referrer-Policy':referrerPolicy}});
 }
 
-export function cardAmountPreview(request: PaymentRequestView, submitted?: FormData, canStartSandbox=false) {
+export function cardAmountPreview(request: PaymentRequestView, submitted?: FormData, canStartSandbox=false, canSendSandboxReceipt=false) {
   const snapshot = request.snapshot;
   const balance = BigInt(snapshot.amountCents) - BigInt(request.paidCents);
   const e = escapeHtml;
@@ -55,9 +55,9 @@ export function cardAmountPreview(request: PaymentRequestView, submitted?: FormD
       const amount = financialAmount(value, 'Ποσό προς πληρωμή');
       if (canStartSandbox && amount<=BigInt(nexiSandboxAmountLimitCents)) {
         checkout = `<form method="post">
-          <input type="hidden" name="action" value="sandbox-checkout">
           <input type="hidden" name="amount" value="${centsInput(String(amount))}">
-          <button type="submit">Δημιουργία δοκιμαστικού checkout ${money(amount)}</button>
+          <button type="submit" name="action" value="sandbox-checkout">Δημιουργία δοκιμαστικού checkout ${money(amount)}</button>
+          ${canSendSandboxReceipt ? '<button type="submit" name="action" value="sandbox-receipt">Έλεγχος είσπραξης και αποστολή δοκιμαστικής απόδειξης</button>' : ''}
         </form>`;
       } else if (canStartSandbox) {
         checkout = '<p>Το ανώτατο ποσό της δοκιμής είναι '+money(BigInt(nexiSandboxAmountLimitCents))+'.</p>';

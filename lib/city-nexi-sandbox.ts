@@ -76,3 +76,44 @@ export async function startNexiSandboxCheckout(orderId:string, cents:number, fet
   }
   throw new CityAccessError(502,'Η Nexi δεν επέστρεψε έγκυρο σύνδεσμο Sandbox.');
 }
+
+type NexiOperation = {
+  orderId?:string; operationType?:string; operationResult?:string;
+  operationCurrency?:string; operationAmount?:string|number; operationId?:string; operationTime?:string;
+};
+
+export async function verifyNexiSandboxCapture(orderId:string, cents:number, fetchNexi=fetch) {
+  if (!/^CT[a-f0-9]{24}$/.test(orderId) || !Number.isInteger(cents) ||
+      cents < 1 || cents > nexiSandboxAmountLimitCents) {
+    throw new CityAccessError(422,'Μη έγκυρο δοκιμαστικό ποσό.');
+  }
+  const response=await nexiRequest('/orders/'+orderId,'GET',fetchNexi);
+  if (!response.ok) {
+    await response.body?.cancel();
+    if (response.status===404) return null;
+    throw new CityAccessError(502,'Η κατάσταση είσπραξης δεν είναι διαθέσιμη από τη Nexi.');
+  }
+  const result=await response.json() as {orderStatus?:{
+    order?:{orderId?:string; amount?:string|number; currency?:string};
+    capturedAmount?:string|number; authorizedAmount?:string|number;
+    lastOperationType?:string; lastOperationTime?:string;
+  }; operations?:NexiOperation[]}|null;
+  const state=result?.orderStatus;
+  if (state?.order?.orderId!==orderId || state.order.currency!=='EUR' ||
+      String(state.order.amount)!==String(cents) || String(state.capturedAmount)!==String(cents) ||
+      !Array.isArray(result?.operations) || ['REFUND','CANCEL','VOID'].includes(state.lastOperationType??'')) return null;
+
+  const operation=result.operations.find(op=>{
+    if (!op || (op.orderId!==undefined && op.orderId!==orderId) ||
+        (op.operationCurrency!==undefined && op.operationCurrency!=='EUR') ||
+        String(op.operationAmount)!==String(cents)) return false;
+    return (op.operationType==='CAPTURE' && ['EXECUTED','AUTHORIZED'].includes(op.operationResult??'')) ||
+      (op.operationType==='AUTHORIZATION' && op.operationResult==='EXECUTED' &&
+        state.lastOperationType==='AUTHORIZATION' && String(state.authorizedAmount)===String(cents));
+  });
+  const operationId=operation?.operationId;
+  const time=Date.parse(operation?.operationTime??state.lastOperationTime??'');
+  if (typeof operationId!=='string' || !/^[a-zA-Z0-9._:-]{1,80}$/.test(operationId) ||
+      !Number.isFinite(time)) return null;
+  return {operationId, capturedAt:new Date(time).toISOString()};
+}
