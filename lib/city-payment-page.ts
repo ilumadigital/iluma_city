@@ -1,6 +1,6 @@
 import 'server-only';
 import { centsInput, financialAmount, FinancialInputError } from './city-financial-fields';
-import { sandboxCheckoutLimitCents } from './city-gateway';
+import { nexiSandboxAmountLimitCents } from './city-nexi-sandbox';
 import { escapeHtml, type PaymentRequestView } from './city-payment-links';
 
 const headers = {
@@ -53,14 +53,14 @@ export function cardAmountPreview(request: PaymentRequestView, submitted?: FormD
     amountInput = typeof value === 'string' ? value.slice(0, 20) : '';
     try {
       const amount = financialAmount(value, 'Ποσό προς πληρωμή');
-      if (canStartSandbox && amount<=BigInt(sandboxCheckoutLimitCents)) {
+      if (canStartSandbox && amount<=BigInt(nexiSandboxAmountLimitCents)) {
         checkout = `<form method="post">
           <input type="hidden" name="action" value="sandbox-checkout">
           <input type="hidden" name="amount" value="${centsInput(String(amount))}">
           <button type="submit">Δημιουργία δοκιμαστικού checkout ${money(amount)}</button>
         </form>`;
       } else if (canStartSandbox) {
-        checkout = '<p>Το ανώτατο ποσό της δοκιμής είναι '+money(BigInt(sandboxCheckoutLimitCents))+'.</p>';
+        checkout = '<p>Το ανώτατο ποσό της δοκιμής είναι '+money(BigInt(nexiSandboxAmountLimitCents))+'.</p>';
       }
       if (amount < balance) {
         outcome = `<p>Μετά από αυτή την πληρωμή θα απομένουν <strong>${money(balance - amount)}</strong>.</p>`;
