@@ -487,5 +487,64 @@ try {
   }
   console.log('PASS private test payment email recipient and idempotency');
 
+  const {lookupNexiOrder,openNexiCheckout,confirmedNexiCapture} = await import('../lib/city-nexi-live.ts');
+  const {settleNexiPayment} = await import('../lib/city-nexi-live-payments.ts');
+  const liveOrder='CL'+'a'.repeat(24);
+  const liveToken='synthetic-provider-token';
+  const liveConfig={...config,apiKey:'synthetic-fixture-key',checkoutHost:'xpay.nexigroup.com'};
+  const liveUrl='https://xpay.nexigroup.com/checkout/fixture';
+  let liveCheckoutRequests=0;
+  const liveCheckout=await openNexiCheckout(liveConfig,liveOrder,'100',async(url,options)=>{
+    assert.equal(new URL(url).hostname,'xpay.nexigroup.com');
+    liveCheckoutRequests++;
+    if (options.method==='GET') return new Response(null,{status:404});
+    const body=JSON.parse(options.body);
+    assert.deepEqual(body.order,{orderId:liveOrder,amount:'100',currency:'EUR'});
+    assert.equal(body.paymentSession.captureType,'IMPLICIT');
+    assert.equal(body.paymentSession.notificationUrl,config.origin.origin+'/api/nexi/notification');
+    return Response.json({hostedPage:liveUrl,securityToken:liveToken});
+  });
+  assert.equal(liveCheckoutRequests,2);
+  assert.equal(liveCheckout.url,liveUrl);
+  await assert.rejects(openNexiCheckout(liveConfig,liveOrder,'100',async(_url,options)=>
+    options.method==='GET' ? new Response(null,{status:404}) :
+      Response.json({hostedPage:'https://xpaysandbox.nexigroup.com/checkout/fixture',securityToken:liveToken})),{status:502});
+  const liveStatus={
+    orderStatus:{
+      order:{orderId:liveOrder,amount:'100',currency:'EUR'},lastOperationType:'CAPTURE',capturedAmount:'100'
+    },
+    operations:[{
+      orderId:liveOrder,operationType:'CAPTURE',operationResult:'EXECUTED',operationCurrency:'EUR',
+      operationAmount:'100',operationId:'fixture-live-operation',operationTime:'2026-12-09T22:30:00Z'
+    }]
+  };
+  assert.equal(confirmedNexiCapture(liveStatus,liveOrder,'101'),null);
+  assert.equal(confirmedNexiCapture({...liveStatus,orderStatus:{...liveStatus.orderStatus,lastOperationType:'REFUND'}},liveOrder,'100'),null);
+  const insertLive=(db)=>db.query(`
+    INSERT INTO city_crm.nexi_live_attempts
+      (organization_id,order_id,request_id,checkout_nonce,amount_cents,checkout_url,token_hash)
+    VALUES ($1,$2,$3,$4,100,$5,$6)
+  `,[org,liveOrder,request.requestId,'b'.repeat(32),liveUrl,createHash('sha256').update(liveToken).digest()]);
+  await assert.rejects(inContext(insertLive,salesperson),{code:'42501'});
+  await inContext(insertLive);
+  assert.equal(await inContext(db=>settleNexiPayment(db,org,user,liveOrder,
+    ()=>assert.fail('Unverified callback attempted a provider lookup'),{token:'invalid-token'})),'unknown');
+  const lookup=(capturedAmount)=>lookupNexiOrder(liveConfig,liveOrder,async()=>
+    Response.json({...liveStatus,orderStatus:{...liveStatus.orderStatus,capturedAmount}}));
+  assert.equal(await inContext(db=>settleNexiPayment(db,org,user,liveOrder,()=>lookup('0'))),'pending');
+  assert.deepEqual(await Promise.all([
+    inContext(db=>settleNexiPayment(db,org,user,liveOrder,()=>lookup('100'),{token:liveToken})),
+    inContext(db=>settleNexiPayment(db,org,user,liveOrder,()=>lookup('100')))
+  ]),['received','received']);
+  const booked=await inContext(db=>db.query(`
+    SELECT p.amount_cents::text,p.received_on::text,q.recipient
+    FROM city_crm.financial_payments p
+    JOIN city_crm.financial_documents d ON d.organization_id=p.organization_id AND d.payment_id=p.id
+    JOIN city_crm.financial_email_queue q ON q.organization_id=d.organization_id AND q.document_id=d.id
+    WHERE p.organization_id=$1 AND p.reference=$2
+  `,[org,'Nexi '+liveOrder+' / fixture-live-operation']));
+  assert.deepEqual(booked.rows,[{amount_cents:'100',received_on:'2026-12-10',recipient:'demo@example.test'}]);
+  console.log('PASS Nexi Live checkout validation, verified capture, concurrent reconciliation and receipt queue');
+
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }
