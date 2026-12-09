@@ -75,4 +75,5 @@ export type FinancialWorkspace = {
   more: boolean;
   organizationId: string;
   publicLinks: boolean;
+  testPaymentLinkRecipient?: string | null;
 };
