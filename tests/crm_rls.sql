@@ -25,6 +25,7 @@ CREATE ROLE city_crm_runtime WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCRE
 \i db/migrations/0019_city_gateway_settings.sql
 \i db/migrations/0020_city_nexi_sandbox_receipts.sql
 \i db/migrations/0021_city_nexi_sandbox_attempts.sql
+\i db/migrations/0022_city_nexi_live_attempts.sql
 
 -- Regression: the production release preflight must check the actual
 -- least-privilege column INSERT grants, never demand table-wide INSERT.

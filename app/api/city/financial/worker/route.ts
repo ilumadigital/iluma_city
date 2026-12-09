@@ -3,6 +3,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { applyFinancialAction, dueFinancialInstallments } from '@/lib/city-financial-db';
 import { claimFinancialEmail, financialDeliveryConfig, finishFinancialEmail, sendFinancialEmail, sendFinancialPreviewToMailpit } from '@/lib/city-financial-mail';
 import { dueSubscriptions, generateBillingCycle } from '@/lib/city-recurring-billing';
+import { nexiLiveConfig } from '@/lib/city-nexi-live';
+import { dueNexiOrder, reconcileNexiPayment } from '@/lib/city-nexi-live-payments';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 
 export const runtime = 'nodejs';
@@ -34,6 +36,16 @@ export async function POST(req:NextRequest) {
     let cycles=0;
     let activated=0;
     if (!paused && testJobId===null) {
+      const nexi=nexiLiveConfig();
+      if (nexi) {
+        try {
+          const orderId=await dueNexiOrder(nexi);
+          if (orderId) await reconcileNexiPayment(nexi,orderId);
+        } catch {
+          // Leave the reserved order for the next reconciliation without blocking email.
+          console.warn('CITY_NEXI_RECONCILIATION_RETRY');
+        }
+      }
       const dueServices = await withCityTenant(actor,orgId,'finance',dueSubscriptions);
       for (const service of dueServices) {
         if (await withCityTenant(actor,orgId,'finance',(db,org)=>generateBillingCycle(db,org,actor,service.id))) cycles++;
