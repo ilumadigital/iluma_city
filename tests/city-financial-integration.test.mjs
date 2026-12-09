@@ -354,5 +354,42 @@ try {
   assert.equal((await receiveSandbox(sandboxEvent())).status,404);
   delete process.env.CITY_GATEWAY_SANDBOX_DOCUMENT_ID;
   console.log('PASS scoped encrypted Gateway settings, read-only probe and signed sandbox checkout');
+  const {nexiSandboxOrderId,startNexiSandboxCheckout}=await import('../lib/city-nexi-sandbox.ts');
+  const nexiId=nexiSandboxOrderId(org,testDocument,100);
+  assert.match(nexiId,/^CT[a-f0-9]{24}$/);
+  assert.equal(nexiSandboxOrderId(org,testDocument,100),nexiId);
+  assert.notEqual(nexiSandboxOrderId(org,testDocument,150),nexiId);
+  const nexiCalls=[];
+  const mockNexi=async (url,options)=>{
+    assert.equal(new URL(url).origin,'https://xpaysandbox.nexigroup.com');
+    assert.equal(options.redirect,'error');
+    assert.match(options.headers['Correlation-Id'],/^[0-9a-f-]{36}$/);
+    nexiCalls.push(options.method);
+    if (options.method==='GET') {
+      assert.ok(url.endsWith('/orders/'+nexiId));
+      return new Response(null,{status:404});
+    }
+    assert.ok(url.endsWith('/orders/hpp'));
+    const body=JSON.parse(options.body);
+    assert.deepEqual(body.order,{orderId:nexiId,amount:'100',currency:'EUR'});
+    assert.equal(body.paymentSession.amount,'100');
+    assert.equal(body.paymentSession.resultUrl,'https://city.iluma.gr/payments/city-sandbox/result');
+    assert.equal(body.paymentSession.captureType,'IMPLICIT');
+    assert.equal(body.paymentSession.notificationUrl,undefined);
+    return Response.json({hostedPage:sandboxUrl,securityToken:'never-return-this'});
+  };
+  assert.equal(await startNexiSandboxCheckout(nexiId,100,mockNexi),sandboxUrl);
+  assert.deepEqual(nexiCalls,['GET','POST']);
+  for (const [status,errorStatus] of [[200,409],[503,502]]) {
+    await assert.rejects(startNexiSandboxCheckout(nexiId,100,async (_url,options)=>{
+      assert.equal(options.method,'GET');
+      return new Response(null,{status});
+    }),{status:errorStatus});
+  }
+  await assert.rejects(startNexiSandboxCheckout(nexiId,100,async (_url,options)=>
+    options.method==='GET' ? new Response(null,{status:404}) :
+      Response.json({hostedPage:'https://xpay.nexigroup.com/checkout/live'})),{status:502});
+  console.log('PASS direct Nexi sandbox checkout, stable reference, and isolated redirect');
+
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }
