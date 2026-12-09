@@ -4,7 +4,7 @@ import { bankAccounts, bankMaxBytes, bankUploadEnabled, submitBankTransfer, vali
 import { cityStagingMailpitEnabled } from '@/lib/city-staging-preview';
 import { centsInput, financialAmount, FinancialInputError } from '@/lib/city-financial-fields';
 import { getFinancialDocument, pdfResponse, persistDocumentPdf } from '@/lib/city-financial-documents';
-import { nexiLiveConfig, nexiLiveMaxCents, nexiResultPath, trustedCheckoutUrl } from '@/lib/city-nexi-live';
+import { nexiCheckoutConfig, nexiCheckoutIncludes, nexiLiveMaxCents, nexiResultPath, trustedCheckoutUrl } from '@/lib/city-nexi-live';
 import { beginNexiPayment } from '@/lib/city-nexi-live-payments';
 import { escapeHtml, paymentPortalConfig, readPublicRequest, verifyPaymentLink } from '@/lib/city-payment-links';
 import { paymentHtml as html } from '@/lib/city-payment-page';
@@ -12,10 +12,6 @@ import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-function nexiCheckoutEnabled() {
-  return process.env.CITY_NEXI_LIVE_CHECKOUT_ENABLED==='true' ? nexiLiveConfig() : null;
-}
 
 const euros=(cents:bigint)=>new Intl.NumberFormat('el-GR',{style:'currency',currency:'EUR'}).format(Number(cents)/100);
 
@@ -58,7 +54,8 @@ export async function GET(req:NextRequest,{params}:{params:Promise<{token:string
       const pendingNotice = pending?'<div class="notice" role="status"><strong>Καταθετήριο σε αναμονή επιβεβαίωσης</strong><p>Η ILUMA θα ελέγξει την τραπεζική μεταφορά σας. Το υπόλοιπο ενημερώνεται μόνο μετά την επιβεβαίωση.</p>'+
         (pending.declared_cents?'<p>Δηλωθέν ποσό: '+money(pending.declared_cents)+'</p>':'')+'<p>Μην υποβάλετε το ίδιο καταθετήριο ξανά.</p></div>':'';
 
-      const card = s.currency==='EUR' && !staging ? nexiCheckoutEnabled() : null;
+      const checkout = s.currency==='EUR' && !staging ? nexiCheckoutConfig() : null;
+      const card = checkout && nexiCheckoutIncludes(checkout,request.id) ? checkout : null;
       if (step==='card') {
         if (!card || balance<=BigInt(0)) return unavailable();
         const {rows:[attempt]}=await db.query<{
@@ -182,7 +179,7 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{token:strin
 }
 
 async function postCard(req:NextRequest,nonce:string,token:string) {
-  const config=nexiCheckoutEnabled();
+  const config=nexiCheckoutConfig();
   if (!config) return html('Η πληρωμή με κάρτα δεν είναι διαθέσιμη','',404);
   const base='/pay/'+escapeHtml(token);
   const back='<p><a class="secondary" href="'+base+'?step=card">← Επιστροφή στην πληρωμή με κάρτα</a></p>';
@@ -202,7 +199,8 @@ async function postCard(req:NextRequest,nonce:string,token:string) {
     }
 
     const active=await withCityTenant(config.actor,config.org,'finance',(db,org)=>readPublicRequest(db,org,nonce));
-    if (!active || active.kind!=='proforma' || active.snapshot.currency!=='EUR')
+    if (!active || active.kind!=='proforma' || active.snapshot.currency!=='EUR' ||
+        !nexiCheckoutIncludes(config,active.id))
       return html('Το αίτημα δεν είναι διαθέσιμο','',404);
     const balance=BigInt(active.snapshot.amountCents)-BigInt(active.paidCents);
     if (balance<=BigInt(0)) return html('Το αίτημα έχει εξοφληθεί',back,409);

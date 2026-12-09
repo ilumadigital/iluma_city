@@ -3,8 +3,8 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { applyFinancialAction } from './city-financial-db';
 import {
-  canceledNexiOrder, confirmedNexiCapture, lookupNexiOrder, nexiLiveMaxCents,
-  nexiToken, openNexiCheckout, trustedCheckoutUrl, type NexiLiveConfig
+  canceledNexiOrder, confirmedNexiCapture, lookupNexiOrder, nexiCheckoutIncludes, nexiLiveMaxCents,
+  nexiToken, openNexiCheckout, trustedCheckoutUrl, type NexiCheckoutConfig, type NexiLiveConfig
 } from './city-nexi-live';
 import { readPublicRequest } from './city-payment-links';
 import { CityAccessError, withCityTenant } from './city-tenant';
@@ -16,13 +16,14 @@ type Attempt = {
 };
 const tokenDigest=(token:string)=>createHash('sha256').update(token).digest();
 
-export async function beginNexiPayment(config:NexiLiveConfig,nonce:string,submission:string,cents:bigint) {
+export async function beginNexiPayment(config:NexiCheckoutConfig,nonce:string,submission:string,cents:bigint) {
   if (!/^[a-f0-9]{32}$/.test(submission) || cents<1 || cents>nexiLiveMaxCents)
     throw new CityAccessError(422,'Ελέγξτε το ποσό πληρωμής.');
   const amount=String(cents);
   const orderId=await withCityTenant(config.actor,config.org,'finance',async(db,org)=>{
     const request=await readPublicRequest(db,org,nonce);
-    if (!request || request.kind!=='proforma' || request.snapshot.currency!=='EUR')
+    if (!request || request.kind!=='proforma' || request.snapshot.currency!=='EUR' ||
+        !nexiCheckoutIncludes(config,request.id))
       throw new CityAccessError(404,'Το αίτημα δεν είναι διαθέσιμο.');
     const orderId='CL'+createHash('sha256').update(JSON.stringify([org,request.requestId,submission])).digest('hex').slice(0,24);
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[org+':nexi:'+request.requestId]);

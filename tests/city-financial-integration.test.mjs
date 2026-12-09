@@ -487,7 +487,8 @@ try {
   }
   console.log('PASS private test payment email recipient and idempotency');
 
-  const {lookupNexiOrder,openNexiCheckout,confirmedNexiCapture} = await import('../lib/city-nexi-live.ts');
+  const {lookupNexiOrder,openNexiCheckout,confirmedNexiCapture,nexiCheckoutConfig,nexiCheckoutIncludes,nexiLiveConfig} =
+    await import('../lib/city-nexi-live.ts');
   const {settleNexiPayment} = await import('../lib/city-nexi-live-payments.ts');
   const liveOrder='CL'+'a'.repeat(24);
   const liveToken='synthetic-provider-token';
@@ -545,6 +546,40 @@ try {
   `,[org,'Nexi '+liveOrder+' / fixture-live-operation']));
   assert.deepEqual(booked.rows,[{amount_cents:'100',received_on:'2026-12-10',recipient:'demo@example.test'}]);
   console.log('PASS Nexi Live checkout validation, verified capture, concurrent reconciliation and receipt queue');
+
+  const checkoutVars={
+    CITY_CRM_ENABLED:'true',
+    CITY_FINANCIAL_AUTOMATION_ORG:org,
+    CITY_FINANCIAL_AUTOMATION_ACTOR:user,
+    CITY_PAYMENT_LINK_KEY:'c'.repeat(64),
+    CITY_PAYMENT_PORTAL_ORIGIN:'https://city.iluma.gr',
+    CITY_NEXI_LIVE_API_KEY:'synthetic-fixture-key',
+    CITY_NEXI_LIVE_CHECKOUT_HOST:'xpay.nexigroup.com',
+    CITY_NEXI_LIVE_CHECKOUT_ENABLED:'true',
+    CITY_NEXI_LIVE_CHECKOUT_DOCUMENT_ID:proforma.id
+  };
+  const priorCheckoutVars=Object.fromEntries(Object.keys(checkoutVars).map(key=>[key,process.env[key]]));
+  try {
+    Object.assign(process.env,checkoutVars);
+    const scoped=nexiCheckoutConfig();
+    assert.ok(scoped);
+    assert.equal(nexiCheckoutIncludes(scoped,proforma.id),true);
+    assert.equal(nexiCheckoutIncludes(scoped,randomUUID()),false);
+    process.env.CITY_NEXI_LIVE_CHECKOUT_DOCUMENT_ID='';
+    assert.equal(nexiCheckoutConfig(),null);
+    assert.ok(nexiLiveConfig());
+    delete process.env.CITY_NEXI_LIVE_CHECKOUT_DOCUMENT_ID;
+    assert.equal(nexiCheckoutIncludes(nexiCheckoutConfig(),randomUUID()),true);
+    process.env.CITY_NEXI_LIVE_CHECKOUT_ENABLED='false';
+    assert.equal(nexiCheckoutConfig(),null);
+    assert.ok(nexiLiveConfig());
+  } finally {
+    for (const [key,value] of Object.entries(priorCheckoutVars)) {
+      if (value===undefined) delete process.env[key];
+      else process.env[key]=value;
+    }
+  }
+  console.log('PASS Nexi checkout document scope and independent notification configuration');
 
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }
