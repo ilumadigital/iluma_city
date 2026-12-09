@@ -8,6 +8,7 @@ const nexiApi = 'https://xpaysandbox.nexigroup.com/api/phoenix-0.0/psp/api/v1';
 const demoTerminalKey = '8372f58a-3e55-45f4-a71b-b08b810757ae';
 const sandboxCheckoutHosts = new Set(['xpaysandbox.nexigroup.com', 'stg-ta.nexigroup.com']);
 export const nexiSandboxAmountLimitCents = 10000;
+export const nexiSandboxNotificationPath = '/api/nexi/city-sandbox/notification';
 
 export function nexiSandboxDocumentId() {
   // Preserve the single saved test proforma selection during the provider switch.
@@ -35,7 +36,7 @@ async function nexiRequest(path:string, method:'GET'|'POST', fetchNexi:typeof fe
   }
 }
 
-export async function startNexiSandboxCheckout(orderId:string, cents:number, fetchNexi=fetch) {
+export async function startNexiSandboxCheckout(orderId:string, cents:number, fetchNexi=fetch, notify=false) {
   if (!/^CT[a-f0-9]{24}$/.test(orderId) || !Number.isInteger(cents) ||
       cents < 1 || cents > nexiSandboxAmountLimitCents) {
     throw new CityAccessError(422,'Το δοκιμαστικό ποσό πρέπει να είναι από 0,01 € έως 100,00 €.');
@@ -57,7 +58,8 @@ export async function startNexiSandboxCheckout(orderId:string, cents:number, fet
     order:{orderId,amount,currency:'EUR'},
     paymentSession:{
       actionType:'PAY',amount,language:'ELL',paymentService:'CARDS',captureType:'IMPLICIT',
-      resultUrl:resultPage,cancelUrl:resultPage+'?cancel=1'
+      resultUrl:resultPage,cancelUrl:resultPage+'?cancel=1',
+      ...(notify ? {notificationUrl:'https://city.iluma.gr'+nexiSandboxNotificationPath} : {})
     }
   }));
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
@@ -65,11 +67,13 @@ export async function startNexiSandboxCheckout(orderId:string, cents:number, fet
     throw new CityAccessError(502,'Η Nexi δεν επέστρεψε δοκιμαστικό checkout ('+response.status+').');
   }
   try {
-    const {hostedPage} = await response.json() as {hostedPage?:unknown};
+    const {hostedPage,securityToken} = await response.json() as {hostedPage?:unknown;securityToken?:unknown};
     if (typeof hostedPage==='string') {
       const url=new URL(hostedPage);
       if (url.protocol==='https:' && sandboxCheckoutHosts.has(url.hostname) &&
-          !url.username && !url.password && !url.port) return url.href;
+          !url.username && !url.password && !url.port) {
+        return {url:url.href,securityToken:typeof securityToken==='string'?securityToken:null};
+      }
     }
   } catch {
     // A provider response is never used as a redirect unless its URL validates.
