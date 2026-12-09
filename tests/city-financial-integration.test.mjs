@@ -401,12 +401,15 @@ try {
   assert.ok(resendConfig);
   const mailKeys=[];
   const requestId=randomUUID();
+  const resendOrder=nexiSandboxOrderId(org,testDocument,100,requestId);
+  assert.notEqual(resendOrder,nexiId);
+  assert.equal(resendOrder,nexiSandboxOrderId(org,testDocument,100,requestId));
   const testMail=async (_url,options)=>{
     const mail=JSON.parse(options.body);
     assert.deepEqual(mail.to,['internal@example.test']);
     assert.deepEqual(mail.attachments,[]);
     assert.match(mail.subject,/^\[CITY TEST\]/);
-    assert.ok(mail.text.includes('https://city.example.test/api/city/financial/documents/'+testDocument+'?preview=card'));
+    assert.ok(mail.text.includes('https://city.example.test/api/city/financial/documents/'+testDocument+'?preview=card&testAttempt='+requestId));
     mailKeys.push(options.headers['Idempotency-Key']);
     return Response.json({id:'synthetic-test-link'});
   };
