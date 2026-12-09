@@ -20,6 +20,22 @@ export function nexiLiveConfig() {
 }
 
 export type NexiLiveConfig = NonNullable<ReturnType<typeof nexiLiveConfig>>;
+
+export function nexiCheckoutConfig() {
+  if (process.env.CITY_NEXI_LIVE_CHECKOUT_ENABLED!=='true') return null;
+  const config=nexiLiveConfig();
+  const documentId=process.env.CITY_NEXI_LIVE_CHECKOUT_DOCUMENT_ID;
+  if (!config || (documentId!==undefined &&
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(documentId))) return null;
+  return {...config,documentId:documentId?.toLowerCase()};
+}
+
+export type NexiCheckoutConfig = NonNullable<ReturnType<typeof nexiCheckoutConfig>>;
+
+export function nexiCheckoutIncludes(config:NexiCheckoutConfig,documentId:string) {
+  return config.documentId===undefined || config.documentId===documentId;
+}
+
 export const nexiLiveOrder = /^CL[a-f0-9]{24}$/;
 export const nexiToken = (value:unknown): value is string =>
   typeof value === 'string' && /^[!-~]{1,2048}$/.test(value);
