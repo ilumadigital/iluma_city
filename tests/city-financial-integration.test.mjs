@@ -323,6 +323,36 @@ try {
       Response.json({...sandboxReply,...invalid},{status:201})),{status:502});
   }
   await assert.rejects(startSandboxCheckout(creds,org,testDocument,10001,mockCheckout),{status:422});
+  const sandboxWebhook='/api/gateway/city-sandbox/webhook';
+  const {POST:receiveSandbox}=await import('../app/api/gateway/city-sandbox/webhook/route.ts');
+  process.env.CITY_GATEWAY_SANDBOX_DOCUMENT_ID=testDocument;
+  process.env.CITY_GATEWAY_SANDBOX_WEBHOOK_SECRET=creds.apiSecret;
+  const event={
+    environment:'staging',product_sku:'CITY-SANDBOX',currency:'EUR',amount_cents:150,
+    event_id:'e'.repeat(32),external_user_id:'city-sandbox-'+'a'.repeat(32)
+  };
+  function sandboxEvent(payload=event, options={}) {
+    const body=JSON.stringify(payload);
+    const timestamp=String(options.timestamp??Math.floor(Date.now()/1000));
+    const nonce=randomUUID().replaceAll('-','');
+    const digest=createHash('sha256').update(body).digest('hex');
+    const signature=createHmac('sha256',creds.apiSecret)
+      .update(['POST',sandboxWebhook,timestamp,nonce,digest].join('\n')).digest('hex');
+    return new Request('https://city.example.test'+sandboxWebhook,{
+      method:'POST',body,headers:{
+        'content-type':'application/json','content-length':String(Buffer.byteLength(body)),
+        'x-iluma-event-id':event.event_id,'x-iluma-timestamp':timestamp,'x-iluma-nonce':nonce,
+        'x-iluma-signature':options.invalid ? '0'.repeat(64) : signature
+      }
+    });
+  }
+  assert.equal((await receiveSandbox(sandboxEvent())).status,204);
+  assert.equal((await receiveSandbox(sandboxEvent(event,{invalid:true}))).status,401);
+  assert.equal((await receiveSandbox(sandboxEvent(event,{timestamp:1600000000}))).status,401);
+  assert.equal((await receiveSandbox(sandboxEvent({...event,environment:'production'}))).status,422);
+  delete process.env.CITY_GATEWAY_SANDBOX_WEBHOOK_SECRET;
+  assert.equal((await receiveSandbox(sandboxEvent())).status,404);
+  delete process.env.CITY_GATEWAY_SANDBOX_DOCUMENT_ID;
   console.log('PASS scoped encrypted Gateway settings, read-only probe and signed sandbox checkout');
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }
