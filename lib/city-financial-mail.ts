@@ -206,7 +206,7 @@ export function testPaymentLinkConfig() {
 
 export function sendTestPaymentLink(org:string,documentId:string,requestKey:string,
   config:NonNullable<ReturnType<typeof testPaymentLinkConfig>>,send=fetch) {
-  const url = config.origin+'/api/city/financial/documents/'+encodeURIComponent(documentId)+'?preview=card';
+  const url = config.origin+'/api/city/financial/documents/'+encodeURIComponent(documentId)+'?preview=card&testAttempt='+encodeURIComponent(requestKey);
   const notice = 'Δοκιμή ροής πληρωμής στο ILUMA City. Ο σύνδεσμος απαιτεί σύνδεση στο City.';
   return sendFinancialEmail(org,{
     jobId:'test-payment-link-'+documentId+'-'+requestKey,
