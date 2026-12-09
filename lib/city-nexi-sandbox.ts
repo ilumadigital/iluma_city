@@ -14,9 +14,11 @@ export function nexiSandboxDocumentId() {
   return process.env.CITY_NEXI_SANDBOX_DOCUMENT_ID ?? process.env.CITY_GATEWAY_SANDBOX_DOCUMENT_ID;
 }
 
-export function nexiSandboxOrderId(org:string, documentId:string, cents:number) {
+export function nexiSandboxOrderId(org:string, documentId:string, cents:number, testAttempt?:string) {
+  const scope=['city-nexi-sandbox',org,documentId,cents];
+  if (testAttempt) scope.push(testAttempt);
   return 'CT'+createHash('sha256')
-    .update(JSON.stringify(['city-nexi-sandbox',org,documentId,cents])).digest('hex').slice(0,24);
+    .update(JSON.stringify(scope)).digest('hex').slice(0,24);
 }
 
 async function nexiRequest(path:string, method:'GET'|'POST', fetchNexi:typeof fetch, body?:string) {

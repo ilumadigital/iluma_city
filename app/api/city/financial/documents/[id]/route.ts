@@ -39,7 +39,8 @@ async function documentResponse(req:NextRequest,{params}:DocumentParams,submitte
         const balance = BigInt(request.snapshot.amountCents)-BigInt(request.paidCents);
         if (balance<=BigInt(0)) throw new CityAccessError(409,'Το αίτημα έχει εξοφληθεί.');
         const cents = financialAmount(fields.get('amount'),'Ποσό προς πληρωμή');
-        const orderId=nexiSandboxOrderId(org,id,Number(cents));
+        const attempt=req.nextUrl.searchParams.get('testAttempt');
+        const orderId=nexiSandboxOrderId(org,id,Number(cents),attempt===null?undefined:financialId(attempt));
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[orderId]);
         const url=await startNexiSandboxCheckout(orderId,Number(cents));
         const amount=new Intl.NumberFormat('el-GR',{style:'currency',currency:'EUR'}).format(Number(cents)/100);

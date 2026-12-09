@@ -288,18 +288,24 @@ export function CityFinancial({client}:{client?:Customer}) {
     setOffset(0);
     setVersion(value=>value+1);
   }
-  async function save(action:Record<string,unknown>) {
+  async function save(action:Record<string,unknown>,testPaymentLink=false) {
     if (inFlight.current) return false;
     inFlight.current=true;
     setBusy(true);
     setError('');
     setNotice('');
+    const path='/api/city/financial'+(testPaymentLink?'?delivery=test-payment-link':'');
     const body=JSON.stringify(action);
-    if (last.current?.body!==body) last.current={body,key:crypto.randomUUID()};
+    const intent=path+'\n'+body;
+    if (last.current?.body!==intent) last.current={body:intent,key:crypto.randomUUID()};
     try {
-      await request('/api/city/financial',{method:'POST',
+      const result=await request<{recipient?:string}>(path,{method:'POST',
         headers:{'Content-Type':'application/json','Idempotency-Key':last.current.key},body});
       last.current=null;
+      if (testPaymentLink) {
+        setNotice('Το δοκιμαστικό email υποβλήθηκε προς αποστολή στο '+result.recipient+'.');
+        return true;
+      }
       setNotice(action.action==='save'&&action.intent==='finalize'?
         'Η συμφωνία οριστικοποιήθηκε και ενεργοποιήθηκε η πρώτη απαίτηση.':'Η ενέργεια καταχωρίστηκε.');
       refresh();
@@ -365,6 +371,10 @@ export function CityFinancial({client}:{client?:Customer}) {
               {row.document_id&&<a className="button button-outline" href={'/api/city/financial/documents/'+row.document_id}>Προτιμολόγιο PDF</a>}
               {row.document_id&&remaining(row)>BigInt(0)&&<a className="button button-outline"
                 href={'/api/city/financial/documents/'+row.document_id+'?preview=card'} target="_blank" rel="noreferrer">Δοκιμή ποσού κάρτας</a>}
+              {data.testPaymentLinkRecipient&&row.document_id&&remaining(row)>BigInt(0)&&<button
+                type="button" className="button button-outline" disabled={busy}
+                title={'Αποστολή στο '+data.testPaymentLinkRecipient}
+                onClick={()=>void save({documentId:row.document_id},true)}>Επαναποστολή δοκιμαστικού link</button>}
               {!row.request_id&&remaining(row)>BigInt(0)&&<button type="button" className="button button-outline" disabled={busy}
                 onClick={()=>void save({action:'activate',clientId:agreement.client_id,receivableId:row.id})}>Ενεργοποίηση</button>}
               {remaining(row)>BigInt(0)&&<button className="button button-outline" type="button" disabled={busy}

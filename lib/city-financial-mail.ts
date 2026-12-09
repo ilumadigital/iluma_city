@@ -170,7 +170,7 @@ export async function claimFinancialEmail(db:PoolClient,org:string,from:string,t
 type SendResult = {ok:true;providerId:string} | {ok:false;retry:boolean;error:string};
 type Claim = Extract<Delivery,{status:'send'}>;
 
-export async function sendFinancialEmail(org:string,claim:Claim,key:string,send=fetch):Promise<SendResult> {
+export async function sendFinancialEmail(org:string,claim:Pick<Claim,'jobId'|'envelope'|'kind'|'pdf'>,key:string,send=fetch):Promise<SendResult> {
   try {
     const response = await send('https://api.resend.com/emails',{
       method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
@@ -188,6 +188,37 @@ export async function sendFinancialEmail(org:string,claim:Claim,key:string,send=
   } catch {
     return {ok:false,retry:true,error:'provider_unavailable'};
   }
+}
+
+export function testPaymentLinkConfig() {
+  const delivery = financialDeliveryConfig();
+  const origin = process.env.BETTER_AUTH_URL;
+  if (delivery?.mode !== 'test' || !delivery.testRecipient || !origin ||
+      !/^[^\s,;<>@]+@[^\s,;<>@]+\.[^\s,;<>@]+$/.test(delivery.testRecipient)) return null;
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== 'https:' || url.origin !== origin) return null;
+    return {from:delivery.from,apiKey:delivery.apiKey,recipient:delivery.testRecipient,origin};
+  } catch {
+    return null;
+  }
+}
+
+export function sendTestPaymentLink(org:string,documentId:string,requestKey:string,
+  config:NonNullable<ReturnType<typeof testPaymentLinkConfig>>,send=fetch) {
+  const url = config.origin+'/api/city/financial/documents/'+encodeURIComponent(documentId)+'?preview=card&testAttempt='+encodeURIComponent(requestKey);
+  const notice = 'Δοκιμή ροής πληρωμής στο ILUMA City. Ο σύνδεσμος απαιτεί σύνδεση στο City.';
+  return sendFinancialEmail(org,{
+    jobId:'test-payment-link-'+documentId+'-'+requestKey,
+    kind:'proforma',
+    pdf:Buffer.alloc(0),
+    envelope:{
+      from:config.from,to:[config.recipient],
+      subject:'[CITY TEST] Δοκιμαστικός σύνδεσμος πληρωμής',
+      text:notice+'\n\nΆνοιγμα δοκιμής: '+url,
+      html:'<p>'+escapeHtml(notice)+'</p><p><a href="'+escapeHtml(url)+'">Άνοιγμα δοκιμής πληρωμής</a></p>'
+    }
+  },config.apiKey,send);
 }
 
 export async function sendFinancialPreviewToMailpit(claim:Claim):Promise<SendResult> {

@@ -86,7 +86,7 @@ try {
     assert.deepEqual(result.rows.map(row=>[row.kind,row.amount]),[
       ['collection_receipt','100000'],['collection_receipt','50000'],['proforma','120000'],['proforma','90000']]);
   const { getFinancialDocument,persistDocumentPdf } = await import('../lib/city-financial-documents.ts');
-  const { claimFinancialEmail,sendFinancialEmail,finishFinancialEmail } = await import('../lib/city-financial-mail.ts');
+  const { claimFinancialEmail,sendFinancialEmail,finishFinancialEmail,sendTestPaymentLink,testPaymentLinkConfig } = await import('../lib/city-financial-mail.ts');
   const { saveBankAccount,bankAccounts,submitBankTransfer,listBankSubmissions,reviewBankSubmission,getBankPdf } =
     await import('../lib/city-bank-transfers.ts');
   const {paymentPortalConfig,verifyPaymentLink,readPublicRequest} = await import('../lib/city-payment-links.ts');
@@ -390,6 +390,39 @@ try {
     options.method==='GET' ? new Response(null,{status:404}) :
       Response.json({hostedPage:'https://xpay.nexigroup.com/checkout/live'})),{status:502});
   console.log('PASS direct Nexi sandbox checkout, stable reference, and isolated redirect');
+  const linkSettings={
+    BETTER_AUTH_URL:'https://city.example.test',CITY_FINANCIAL_EMAIL_MODE:'test',
+    CITY_FINANCIAL_EMAIL_TEST_RECIPIENT:'internal@example.test',
+    CITY_FINANCIAL_EMAIL_FROM:'City <city@example.test>',CITY_RESEND_API_KEY:'synthetic'
+  };
+  const existingLinkSettings=Object.fromEntries(Object.keys(linkSettings).map(name=>[name,process.env[name]]));
+  Object.assign(process.env,linkSettings);
+  const resendConfig=testPaymentLinkConfig();
+  assert.ok(resendConfig);
+  const mailKeys=[];
+  const requestId=randomUUID();
+  const resendOrder=nexiSandboxOrderId(org,testDocument,100,requestId);
+  assert.notEqual(resendOrder,nexiId);
+  assert.equal(resendOrder,nexiSandboxOrderId(org,testDocument,100,requestId));
+  const testMail=async (_url,options)=>{
+    const mail=JSON.parse(options.body);
+    assert.deepEqual(mail.to,['internal@example.test']);
+    assert.deepEqual(mail.attachments,[]);
+    assert.match(mail.subject,/^\[CITY TEST\]/);
+    assert.ok(mail.text.includes('https://city.example.test/api/city/financial/documents/'+testDocument+'?preview=card&testAttempt='+requestId));
+    mailKeys.push(options.headers['Idempotency-Key']);
+    return Response.json({id:'synthetic-test-link'});
+  };
+  assert.equal((await sendTestPaymentLink(org,testDocument,requestId,resendConfig,testMail)).ok,true);
+  assert.equal((await sendTestPaymentLink(org,testDocument,requestId,resendConfig,testMail)).ok,true);
+  assert.equal(mailKeys[0],mailKeys[1]);
+  process.env.CITY_FINANCIAL_EMAIL_MODE='live';
+  assert.equal(testPaymentLinkConfig(),null);
+  for (const [name,value] of Object.entries(existingLinkSettings)) {
+    if (value===undefined) delete process.env[name];
+    else process.env[name]=value;
+  }
+  console.log('PASS private test payment email recipient and idempotency');
 
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }
