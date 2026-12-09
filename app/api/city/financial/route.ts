@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { financialAction } from '@/lib/city-financial-actions';
 import { applyFinancialAction, previewAgreementProforma, readFinancialWorkspace } from '@/lib/city-financial-db';
 import { pdfResponse, renderFinancialPdf } from '@/lib/city-financial-documents';
-import { previewFinancialEmail } from '@/lib/city-financial-mail';
+import { previewFinancialEmail, sendTestPaymentLink, testPaymentLinkConfig } from '@/lib/city-financial-mail';
+import { readProformaRequest } from '@/lib/city-payment-links';
 import { agreementInput, financialId, FinancialInputError } from '@/lib/city-financial-fields';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
@@ -37,8 +38,9 @@ export async function GET(req: NextRequest) {
     const clientId = raw===null ? null : financialId(raw);
     const offsetText = req.nextUrl.searchParams.get('offset')??'0';
     if (!/^\d{1,6}$/.test(offsetText)) throw new FinancialInputError('Μη έγκυρη σελίδα.');
-    return json(await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',
-      (db,org) => readFinancialWorkspace(db,org,clientId,Number(offsetText))));
+    const workspace=await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',
+      (db,org) => readFinancialWorkspace(db,org,clientId,Number(offsetText)));
+    return json({...workspace,testPaymentLinkRecipient:testPaymentLinkConfig()?.recipient??null});
   } catch (error) {
     return failure(error);
   }
@@ -89,6 +91,22 @@ export async function POST(req: NextRequest) {
         : json(previewFinancialEmail(document,recipient));
     }
     const key = financialId(req.headers.get('idempotency-key'));
+    if (req.nextUrl.searchParams.get('delivery')==='test-payment-link') {
+      const config=testPaymentLinkConfig();
+      if (!config) throw new CityAccessError(409,'Η αποστολή δοκιμαστικού συνδέσμου δεν είναι ενεργή.');
+      const documentId=financialId((payload as {documentId?:unknown}|null)?.documentId);
+      const organizationId=await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',async (db,org)=>{
+        const payment=await readProformaRequest(db,org,documentId);
+        if (!payment || payment.kind!=='proforma') throw new CityAccessError(404,'Το προτιμολόγιο δεν βρέθηκε.');
+        if (BigInt(payment.paidCents)>=BigInt(payment.snapshot.amountCents)) {
+          throw new CityAccessError(409,'Το αίτημα έχει εξοφληθεί.');
+        }
+        return org;
+      });
+      const result=await sendTestPaymentLink(organizationId,documentId,key,config);
+      if (!result.ok) throw new CityAccessError(502,'Δεν επιβεβαιώθηκε η αποστολή του δοκιμαστικού email.');
+      return json({recipient:config.recipient});
+    }
     const action = financialAction(payload);
     const result = await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',
       (db,org) => applyFinancialAction(db,org,user,key,action));
