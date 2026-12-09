@@ -416,6 +416,56 @@ try {
   assert.equal((await sendTestPaymentLink(org,testDocument,requestId,resendConfig,testMail)).ok,true);
   assert.equal((await sendTestPaymentLink(org,testDocument,requestId,resendConfig,testMail)).ok,true);
   assert.equal(mailKeys[0],mailKeys[1]);
+  const {verifyNexiSandboxCapture}=await import('../lib/city-nexi-sandbox.ts');
+  const {prepareNexiSandboxReceipt,deliverNexiSandboxReceipt}=await import('../lib/city-nexi-sandbox-receipt.ts');
+  const {readProformaRequest}=await import('../lib/city-payment-links.ts');
+  const proforma=await inContext(db=>readProformaRequest(db,org,linkData.document_id),admin);
+  assert.ok(proforma);
+  const captureTime='2026-12-09T10:09:00.000Z';
+  const nexiStatus={
+    orderStatus:{
+      order:{orderId:resendOrder,amount:'100',currency:'EUR'},
+      authorizedAmount:'100',capturedAmount:'100',lastOperationType:'AUTHORIZATION',lastOperationTime:captureTime
+    },
+    operations:[{
+      orderId:resendOrder,operationType:'AUTHORIZATION',operationResult:'EXECUTED',
+      operationAmount:'100',operationCurrency:'EUR',operationId:'test-operation-101'
+    }]
+  };
+  const lookupCapture=(orderId,cents)=>verifyNexiSandboxCapture(orderId,cents,async (_url,options)=>{
+    assert.equal(options.method,'GET');
+    return Response.json(nexiStatus);
+  });
+  assert.equal(await lookupCapture(resendOrder,101),null);
+  const beforeReceipt=(await owner.query("SELECT count(*)::int AS n FROM city_crm.financial_payments WHERE organization_id=$1",[org])).rows[0].n;
+  nexiStatus.orderStatus.capturedAmount='0';
+  assert.equal(await inContext(db=>prepareNexiSandboxReceipt(db,org,proforma,resendOrder,100,resendConfig,lookupCapture),admin),false);
+  assert.equal((await owner.query("SELECT count(*)::int AS n FROM city_crm.nexi_sandbox_receipts WHERE order_id=$1",[resendOrder])).rows[0].n,0);
+  nexiStatus.orderStatus.capturedAmount='100';
+  assert.equal(await inContext(db=>prepareNexiSandboxReceipt(db,org,proforma,resendOrder,100,resendConfig,lookupCapture),admin),true);
+  assert.equal(await inContext(db=>prepareNexiSandboxReceipt(db,org,proforma,resendOrder,100,resendConfig,
+    async ()=>assert.fail('The saved test receipt was rebuilt')),admin),true);
+  let receiptAttempts=0;
+  let receiptPayload;
+  const receiptMail=async (_url,options)=>{
+    receiptAttempts++;
+    assert.equal(options.headers['Idempotency-Key'],'city/'+org+'/nexi-sandbox-receipt-'+resendOrder);
+    const mail=JSON.parse(options.body);
+    assert.deepEqual(mail.to,['internal@example.test']);
+    assert.equal(Buffer.from(mail.attachments[0].content,'base64').subarray(0,5).toString(),'%PDF-');
+    if (receiptAttempts===1) {
+      receiptPayload=options.body;
+      return Response.json({error:'temporary test failure'},{status:503});
+    }
+    assert.equal(options.body,receiptPayload);
+    return Response.json({id:'synthetic-nexi-receipt'});
+  };
+  await assert.rejects(inContext(db=>deliverNexiSandboxReceipt(db,org,resendOrder,resendConfig,receiptMail),admin),{status:502});
+  assert.equal((await inContext(db=>deliverNexiSandboxReceipt(db,org,resendOrder,resendConfig,receiptMail),admin)).alreadySent,false);
+  assert.equal((await inContext(db=>deliverNexiSandboxReceipt(db,org,resendOrder,resendConfig,receiptMail),admin)).alreadySent,true);
+  assert.equal(receiptAttempts,2);
+  assert.equal((await owner.query("SELECT count(*)::int AS n FROM city_crm.financial_payments WHERE organization_id=$1",[org])).rows[0].n,beforeReceipt);
+  console.log('PASS verified Nexi Sandbox capture and one durable test receipt outside accounting');
   process.env.CITY_FINANCIAL_EMAIL_MODE='live';
   assert.equal(testPaymentLinkConfig(),null);
   for (const [name,value] of Object.entries(existingLinkSettings)) {
