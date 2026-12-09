@@ -3,6 +3,8 @@ import { getFinancialDocument, pdfResponse, persistDocumentPdf } from '@/lib/cit
 import { financialAmount, financialId, FinancialInputError } from '@/lib/city-financial-fields';
 import { cardAmountPreview, paymentHtml } from '@/lib/city-payment-page';
 import { nexiSandboxDocumentId, nexiSandboxOrderId, startNexiSandboxCheckout } from '@/lib/city-nexi-sandbox';
+import { testPaymentLinkConfig } from '@/lib/city-financial-mail';
+import { deliverNexiSandboxReceipt, prepareNexiSandboxReceipt } from '@/lib/city-nexi-sandbox-receipt';
 import { escapeHtml, readProformaRequest } from '@/lib/city-payment-links';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
@@ -28,19 +30,33 @@ async function documentResponse(req:NextRequest,{params}:DocumentParams,submitte
       fields = await req.formData();
     }
     const id = financialId((await params).id);
-    return await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',async (db,org,role)=>{
+    const organization=req.headers.get('x-city-organization-id');
+    const resolved = await withCityTenant(user,organization,'finance',async (db,org,role)=>{
       if (preview) {
         const request = await readProformaRequest(db,org,id);
         if (!request) throw new CityAccessError(404,'Το προτιμολόγιο δεν βρέθηκε.');
         const canStartSandbox = id===nexiSandboxDocumentId() &&
           (role==='owner'||role==='admin') && request.snapshot.currency==='EUR';
-        if (fields?.get('action')!=='sandbox-checkout') return cardAmountPreview(request,fields,canStartSandbox);
+        const action=fields?.get('action');
+        if (!fields || (action!=='sandbox-checkout' && action!=='sandbox-receipt')) {
+          return cardAmountPreview(request,fields,canStartSandbox,Boolean(testPaymentLinkConfig()));
+        }
         if (!canStartSandbox) throw new CityAccessError(403,'Το δοκιμαστικό checkout δεν είναι διαθέσιμο για αυτό το έγγραφο.');
         const balance = BigInt(request.snapshot.amountCents)-BigInt(request.paidCents);
         if (balance<=BigInt(0)) throw new CityAccessError(409,'Το αίτημα έχει εξοφληθεί.');
         const cents = financialAmount(fields.get('amount'),'Ποσό προς πληρωμή');
         const attempt=req.nextUrl.searchParams.get('testAttempt');
         const orderId=nexiSandboxOrderId(org,id,Number(cents),attempt===null?undefined:financialId(attempt));
+        if (action==='sandbox-receipt') {
+          const config=testPaymentLinkConfig();
+          if (!config) throw new CityAccessError(409,'Η αποστολή δοκιμαστικής απόδειξης δεν είναι ενεργή.');
+          if (!await prepareNexiSandboxReceipt(db,org,request,orderId,Number(cents),config)) {
+            return paymentHtml('Εκκρεμεί επιβεβαίωση είσπραξης',
+              '<p>Η Nexi δεν έχει επιβεβαιώσει capture για αυτή τη δοκιμαστική παραγγελία και ποσό.</p>'+
+              '<p>Αναφορά '+escapeHtml(orderId)+'.</p>');
+          }
+          return {org,orderId,config};
+        }
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[orderId]);
         const url=await startNexiSandboxCheckout(orderId,Number(cents));
         const amount=new Intl.NumberFormat('el-GR',{style:'currency',currency:'EUR'}).format(Number(cents)/100);
@@ -53,6 +69,13 @@ async function documentResponse(req:NextRequest,{params}:DocumentParams,submitte
       const pdf = await persistDocumentPdf(db,org,document);
       return pdfResponse(pdf,document.kind);
     });
+    if (resolved instanceof Response) return resolved;
+    const delivery=await withCityTenant(user,resolved.org,'finance',(db,org)=>
+      deliverNexiSandboxReceipt(db,org,resolved.orderId,resolved.config));
+    return paymentHtml('Δοκιμαστική απόδειξη είσπραξης',
+      '<p>Η Nexi επιβεβαίωσε την είσπραξη της δοκιμής.</p>'+
+      '<p>'+(delivery.alreadySent?'Η απόδειξη είχε ήδη υποβληθεί προς αποστολή στο ':
+        'Η απόδειξη PDF υποβλήθηκε προς αποστολή στο ')+escapeHtml(delivery.recipient)+'.</p>');
   } catch (issue) {
     const status = issue instanceof CityAccessError ? issue.status : issue instanceof FinancialInputError ? 400 : 503;
     const unavailable = preview ? 'Η προεπισκόπηση ποσού δεν είναι διαθέσιμη.' : 'Το PDF δεν είναι διαθέσιμο.';
