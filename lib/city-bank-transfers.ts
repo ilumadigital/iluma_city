@@ -14,9 +14,14 @@ type BankAccount = {id:string;name:string;beneficiary:string;iban:string;bic:str
   instructions:string;display_order:number;active:boolean};
 const bankFields = 'id,name,beneficiary,iban,bic,currency,instructions,display_order,active';
 
-export function bankUploadEnabled() {
+function bankScannerSocket() {
   const socket = process.env.CITY_FINANCIAL_CLAMD_SOCKET;
-  return Boolean(socket && /^\/run\/clamav\/[a-zA-Z0-9_.-]+\.sock$/.test(socket));
+  return socket && /^\/run\/clamav\/[a-zA-Z0-9_.-]+\.sock$/.test(socket) ? socket : null;
+}
+
+export function bankUploadEnabled() {
+  const flag=process.env.CITY_FINANCIAL_BANK_UPLOAD_ENABLED;
+  return flag===undefined ? Boolean(bankScannerSocket()) : flag==='true';
 }
 
 export async function bankAccounts(db:PoolClient,org:string,currency:FinancialCurrency|null=null) {
@@ -60,10 +65,9 @@ export async function saveBankAccount(db:PoolClient,org:string,raw:Record<string
     throw new CityAccessError(409,'Υπάρχει λογαριασμός με αυτό το IBAN και νόμισμα.');
 }
 
-async function scanWithClamAV(bytes:Buffer) {
-  if (!bankUploadEnabled()) throw new CityAccessError(503,'Η μεταφόρτωση καταθετηρίου είναι προσωρινά ανενεργή.');
+async function scanWithClamAV(bytes:Buffer,path:string) {
   const reply = await new Promise<string>((resolve,reject)=>{
-    const socket = createConnection(process.env.CITY_FINANCIAL_CLAMD_SOCKET!);
+    const socket = createConnection(path);
     let response = '';
     socket.setTimeout(8000);
     socket.once('connect',()=>{
@@ -85,12 +89,14 @@ async function scanWithClamAV(bytes:Buffer) {
 }
 
 export async function validatedBankPdf(file:FormDataEntryValue|null) {
+  if (!bankUploadEnabled()) throw new CityAccessError(503,'Η μεταφόρτωση καταθετηρίου είναι προσωρινά ανενεργή.');
   if (!(file instanceof File) || file.type!=='application/pdf' || file.size<8 || file.size>bankMaxBytes)
     throw new FinancialInputError('Επίλεξε αρχείο PDF έως 4 MB.');
   const bytes = Buffer.from(await file.arrayBuffer());
   if (!bytes.subarray(0,5).equals(Buffer.from('%PDF-')) || !bytes.subarray(-1024).toString('latin1').trimEnd().endsWith('%%EOF'))
     throw new FinancialInputError('Το αρχείο δεν είναι έγκυρο PDF.');
-  await scanWithClamAV(bytes);
+  const scanner=bankScannerSocket();
+  if (scanner) await scanWithClamAV(bytes,scanner);
   try {
     const pdf = await PDFDocument.load(bytes,{throwOnInvalidObject:true});
     const pages = pdf.getPageCount();
@@ -103,7 +109,7 @@ export async function validatedBankPdf(file:FormDataEntryValue|null) {
 
 export async function submitBankTransfer(db:PoolClient,org:string,nonce:string,fields:FormData,bytes:Buffer) {
   const bankId = financialId(fields.get('bank'));
-  const declared = fields.get('amount') ? String(financialAmount(fields.get('amount'),'Δηλωθέν ποσό')) : null;
+  const declared = String(financialAmount(fields.get('amount'),'Δηλωθέν ποσό'));
   const date = financialDate(fields.get('date'),'Κατάθεση');
   const depositor = financialText(fields.get('depositor'),160,'Καταθέτης');
   const notes = financialText(fields.get('notes'),1000,'Σημειώσεις');
@@ -128,18 +134,21 @@ type Submission = {
   id:string;client_id:string;client_name:string;receivable_id:string;label:string;project_title:string;
   currency:FinancialCurrency;bank_name:string;declared_cents:string|null;deposited_on:string|null;depositor:string;
   notes:string;state:'pending'|'confirmed'|'rejected';created_at:string;reviewed_at:string|null;reviewed_by:string|null;
-  review_note:string|null;payment_id:string|null;
+  review_note:string|null;payment_id:string|null;receipt_id:string|null;receipt_email_status:string|null;
 };
 
 const submissionSelect = `
   SELECT s.id,r.client_id,c.name AS client_name,r.id AS receivable_id,r.label,a.title AS project_title,r.currency,
     s.bank_snapshot->>'name' AS bank_name,s.declared_cents::text,s.deposited_on::text,s.depositor,s.notes,
-    s.state,s.created_at,s.reviewed_at,s.reviewed_by,s.review_note,s.payment_id
+    s.state,s.created_at,s.reviewed_at,s.reviewed_by,s.review_note,s.payment_id,
+    d.id AS receipt_id,CASE WHEN mail.id IS NOT NULL THEN coalesce(mail.finished_as,'queued') END AS receipt_email_status
   FROM city_crm.financial_bank_submissions s
   JOIN city_crm.financial_payment_requests q ON q.organization_id=s.organization_id AND q.id=s.request_id
   JOIN city_crm.financial_receivables r ON r.organization_id=q.organization_id AND r.id=q.receivable_id
   JOIN city_crm.financial_agreements a ON a.organization_id=r.organization_id AND a.id=r.agreement_id
   JOIN city_crm.clients c ON c.organization_id=r.organization_id AND c.id=r.client_id
+  LEFT JOIN city_crm.financial_documents d ON d.organization_id=s.organization_id AND d.payment_id=s.payment_id
+  LEFT JOIN city_crm.financial_email_queue mail ON mail.organization_id=d.organization_id AND mail.document_id=d.id AND mail.schedule_key='initial'
   WHERE s.organization_id=$1
 `;
 
@@ -166,7 +175,14 @@ export async function reviewBankSubmission(db:PoolClient,org:string,user:string,
       receivedOn:financialDate(raw.receivedOn,'Είσπραξη',true)!,
       amountCents:String(financialAmount(raw.amount,'Πραγματικό ποσό')),
       reference:financialText(raw.reference,160,'Αναφορά'),notes:note,sendReceipt:raw.sendReceipt===true
-    }) as {paymentId:string};
+    }) as {paymentId:string;documentId:string};
+    if (raw.sendReceipt===true) {
+      const email=await db.query(`
+        SELECT 1 FROM city_crm.financial_email_queue
+        WHERE organization_id=$1 AND document_id=$2 AND schedule_key='initial'
+      `,[org,result.documentId]);
+      if (!email.rowCount) throw new CityAccessError(409,'Συμπλήρωσε email παραλήπτη στη συμφωνία ή στην καρτέλα πελάτη.');
+    }
     paymentId=result.paymentId;
   }
   await db.query(`

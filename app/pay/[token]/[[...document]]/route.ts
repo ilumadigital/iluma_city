@@ -116,7 +116,7 @@ export async function GET(req:NextRequest,{params}:{params:Promise<{token:string
           `<form action="${base}/deposit" method="post" enctype="multipart/form-data">
             <input type="hidden" name="bank" value="${e(account.id)}">
             <label>Καταθετήριο PDF (έως 4 MB)<input type="file" name="pdf" accept="application/pdf" required></label>
-            <label>Ποσό που καταθέσατε (${e(s.currency)})<input type="text" name="amount" inputmode="decimal" maxlength="20" placeholder="Προαιρετικό"></label>
+            <label>Ποσό που καταθέσατε (${e(s.currency)})<input type="text" name="amount" inputmode="decimal" maxlength="20" required></label>
             <label>Ημερομηνία κατάθεσης<input type="date" name="date"></label>
             <label>Ονοματεπώνυμο καταθέτη<input type="text" name="depositor" maxlength="160" autocomplete="name"></label>
             <label>Σημειώσεις (προαιρετικά)<textarea name="notes" maxlength="1000" rows="3"></textarea></label>
