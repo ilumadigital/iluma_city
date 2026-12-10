@@ -1,18 +1,25 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import type { DocumentConfiguration } from '@/lib/city-financial-documents';
 
-const labels = {
-  issuer:'Επωνυμία',issuerDetails:'Στοιχεία εκδότη',footer:'Υποσέλιδο',legal:'Νομική επισήμανση',
+const issuerLabels = {
+  issuer:'Επωνυμία',issuerVat:'ΑΦΜ',issuerTaxOffice:'ΔΟΥ',issuerRegistry:'Αριθμός ΓΕΜΗ',
+  issuerAddress:'Διεύθυνση',issuerCity:'Πόλη',issuerPostalCode:'Ταχυδρομικός κώδικας',issuerCountry:'Χώρα',
+  issuerPhone:'Τηλέφωνο',issuerEmail:'Email εταιρείας',issuerAccountingEmail:'Email λογιστηρίου',
+  issuerDetails:'Πρόσθετα στοιχεία εκδότη'
+} as const;
+const templateLabels = {
+  footer:'Υποσέλιδο',legal:'Νομική επισήμανση',
   proformaTitle:'Τίτλος προτιμολογίου',proformaPrefix:'Πρόθεμα προτιμολογίου',
   receiptTitle:'Τίτλος απόδειξης',receiptPrefix:'Πρόθεμα απόδειξης'
 };
 type Settings = {
-  configuration:Record<keyof typeof labels,string>;version:number;emailMode:'live'|'test'|'mailpit'|'disabled';portalEnabled:boolean;
+  configuration:DocumentConfiguration;version:number;emailMode:'live'|'test'|'mailpit'|'disabled';portalEnabled:boolean;
 };
 const path = '/api/city/financial/settings';
 
-export function CityFinancialSettings() {
+export function CityFinancialSettings({section,onCompany}:{section:'company'|'templates';onCompany?:()=>void}) {
   const [settings,setSettings] = useState<Settings|null>(null);
   const [error,setError] = useState('');
   const [message,setMessage] = useState('');
@@ -51,28 +58,45 @@ export function CityFinancialSettings() {
         window.setTimeout(()=>URL.revokeObjectURL(url),60000);
       } else {
         const data = await response.json();
-        setSettings({...settings,version:data.version});
-        setMessage('Το πρότυπο αποθηκεύτηκε για τα επόμενα έγγραφα.');
+        setSettings({...settings,configuration:data.configuration,version:data.version});
+        setMessage(section==='company'
+          ?'Τα στοιχεία εκδότη αποθηκεύτηκαν για τα επόμενα έγγραφα.'
+          :'Το πρότυπο αποθηκεύτηκε για τα επόμενα έγγραφα.');
       }
     } catch (issue) {
       tab?.close();
       setError(issue instanceof Error?issue.message:'Η ενέργεια απέτυχε.');
     } finally {setBusy(false);}
   }
+  function fields(labels:Partial<Record<keyof DocumentConfiguration,string>>) {
+    return Object.entries(labels).map(([field,label])=>{
+      const key=field as keyof DocumentConfiguration;
+      const value=settings?.configuration[key]??'';
+      const onChange=(changed:string)=>setSettings(current=>current?
+        {...current,configuration:{...current.configuration,[key]:changed}}:current);
+      return <label key={field}>{label}{key==='issuerDetails'
+        ?<textarea rows={3} maxLength={600} value={value} onChange={event=>onChange(event.target.value)}/>
+        :<input type={key==='issuerEmail'||key==='issuerAccountingEmail'?'email':key==='issuerPhone'?'tel':'text'}
+          inputMode={key==='issuerRegistry'?'numeric':undefined} value={value}
+          required={key==='issuer'} onChange={event=>onChange(event.target.value)}/>}</label>;
+    });
+  }
   return <section className="city-financial">
-    <h3>Πρότυπα οικονομικών εγγράφων</h3>
+    <h3>{section==='company'?'Στοιχεία εταιρείας':'Πρότυπα οικονομικών εγγράφων'}</h3>
     {error&&<p role="alert">{error}</p>}
     {message&&<p role="status">{message}</p>}
     {settings&&<>
-      <p>Αποστολή email {settings.emailMode==='live'?'ενεργή':settings.emailMode==='test'?'σε δοκιμή':settings.emailMode==='mailpit'?'στο Mailpit':'ανενεργή'}. Σύνδεσμοι αιτημάτων {settings.portalEnabled?'ενεργοί':'ανενεργοί'}.</p>
+      {section==='templates'&&<>
+        <p>Αποστολή email {settings.emailMode==='live'?'ενεργή':settings.emailMode==='test'?'σε δοκιμή':settings.emailMode==='mailpit'?'στο Mailpit':'ανενεργή'}. Σύνδεσμοι αιτημάτων {settings.portalEnabled?'ενεργοί':'ανενεργοί'}.</p>
+        <p>Εκδότης <strong>{settings.configuration.issuer}</strong>{settings.configuration.issuerVat&&' · ΑΦΜ '+settings.configuration.issuerVat}</p>
+        <button type="button" className="button button-outline" onClick={onCompany}>Επεξεργασία στοιχείων εταιρείας</button>
+      </>}
       <form onSubmit={submit}>
-        <fieldset disabled={busy}><legend>Πρότυπο {settings.version||'προεπιλογής'}</legend>
-          <div className="city-financial-form">{Object.entries(labels).map(([field,label])=>{
-            const key = field as keyof typeof labels;
-            return <label key={field}>{label}<input value={settings.configuration[key]}
-              onChange={event=>setSettings({...settings,configuration:{...settings.configuration,[key]:event.target.value}})}/></label>;
-          })}</div>
-        </fieldset>
+        {section==='company'?<fieldset disabled={busy}><legend>Στοιχεία εκδότη</legend>
+          <div className="city-financial-form">{fields(issuerLabels)}</div>
+        </fieldset>:<fieldset disabled={busy}><legend>Πρότυπο {settings.version||'προεπιλογής'}</legend>
+          <div className="city-financial-form">{fields(templateLabels)}</div>
+        </fieldset>}
         <div className="city-client-actions">
           <button type="submit" className="button button-green" disabled={busy} value="save">Αποθήκευση</button>
           <button type="submit" className="button button-outline" disabled={busy} value="proforma">Δείγμα προτιμολογίου</button>

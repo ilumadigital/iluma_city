@@ -85,7 +85,8 @@ try {
     const result=await inContext(db=>db.query("SELECT kind, snapshot->>'amountCents' AS amount FROM city_crm.financial_documents WHERE organization_id=$1 ORDER BY kind,amount",[org]));
     assert.deepEqual(result.rows.map(row=>[row.kind,row.amount]),[
       ['collection_receipt','100000'],['collection_receipt','50000'],['proforma','120000'],['proforma','90000']]);
-  const { getFinancialDocument,persistDocumentPdf } = await import('../lib/city-financial-documents.ts');
+  const { getFinancialDocument,persistDocumentPdf,documentSettingsInput,issuerHeaderLines,readDocumentSettings } =
+    await import('../lib/city-financial-documents.ts');
   const { claimFinancialEmail,sendFinancialEmail,finishFinancialEmail,sendTestPaymentLink,testPaymentLinkConfig,previewFinancialEmail } = await import('../lib/city-financial-mail.ts');
   const { saveBankAccount,bankAccounts,bankUploadEnabled,validatedBankPdf,submitBankTransfer,listBankSubmissions,reviewBankSubmission,getBankPdf } =
     await import('../lib/city-bank-transfers.ts');
@@ -116,6 +117,26 @@ try {
   const receiptForPreview=await inContext(db=>getFinancialDocument(db,org,partial.documentId));
   assert.equal(receiptForPreview.snapshot.relatedProforma,proformaForPreview.number);
   assert.equal(receiptForPreview.snapshot.remainingCents,'70000');
+  const defaults=(await inContext(db=>readDocumentSettings(db,org))).configuration;
+  const issuer=documentSettingsInput({...defaults,issuerVat:'GR 123456789',issuerRegistry:' 001234 56789 ',
+    issuerAddress:'Synthetic Street 1',issuerPhone:'+30 210 000 0000',issuerEmail:'office@example.test',
+    issuerAccountingEmail:'accounts@example.test'});
+  assert.equal(issuer.issuerVat,'123456789');
+  assert.equal(issuer.issuerRegistry,'00123456789');
+  assert.throws(()=>documentSettingsInput({...issuer,issuerEmail:'wrong'}));
+  assert.throws(()=>documentSettingsInput({...issuer,issuerVat:'123'}));
+  assert.equal(documentSettingsInput({ ...issuer, issuerVat:undefined },issuer).issuerVat,'123456789');
+  assert.equal(documentSettingsInput({ ...issuer, issuerVat:'' },issuer).issuerVat,'');
+  assert.ok(issuerHeaderLines(issuer).includes('ΑΦΜ: 123456789'));
+  assert.ok(issuerHeaderLines({...defaults,issuerDetails:'Legacy issuer text'}).includes('Legacy issuer text'));
+  const contactPreview=previewFinancialEmail({...proformaForPreview,snapshot:{
+    ...proformaForPreview.snapshot,settings:issuer
+  }},'demo@example.test');
+  assert.ok(contactPreview.html.includes('mailto:accounts@example.test'));
+  assert.ok(contactPreview.text.includes('accounts@example.test'));
+  await inContext(db=>db.query(
+    'INSERT INTO city_crm.financial_document_settings (organization_id,configuration) VALUES ($1,$2)',
+    [org,JSON.stringify(issuer)]));
   await inContext(db=>saveBankAccount(db,org,{action:'create',name:'Demo Bank',beneficiary:'Demo',iban:'GB82 WEST 1234 5698 7654 32',currency:'EUR'}));
   const [bank]=await inContext(db=>bankAccounts(db,org,'EUR'));
   const fields=new FormData();
@@ -278,6 +299,8 @@ try {
   const {subscriptions:[renewal]}=await inContext(db=>listSubscriptions(db,org,'renewals',0));
   const renewalDocument=await inContext(db=>getFinancialDocument(db,org,renewal.last_document_id));
   assert.deepEqual(renewalDocument.snapshot.banks.map(bank=>bank.name),['Demo Bank']);
+  assert.equal(renewalDocument.snapshot.settings.issuerVat,'123456789');
+  assert.equal(proformaForPreview.snapshot.settings.issuerVat,'');
   const plan=await workspace();
   const renewalDue=plan.receivables.find(row=>row.agreement_id===renewal.last_agreement_id);
   const recurringEmails=await owner.query(`SELECT q.schedule_key FROM city_crm.financial_email_queue q

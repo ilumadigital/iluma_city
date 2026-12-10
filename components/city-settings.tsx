@@ -18,7 +18,7 @@ const sections:{id:Section;icon:string;label:string;description:string;active:bo
   {id:'documents',icon:'▤',label:'Πρότυπα εγγράφων',description:'Προτιμολόγια και αποδείξεις είσπραξης',active:true},
   {id:'gateway',icon:'↔',label:'ILUMA Gateway',description:'Staging API Key και έλεγχος σύνδεσης',active:true},
   {id:'bank',icon:'▣',label:'Τραπεζικοί λογαριασμοί',description:'Οδηγίες τραπεζικής μεταφοράς',active:true},
-  {id:'company',icon:'▣',label:'Εταιρεία',description:'Επωνυμία, στοιχεία, εμφάνιση',active:false},
+  {id:'company',icon:'▣',label:'Εταιρεία',description:'Στοιχεία εκδότη, έδρα και επικοινωνία',active:true},
   {id:'team',icon:'◉',label:'Χρήστες & ρόλοι',description:'Ομάδα, προσκλήσεις, δικαιώματα',active:false},
   {id:'security',icon:'◇',label:'Ασφάλεια',description:'2FA, πρόσβαση, συνεδρίες',active:true},
   {id:'integrations',icon:'↔',label:'Διασυνδέσεις',description:'BackStage, API και υπηρεσίες',active:false},
@@ -184,7 +184,8 @@ export function CitySettings() {
             </p>
           </>}
 
-          {active==='documents'&&<CityFinancialSettings/>}
+          {(active==='documents'||active==='company')&&<CityFinancialSettings key={active}
+            section={active==='company'?'company':'templates'} onCompany={()=>setActive('company')}/>}
           {active==='bank'&&<CityBankAccounts/>}
           {active==='gateway'&&<CityGatewaySettings/>}
           {active==='automation'&&<CityFinancialHealth/>}

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createTransport } from 'nodemailer';
 import { cityStagingMailpitEnabled, stagingOrigin } from './city-staging-preview';
 import type { PoolClient } from 'pg';
-import { getFinancialDocument, persistDocumentPdf, type FinancialDocument } from './city-financial-documents';
+import { getFinancialDocument, issuerContactEmail, persistDocumentPdf, type FinancialDocument } from './city-financial-documents';
 import { linkUrl } from './city-payment-links';
 import { renderBrandedFinancialEmail } from './city-financial-email-template';
 import { statementMoney } from './city-client-statement';
@@ -61,9 +61,11 @@ function buildEnvelope(job:Job,document:FinancialDocument,from:string,paymentLin
     date_value:(s.dueOn??s.receivedOn??s.issuedAt.slice(0,10)).split('-').reverse().join('/'),
     action_url:actionUrl&&(actionUrl.protocol==='https:'||
       (actionUrl.origin===stagingOrigin&&cityStagingMailpitEnabled()))?actionUrl.href:undefined,
-    action_label:'Προχωρήστε στην πληρωμή',closing_note:'Ευχαριστούμε για τη συνεργασία.'
+    action_label:'Προχωρήστε στην πληρωμή',closing_note:'Ευχαριστούμε για τη συνεργασία.',
+    issuer_name:s.settings.issuer,issuer_contact:issuerContactEmail(s.settings)
   });
-  const text = [...lines,...(paymentLink?['Προχωρήστε στην πληρωμή '+paymentLink]:[]),s.settings.issuer].join('\n\n');
+  const text = [...lines,...(paymentLink?['Προχωρήστε στην πληρωμή '+paymentLink]:[]),
+    s.settings.issuer,'Για διευκρινίσεις: '+issuerContactEmail(s.settings)].join('\n\n');
   return {from,to:[job.recipient],subject,html,text};
 }
 

@@ -12,7 +12,8 @@ const json = (body:unknown,status=200)=>NextResponse.json(body,{status,headers:{
 
 function failure(issue:unknown) {
   if (issue instanceof CityAccessError) return json({error:issue.message},issue.status);
-  if (issue instanceof FinancialInputError||issue instanceof SyntaxError)
+  if (issue instanceof FinancialInputError) return json({error:issue.message},400);
+  if (issue instanceof SyntaxError)
     return json({error:'Έλεγξε τα στοιχεία του προτύπου.'},400);
   return json({error:'Οι ρυθμίσεις εγγράφων δεν είναι διαθέσιμες.'},503);
 }
@@ -49,10 +50,11 @@ export async function POST(req:NextRequest) {
     if (!length||!/^[0-9]{1,4}$/.test(length)||Number(length)>8192) throw new CityAccessError(413,'Το αίτημα είναι πολύ μεγάλο.');
     const body = await req.json();
     if (!body||typeof body!=='object'||Array.isArray(body)) throw new FinancialInputError('Μη έγκυρο πρότυπο.');
-    const configuration = documentSettingsInput(body);
     return await withCityTenant(actor,req.headers.get('x-city-organization-id'),'finance',async (db,org,role)=>{
       checkAdmin(role);
       if (body.intent==='preview') {
+        const {configuration:current}=await readDocumentSettings(db,org);
+        const configuration=documentSettingsInput(body,current);
         const kind = body.kind==='collection_receipt'?'collection_receipt':'proforma';
         const now = new Date();
         const sample = await renderFinancialPdf({id:'preview',kind,number:'ΔΕΙΓΜΑ',pdf:null,snapshot:{
@@ -70,12 +72,13 @@ export async function POST(req:NextRequest) {
       await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[org+':financial:settings']);
       const current = await readDocumentSettings(db,org);
       if (current.version!==body.version) throw new CityAccessError(409,'Το πρότυπο ενημερώθηκε. Ανανέωσε τη σελίδα.');
+      const configuration=documentSettingsInput(body,current.configuration);
       const {rows:[result]} = await db.query<{version:number}>(`
         INSERT INTO city_crm.financial_document_settings (organization_id,configuration)
         VALUES ($1,$2) ON CONFLICT (organization_id) DO UPDATE
         SET configuration=EXCLUDED.configuration,version=financial_document_settings.version+1 RETURNING version
       `,[org,JSON.stringify(configuration)]);
-      return json(result);
+      return json({...result,configuration});
     });
   } catch (issue) { return failure(issue); }
 }
