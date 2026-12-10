@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
-import { financialCurrencies, type FinancialCurrency } from '@/lib/city-financial-fields';
+import { centsInput, financialCurrencies, type FinancialCurrency } from '@/lib/city-financial-fields';
 
 const url='/api/city/financial/bank';
 const button='button button-outline';
@@ -12,10 +12,12 @@ type Submission = {
   id:string;client_id:string;client_name:string;label:string;project_title:string;currency:FinancialCurrency;bank_name:string;
   declared_cents:string|null;deposited_on:string|null;depositor:string;notes:string;state:'pending'|'confirmed'|'rejected';
   created_at:string;reviewed_at:string|null;reviewed_by:string|null;review_note:string|null;
+  receipt_id:string|null;receipt_email_status:'queued'|'sent'|'failed'|'suppressed'|null;
 };
 type AccountPage={accounts:Account[];uploadConfigured:boolean};
 type SubmissionsPage={submissions:Submission[];more:boolean};
 const states={pending:'Σε έλεγχο',confirmed:'Επιβεβαιωμένη',rejected:'Απορρίφθηκε'};
+const deliveryLabels={queued:'Απόδειξη στην ουρά',sent:'Η απόδειξη στάλθηκε',failed:'Η αποστολή απέτυχε',suppressed:'Η αποστολή παραλείφθηκε'};
 const money=(cents:string,currency:FinancialCurrency)=>new Intl.NumberFormat('el-GR',{style:'currency',currency}).format(Number(cents)/100);
 
 async function call<T>(path:string,signal:AbortSignal|undefined,body?:Record<string,unknown>) {
@@ -67,7 +69,7 @@ export function CityBankAccounts() {
     {failure&&<p role="alert">{failure}</p>}
     {status&&<p role="status">{status}</p>}
     {data&&<>
-      <p>Έλεγχος PDF καταθετηρίων {data.uploadConfigured?'ρυθμισμένος':'ανενεργός'}.</p>
+      <p>Υποβολή καταθετηρίου PDF {data.uploadConfigured?'ενεργή':'ανενεργή'}.</p>
       {data.accounts.length>0&&<div className="scroll-x"><table>
         <thead><tr><th>Τράπεζα</th><th>IBAN</th><th>Νόμισμα</th><th>Ενεργός</th></tr></thead>
         <tbody>{data.accounts.map(account=><tr key={account.id}>
@@ -101,8 +103,8 @@ export function CityBankSubmissions() {
     event.preventDefault();
     if (!review) return;
     const values=Object.fromEntries(new FormData(event.currentTarget));
-    if (await save({...values,action:review.mode,id:review.submission.id,sendReceipt:values.sendReceipt==='on'},
-      review.mode==='confirm'?'Η πραγματική είσπραξη καταχωρίστηκε.':'Το καταθετήριο απορρίφθηκε.')) setReview(null);
+    if (await save({...values,action:review.mode,id:review.submission.id,sendReceipt:review.mode==='confirm'},
+      review.mode==='confirm'?'Η είσπραξη καταχωρίστηκε και η απόδειξη μπήκε στην ουρά αποστολής.':'Το καταθετήριο απορρίφθηκε.')) setReview(null);
   }
   return <section className="city-financial">
     <h3>Καταθετήρια</h3>
@@ -120,16 +122,17 @@ export function CityBankSubmissions() {
         <legend>Στοιχεία ελέγχου</legend>
         <div className="city-financial-form">
           {review.mode==='confirm'&&<>
-            <label>Πραγματικό ποσό που πιστώθηκε ({review.submission.currency})<input name="amount" inputMode="decimal" required placeholder="Ποσό από την τράπεζα" maxLength={20}/></label>
-            <label>Ημερομηνία είσπραξης<input type="date" name="receivedOn" defaultValue={localDate()} required/></label>
+            <label>Πραγματικό ποσό που πιστώθηκε ({review.submission.currency})<input name="amount" inputMode="decimal" required
+              defaultValue={review.submission.declared_cents?centsInput(review.submission.declared_cents):''}
+              placeholder="Ποσό από την τράπεζα" maxLength={20}/></label>
+            <label>Ημερομηνία είσπραξης<input type="date" name="receivedOn" defaultValue={review.submission.deposited_on??localDate()} required/></label>
             <label>Αναφορά τράπεζας<input name="reference" maxLength={160}/></label>
-            <label className="city-financial-check"><input name="sendReceipt" type="checkbox" defaultChecked/> Αποστολή απόδειξης μέσω email</label>
           </>}
           <label>{review.mode==='confirm'?'Σημείωση':'Αιτιολογία απόρριψης'}<textarea name="note" maxLength={1000} required={review.mode==='reject'}/></label>
         </div>
       </fieldset>
       <div className="city-client-actions">
-        <button type="submit" className="button button-green" disabled={busy}>{review.mode==='confirm'?'Επιβεβαίωση':'Απόρριψη'}</button>
+        <button type="submit" className="button button-green" disabled={busy}>{review.mode==='confirm'?'Επιβεβαίωση και αποστολή απόδειξης':'Απόρριψη'}</button>
         <button type="button" className={button} disabled={busy} onClick={()=>setReview(null)}>Κλείσιμο</button>
       </div>
     </form>}
@@ -146,11 +149,13 @@ export function CityBankSubmissions() {
           {submission.notes&&<small>{submission.notes}</small>}</td>
         <td>{new Date(submission.created_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</td>
         <td>{states[submission.state]}{submission.reviewed_at&&<small>{new Date(submission.reviewed_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</small>}
+          {submission.receipt_email_status&&<small>{deliveryLabels[submission.receipt_email_status]}</small>}
           {submission.reviewed_by&&<small>Ελεγκτής: {submission.reviewed_by}</small>}{submission.review_note&&<small>{submission.review_note}</small>}</td>
         <td><div className="city-client-actions">
           <a className={button} href={url+'/'+submission.id}>Καταθετήριο PDF</a>
+          {submission.receipt_id&&<a className={button} href={'/api/city/financial/documents/'+submission.receipt_id}>Απόδειξη PDF</a>}
           {submission.state==='pending'&&<>
-            <button type="button" className={button} disabled={busy} onClick={()=>setReview({submission,mode:'confirm'})}>Επιβεβαίωση</button>
+            <button type="button" className={button} disabled={busy} onClick={()=>setReview({submission,mode:'confirm'})}>Αποστολή απόδειξης</button>
             <button type="button" className={button} onClick={()=>setReview({submission,mode:'reject'})}>Απόρριψη</button>
           </>}
         </div></td>

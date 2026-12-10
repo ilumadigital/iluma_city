@@ -87,7 +87,7 @@ try {
       ['collection_receipt','100000'],['collection_receipt','50000'],['proforma','120000'],['proforma','90000']]);
   const { getFinancialDocument,persistDocumentPdf } = await import('../lib/city-financial-documents.ts');
   const { claimFinancialEmail,sendFinancialEmail,finishFinancialEmail,sendTestPaymentLink,testPaymentLinkConfig } = await import('../lib/city-financial-mail.ts');
-  const { saveBankAccount,bankAccounts,submitBankTransfer,listBankSubmissions,reviewBankSubmission,getBankPdf } =
+  const { saveBankAccount,bankAccounts,bankUploadEnabled,validatedBankPdf,submitBankTransfer,listBankSubmissions,reviewBankSubmission,getBankPdf } =
     await import('../lib/city-bank-transfers.ts');
   const {paymentPortalConfig,verifyPaymentLink,readPublicRequest} = await import('../lib/city-payment-links.ts');
 
@@ -109,8 +109,26 @@ try {
   const [bank]=await inContext(db=>bankAccounts(db,org,'EUR'));
   const fields=new FormData();
   fields.append('bank',bank.id);
+  await assert.rejects(inContext(db=>submitBankTransfer(db,org,nonce,fields,pdf)),/Δηλωθέν ποσό/);
   fields.append('amount','125.05');
   fields.append('date','2026-12-07');
+  const uploadVars=['CITY_FINANCIAL_BANK_UPLOAD_ENABLED','CITY_FINANCIAL_CLAMD_SOCKET'];
+  const priorUploadVars=uploadVars.map(key=>process.env[key]);
+  try {
+    delete process.env.CITY_FINANCIAL_CLAMD_SOCKET;
+    process.env.CITY_FINANCIAL_BANK_UPLOAD_ENABLED='false';
+    const proof=new File([pdf],'proof.pdf',{type:'application/pdf'});
+    await assert.rejects(validatedBankPdf(proof),{status:503});
+    process.env.CITY_FINANCIAL_BANK_UPLOAD_ENABLED='true';
+    assert.equal(bankUploadEnabled(),true);
+    assert.deepEqual(await validatedBankPdf(proof),pdf);
+    await assert.rejects(validatedBankPdf(new File(['%PDF-fake\n%%EOF'],'fake.pdf',{type:'application/pdf'})),/PDF/);
+  } finally {
+    for (const [index,key] of uploadVars.entries()) {
+      if (priorUploadVars[index]===undefined) delete process.env[key];
+      else process.env[key]=priorUploadVars[index];
+    }
+  }
   assert.equal((await inContext(db=>submitBankTransfer(db,org,nonce,fields,pdf))).created,true);
   assert.equal((await inContext(db=>submitBankTransfer(db,org,nonce,fields,pdf))).created,false);
   assert.equal((await workspace()).totals[0].collected_cents,'50000');
@@ -126,6 +144,9 @@ try {
   assert.equal(confirmations.filter(result=>result.status==='fulfilled').length,1);
   assert.equal(confirmations.filter(result=>result.status==='rejected'&&result.reason.status===409).length,1);
   assert.equal((await workspace()).totals[0].collected_cents,'61500');
+  const reviewed=(await inContext(db=>listBankSubmissions(db,org,0))).submissions.find(row=>row.id===pending.id);
+  assert.ok(reviewed.receipt_id);
+  assert.equal(reviewed.receipt_email_status,'queued');
 
   const mailFrom='Test <test@example.test>';
   await inContext(async db => {
