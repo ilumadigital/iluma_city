@@ -4,8 +4,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   serverExternalPackages: ['pdfkit','nodemailer'],
   outputFileTracingIncludes: {
-    '/api/city/financial/**': ['./node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf'],
-    '/pay/**': ['./node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf']
+    '/api/city/financial/**': ['./node_modules/dejavu-fonts-ttf/ttf/DejaVuSans{,-Bold}.ttf'],
+    '/api/nexi/**': ['./node_modules/dejavu-fonts-ttf/ttf/DejaVuSans{,-Bold}.ttf'],
+    '/pay/**': ['./node_modules/dejavu-fonts-ttf/ttf/DejaVuSans{,-Bold}.ttf']
   }
 };
 export default nextConfig;

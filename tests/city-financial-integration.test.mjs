@@ -86,7 +86,7 @@ try {
     assert.deepEqual(result.rows.map(row=>[row.kind,row.amount]),[
       ['collection_receipt','100000'],['collection_receipt','50000'],['proforma','120000'],['proforma','90000']]);
   const { getFinancialDocument,persistDocumentPdf } = await import('../lib/city-financial-documents.ts');
-  const { claimFinancialEmail,sendFinancialEmail,finishFinancialEmail,sendTestPaymentLink,testPaymentLinkConfig } = await import('../lib/city-financial-mail.ts');
+  const { claimFinancialEmail,sendFinancialEmail,finishFinancialEmail,sendTestPaymentLink,testPaymentLinkConfig,previewFinancialEmail } = await import('../lib/city-financial-mail.ts');
   const { saveBankAccount,bankAccounts,bankUploadEnabled,validatedBankPdf,submitBankTransfer,listBankSubmissions,reviewBankSubmission,getBankPdf } =
     await import('../lib/city-bank-transfers.ts');
   const {paymentPortalConfig,verifyPaymentLink,readPublicRequest} = await import('../lib/city-payment-links.ts');
@@ -105,6 +105,17 @@ try {
   assert.equal(pdf.toString('latin1',0,5),'%PDF-');
   assert.ok(pdf.length>512);
   assert.deepEqual((await inContext(db=>getFinancialDocument(db,org,linkData.document_id))).pdf,pdf);
+  const proformaForPreview=await inContext(db=>getFinancialDocument(db,org,linkData.document_id));
+  const brandedPreview=previewFinancialEmail({...proformaForPreview,snapshot:{
+    ...proformaForPreview.snapshot,projectTitle:'<strong>Synthetic project</strong>'
+  }},'demo@example.test');
+  assert.ok(brandedPreview.html.includes('#D4FF00')||brandedPreview.html.includes('ilumadigitalagencyblk.png'));
+  assert.ok(brandedPreview.html.includes('&lt;strong&gt;Synthetic project&lt;/strong&gt;'));
+  assert.ok(!brandedPreview.html.includes('<strong>Synthetic project</strong>'));
+  assert.ok(!brandedPreview.html.includes('class="cta" href='));
+  const receiptForPreview=await inContext(db=>getFinancialDocument(db,org,partial.documentId));
+  assert.equal(receiptForPreview.snapshot.relatedProforma,proformaForPreview.number);
+  assert.equal(receiptForPreview.snapshot.remainingCents,'70000');
   await inContext(db=>saveBankAccount(db,org,{action:'create',name:'Demo Bank',beneficiary:'Demo',iban:'GB82 WEST 1234 5698 7654 32',currency:'EUR'}));
   const [bank]=await inContext(db=>bankAccounts(db,org,'EUR'));
   const fields=new FormData();
@@ -265,6 +276,8 @@ try {
   assert.equal(nextMonthly.last_due_on,clock.upcoming);
   assert.equal(nextMonthly.next_due_on,advanceBillingDate(clock.upcoming,1,Number(clock.upcoming.slice(-2))));
   const {subscriptions:[renewal]}=await inContext(db=>listSubscriptions(db,org,'renewals',0));
+  const renewalDocument=await inContext(db=>getFinancialDocument(db,org,renewal.last_document_id));
+  assert.deepEqual(renewalDocument.snapshot.banks.map(bank=>bank.name),['Demo Bank']);
   const plan=await workspace();
   const renewalDue=plan.receivables.find(row=>row.agreement_id===renewal.last_agreement_id);
   const recurringEmails=await owner.query(`SELECT q.schedule_key FROM city_crm.financial_email_queue q
