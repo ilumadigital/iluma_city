@@ -5,11 +5,22 @@ import type { PoolClient } from 'pg';
 import PDFDocument from 'pdfkit';
 import { financialLogo } from './city-financial-logo';
 import { statementMoney } from './city-client-statement';
+import { normalizeVat } from './city-vat-fields';
 import { FinancialInputError, financialText, type FinancialCurrency } from './city-financial-fields';
 
 const defaults = {
   issuer: 'ILUMA Digital',
   issuerDetails: '',
+  issuerAddress: '',
+  issuerCity: '',
+  issuerPostalCode: '',
+  issuerCountry: '',
+  issuerVat: '',
+  issuerTaxOffice: '',
+  issuerRegistry: '',
+  issuerPhone: '',
+  issuerEmail: '',
+  issuerAccountingEmail: '',
   footer: 'Το παρόν έγγραφο αφορά την οικονομική διαχείριση.',
   legal: 'Δεν αποτελεί φορολογικό παραστατικό.',
   proformaTitle: 'Προτιμολόγιο',
@@ -18,7 +29,8 @@ const defaults = {
   receiptPrefix: 'REC'
 };
 
-type Configuration = typeof defaults;
+export type DocumentConfiguration = typeof defaults;
+type Configuration = DocumentConfiguration;
 type DocumentBank = {name:string;iban:string;beneficiary:string;bic:string};
 type Kind = 'proforma' | 'collection_receipt';
 export type DocumentFields = {
@@ -67,13 +79,36 @@ const methods: Record<string,string> = {bank_transfer:'Τραπεζική μετ
 export async function readDocumentSettings(db: PoolClient, org: string) {
   const {rows:[row]} = await db.query<{version:number;configuration:Configuration}>(
     'SELECT version,configuration FROM city_crm.financial_document_settings WHERE organization_id=$1',[org]);
-  return {version:row?.version??0,configuration:row?.configuration??defaults};
+  return {version:row?.version??0,configuration:{...defaults,...row?.configuration}};
 }
 
-export function documentSettingsInput(value: Record<string,unknown>): Configuration {
+export function documentSettingsInput(value:Record<string,unknown>,current:Configuration=defaults):Configuration {
+  const optional=(key:keyof Configuration,limit:number,label:string)=>
+    financialText(value[key]===undefined?current[key]:value[key],limit,label);
+  const email=(key:'issuerEmail'|'issuerAccountingEmail',label:string)=>{
+    const address=optional(key,254,label);
+    if (address&&!/^[^\s@<>,;:?&#%]+@(?:[a-z0-9-]+\.)+[a-z0-9-]+$/i.test(address))
+      throw new FinancialInputError('Έλεγξε το πεδίο «'+label+'».');
+    return address;
+  };
+  const vat=optional('issuerVat',20,'ΑΦΜ');
+  const normalizedVat=vat?normalizeVat('GR',vat):null;
+  if (vat&&!normalizedVat) throw new FinancialInputError('Το ΑΦΜ εκδότη πρέπει να έχει 9 ψηφία.');
+  const registry=optional('issuerRegistry',24,'Αριθμός ΓΕΜΗ').replace(/\s/g,'');
+  if (registry&&!/^\d+$/.test(registry)) throw new FinancialInputError('Ο αριθμός ΓΕΜΗ πρέπει να περιέχει μόνο ψηφία.');
   const fields: Configuration = {
     issuer:financialText(value.issuer,160,'Επωνυμία',true),
     issuerDetails:financialText(value.issuerDetails,600,'Στοιχεία εκδότη'),
+    issuerAddress:optional('issuerAddress',180,'Διεύθυνση'),
+    issuerCity:optional('issuerCity',100,'Πόλη'),
+    issuerPostalCode:optional('issuerPostalCode',24,'Ταχυδρομικός κώδικας'),
+    issuerCountry:optional('issuerCountry',80,'Χώρα'),
+    issuerVat:normalizedVat?.vat??'',
+    issuerTaxOffice:optional('issuerTaxOffice',80,'ΔΟΥ'),
+    issuerRegistry:registry,
+    issuerPhone:optional('issuerPhone',48,'Τηλέφωνο'),
+    issuerEmail:email('issuerEmail','Email'),
+    issuerAccountingEmail:email('issuerAccountingEmail','Email λογιστηρίου'),
     footer:financialText(value.footer,500,'Υποσέλιδο'),
     legal:financialText(value.legal,500,'Νομική επισήμανση',true),
     proformaTitle:financialText(value.proformaTitle,100,'Τίτλος προτιμολογίου',true),
@@ -84,6 +119,24 @@ export function documentSettingsInput(value: Record<string,unknown>): Configurat
   if (![fields.proformaPrefix,fields.receiptPrefix].every(prefix=>/^[A-Z0-9]{1,10}$/.test(prefix)))
     throw new FinancialInputError('Χρησιμοποίησε λατινικά κεφαλαία ή αριθμούς στα προθέματα.');
   return fields;
+}
+
+export function issuerContactEmail(settings:DocumentConfiguration) {
+  return settings.issuerAccountingEmail||settings.issuerEmail||'accounting@iluma.gr';
+}
+
+export function issuerHeaderLines(settings:DocumentConfiguration) {
+  return [
+    settings.issuerAddress,
+    [settings.issuerPostalCode,settings.issuerCity].filter(Boolean).join(' '),
+    settings.issuerCountry,
+    settings.issuerVat&&'ΑΦΜ: '+settings.issuerVat,
+    settings.issuerTaxOffice&&'ΔΟΥ: '+settings.issuerTaxOffice,
+    settings.issuerRegistry&&'ΓΕΜΗ: '+settings.issuerRegistry,
+    settings.issuerPhone&&'Τηλ.: '+settings.issuerPhone,
+    settings.issuerEmail,
+    settings.issuerDetails
+  ].filter(Boolean);
 }
 
 export async function createDocument(db: PoolClient, org: string, clientId: string, kind: Kind, sourceId: string,
@@ -152,8 +205,9 @@ export async function renderFinancialPdf(document: FinancialDocument) {
 
     doc.image(financialLogo,left,48,{fit:[150,64]});
     doc.font(bold).fontSize(11).fillColor(ink).text(s.settings.issuer,left+190,48,{width:width-190,align:'right'});
-    if (s.settings.issuerDetails) doc.font(regular).fontSize(9).fillColor(muted)
-      .text(s.settings.issuerDetails,left+190,doc.y,{width:width-190,align:'right'});
+    const issuerLines=issuerHeaderLines(s.settings);
+    if (issuerLines.length) doc.font(regular).fontSize(9).fillColor(muted)
+      .text(issuerLines.join('\n'),left+190,doc.y,{width:width-190,align:'right'});
     doc.y=Math.max(doc.y+18,125);
     doc.rect(left,doc.y,38,5).fill('#d4ff00');
     doc.y+=16;
@@ -245,7 +299,7 @@ export async function renderFinancialPdf(document: FinancialDocument) {
     line();
     text('Ευχαριστούμε για τη συνεργασία.',11,ink,true);
     text(s.settings.issuer+' · iluma.gr',9,muted);
-    text('Για διευκρινίσεις: accounting@iluma.gr',9,muted);
+    text('Για διευκρινίσεις: '+issuerContactEmail(s.settings),9,muted);
     if (s.settings.footer) text(s.settings.footer,9,muted);
     text(s.settings.legal,9,muted);
     doc.end();

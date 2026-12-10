@@ -68,8 +68,8 @@ const template = `<!doctype html>
         </td></tr>
         <tr><td class="content" style="padding:0 32px 40px;">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="muted rule" style="border-top:1px solid #E8E8E8;padding:22px 0 0;font-size:12px;line-height:1.65;color:#686868;">
-            <p style="margin:0 0 9px;"><strong>ILUMA DIGITAL O.E.</strong> &nbsp;·&nbsp; <a href="https://iluma.gr" style="text-decoration:underline;color:inherit;">iluma.gr</a></p>
-            <p style="margin:0 0 9px;">Για οποιαδήποτε απορία, επικοινωνήστε μαζί μας στο <a href="mailto:accounting@iluma.gr" style="text-decoration:underline;color:inherit;">accounting@iluma.gr</a>.</p>
+            <p style="margin:0 0 9px;"><strong>{{issuer_name}}</strong> &nbsp;·&nbsp; <a href="https://iluma.gr" style="text-decoration:underline;color:inherit;">iluma.gr</a></p>
+            <p style="margin:0 0 9px;">Για οποιαδήποτε απορία, επικοινωνήστε μαζί μας στο <a href="mailto:{{issuer_contact}}" style="text-decoration:underline;color:inherit;">{{issuer_contact}}</a>.</p>
             <p style="margin:0;">Η ενημέρωση αποστέλλεται αυτόματα και αφορά τη συνεργασία σας με την ILUMA.</p>
           </td></tr></table>
         </td></tr>
@@ -85,11 +85,13 @@ type EmailFields = {
   subject:string; preheader:string; headline:string; greeting:string; message:string;
   amount_label?:string; amount?:string; project?:string; detail_label?:string; detail_value?:string;
   date_label?:string; date_value?:string; action_url?:string; action_label?:string; closing_note:string;
+  issuer_name?:string; issuer_contact?:string;
 };
 
 export function renderBrandedFinancialEmail(fields:EmailFields) {
+  const values={issuer_name:'ILUMA DIGITAL O.E.',issuer_contact:'accounting@iluma.gr',...fields};
   return template
     .replace(/<!-- details:start -->[\s\S]*?<!-- details:end -->/, section=>fields.amount ? section : '')
     .replace(/<!-- action:start -->[\s\S]*?<!-- action:end -->/, section=>fields.action_url ? section : '')
-    .replace(/{{([a-z_]+)}}/g, (_match,key:keyof EmailFields)=>escapeHtml(fields[key]??''));
+    .replace(/{{([a-z_]+)}}/g, (_match,key:keyof EmailFields)=>escapeHtml(values[key]??''));
 }

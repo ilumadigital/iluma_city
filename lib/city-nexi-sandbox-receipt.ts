@@ -26,12 +26,14 @@ export async function prepareNexiSandboxReceipt(db:PoolClient, org:string, reque
   const pdf=await renderFinancialPdf({
     id:request.id,number:'TEST-'+orderId,kind:'collection_receipt',pdf:null,
     snapshot:{
-      ...request.snapshot, clientName:'Δοκιμαστικός πελάτης',clientDetails:'',
+      ...request.snapshot, clientName:'Δοκιμαστικός πελάτης',clientDetails:'',customerEmail:null,
       projectTitle:'Nexi Sandbox',itemLabel:'Δοκιμαστική είσπραξη',itemDescription:'',
       dueOn:null,receivedOn:new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Athens'}).format(new Date(capture.capturedAt)),
       issuedAt:capture.capturedAt,method:'Κάρτα Nexi Sandbox',transactionReference:capture.operationId,
       currency:'EUR',amountCents:String(cents),netCents:null,vatCents:null,
-      settings:{...settings,issuerDetails:'',footer:'',receiptTitle:'Δοκιμαστική απόδειξη είσπραξης',
+      settings:{...settings,issuerDetails:'',issuerAddress:'',issuerCity:'',issuerPostalCode:'',issuerCountry:'',
+        issuerVat:'',issuerTaxOffice:'',issuerRegistry:'',issuerPhone:'',issuerEmail:'',issuerAccountingEmail:'',
+        footer:'',receiptTitle:'Δοκιμαστική απόδειξη είσπραξης',
         legal:'Δοκιμή Nexi Sandbox. Δεν αποτελεί παραστατικό ή πραγματική είσπραξη.'}
     }
   });
