@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { CityGatewaySettings } from './city-gateway-settings';
 import { CityBankAccounts } from './city-bank';
 import { CityFinancialSettings } from './city-financial-settings';
+import { CityFinancialHealth } from './city-financial-health';
 import { CityMydataIssuerSetting } from './city-mydata-issuer-setting';
 
 type Section = 'gateway'|'bank'|'documents'|'mydata'|'company'|'team'|'security'|'integrations'|'notifications'|'automation'|'data';
@@ -22,7 +23,7 @@ const sections:{id:Section;icon:string;label:string;description:string;active:bo
   {id:'security',icon:'◇',label:'Ασφάλεια',description:'2FA, πρόσβαση, συνεδρίες',active:true},
   {id:'integrations',icon:'↔',label:'Διασυνδέσεις',description:'BackStage, API και υπηρεσίες',active:false},
   {id:'notifications',icon:'◎',label:'Ειδοποιήσεις',description:'Email, υπενθυμίσεις, alerts',active:false},
-  {id:'automation',icon:'↻',label:'Αυτοματισμοί',description:'Κανόνες Leads και συγχρονισμοί',active:false},
+  {id:'automation',icon:'↻',label:'Οικονομικοί αυτοματισμοί',description:'Ρύθμιση worker και κατάσταση ουράς email',active:true},
   {id:'data',icon:'▦',label:'Δεδομένα & αντίγραφα',description:'Εξαγωγές, εισαγωγές, backups',active:false}
 ];
 
@@ -186,7 +187,8 @@ export function CitySettings() {
           {active==='documents'&&<CityFinancialSettings/>}
           {active==='bank'&&<CityBankAccounts/>}
           {active==='gateway'&&<CityGatewaySettings/>}
-          {active!=='mydata'&&active!=='security'&&active!=='documents'&&active!=='bank'&&active!=='gateway'&&<>
+          {active==='automation'&&<CityFinancialHealth/>}
+          {!item.active&&<>
             <h3>{item.label}</h3>
             <p>{item.description}</p>
             <div style={{border:'1px dashed rgba(135,135,135,.4)',borderRadius:10,padding:24}}>

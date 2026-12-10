@@ -239,6 +239,8 @@ try {
   assert.equal(await generate(domain.id),true);
   assert.equal(await generate(domain.id),false);
   const {subscriptions:[nextMonthly]}=await inContext(db=>listSubscriptions(db,org,'monthly',0));
+  assert.equal((await inContext(db=>listSubscriptions(db,org,'monthly',0,created))).subscriptions[0].id,monthly.id);
+  assert.equal((await inContext(db=>listSubscriptions(db,org,'monthly',0,randomUUID()))).subscriptions.length,0);
   assert.equal(nextMonthly.last_due_on,clock.upcoming);
   assert.equal(nextMonthly.next_due_on,advanceBillingDate(clock.upcoming,1,Number(clock.upcoming.slice(-2))));
   const {subscriptions:[renewal]}=await inContext(db=>listSubscriptions(db,org,'renewals',0));
@@ -248,7 +250,21 @@ try {
     WHERE q.organization_id=$1 AND document_id=$2 ORDER BY q.scheduled_on`,[org,renewal.last_document_id]);
   assert.deepEqual(recurringEmails.rows.map(row=>row.schedule_key),[
     'initial','reminder-15','reminder-7','reminder-3','reminder-1','reminder-0']);
+  const {readFinancialOverview}=await import('../lib/city-financial-overview.ts');
+  const beforeRenewalPayment=await inContext(db=>readFinancialOverview(db,org,30,'day',clock.today));
   await act({action:'collect',currency:'EUR',method:'bank_transfer',receivedOn:clock.today,receivableId:renewalDue.id,amount:'120'});
+  const day=await inContext(db=>readFinancialOverview(db,org,30,'day',clock.today));
+  assert.equal(day.startsOn,clock.today);
+  assert.equal(day.endsOn,clock.today);
+  assert.equal(day.awaitingRenewals,1);
+  assert.equal(day.leadsToCall,2);
+  for (const amounts of day.collections) {
+    assert.equal(BigInt(amounts.month_cents),BigInt(amounts.nexi_month_cents)+
+      BigInt(amounts.bank_month_cents)+BigInt(amounts.manual_month_cents));
+  }
+  assert.equal(BigInt(day.collections.find(row=>row.currency==='EUR').today_cents)-
+    BigInt(beforeRenewalPayment.collections.find(row=>row.currency==='EUR')?.today_cents??'0'),12000n);
+  assert.ok(day.upcoming.some(row=>row.kind==='domain_expiry'&&row.id===domain.id&&row.balance_cents===null));
   const renewalUpdate={action:'renew',id:renewal.id,version:renewal.version,expiresOn:clock.annual};
   await inContext(db=>writeSubscription(db,org,user,renewalUpdate));
   const {subscriptions:[renewed]}=await inContext(db=>listSubscriptions(db,org,'renewals',0));
@@ -263,11 +279,27 @@ try {
     WHERE organization_id=$1 AND document_id=$2 ORDER BY scheduled_on`,[org,renewal.last_document_id]);
   assert.ok(closed.rows.every(row=>row.finished_as==='suppressed'));
   assert.equal(closed.rows.at(-1).last_error,'request_closed');
-  const {readFinancialOverview}=await import('../lib/city-financial-overview.ts');
   const overview=await inContext(db=>readFinancialOverview(db,org,90));
   assert.equal(overview.today,clock.today);
   assert.ok(overview.upcoming.some(row=>row.title.includes('Synthetic monthly')&&row.balance_cents==='15000'));
   assert.ok(overview.forecast.some(row=>row.currency==='EUR'&&BigInt(row.active_cents)>=15000n));
+  assert.equal(overview.awaitingRenewals,0);
+  assert.ok(overview.forecast.some(row=>row.currency==='EUR'&&BigInt(row.undated_cents)>0n));
+  const annual=await inContext(db=>readFinancialOverview(db,org,365));
+  assert.equal(annual.upcoming.filter(row=>row.service_kind==='domain'&&row.balance_cents==='12000').length,1);
+  assert.ok(BigInt(annual.forecast.find(row=>row.currency==='EUR').planned_cents)>
+    BigInt(overview.forecast.find(row=>row.currency==='EUR').planned_cents));
+  const {readClientCommunications}=await import('../lib/city-financial-history.ts');
+  const communications=await inContext(db=>readClientCommunications(db,org,created,0));
+  assert.ok(communications.deliveries.some(row=>row.document_id===renewal.last_document_id&&row.finished_as==='suppressed'));
+  assert.ok(communications.deliveries.every(row=>!Object.hasOwn(row,'envelope')));
+  assert.equal((await inContext(db=>readClientCommunications(db,org,created,0),salesperson)).deliveries.length,0);
+  assert.equal((await inContext(db=>readClientCommunications(db,org,randomUUID(),0))).deliveries.length,0);
+  const {readFinancialMailHealth}=await import('../lib/city-financial-history.ts');
+  const health=await inContext(db=>readFinancialMailHealth(db,org));
+  assert.equal(health.ready,0);
+  assert.ok(health.last_sent_at);
+  assert.equal(health.last_test_at,null);
   console.log('PASS recurring cycles, short-month anchor, unique billing, actual renewal and paid reminder suppression');
   console.log('PASS website HMAC, stale signatures, honeypot, secure attribution and duplicate submissions');
   console.log('PASS reconcile a verified invoice, cap allocations, unlink, exclude reversed payments, and avoid double counting');
@@ -580,6 +612,17 @@ try {
     }
   }
   console.log('PASS Nexi checkout document scope and independent notification configuration');
+
+  const {readClientDocuments}=await import('../lib/city-financial-history.ts');
+  for (let i=0;i<20;i++) await act({action:'collect',currency:'EUR',method:'cash',receivedOn:clock.today,amount:'1'});
+  const firstDocuments=await inContext(db=>readClientDocuments(db,org,created,0));
+  const nextDocuments=await inContext(db=>readClientDocuments(db,org,created,20));
+  assert.equal(firstDocuments.documents.length,20);
+  assert.equal(firstDocuments.more,true);
+  assert.ok(nextDocuments.documents.length);
+  assert.ok(nextDocuments.documents.every(row=>!firstDocuments.documents.some(first=>first.id===row.id)));
+  assert.equal((await inContext(db=>readClientDocuments(db,org,created,0),salesperson)).documents.length,0);
+  console.log('PASS finance calendar, client history pagination, contact delivery status and role isolation');
 
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }

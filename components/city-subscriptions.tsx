@@ -34,7 +34,7 @@ function statusLabel(s:Subscription) {
   return BigInt(s.last_paid_cents??'0')>BigInt(0)?'Μερική εξόφληση':'Αναμένει πληρωμή';
 }
 
-export function CitySubscriptions({mode}:{mode:'monthly'|'renewals'}) {
+export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';client?:Customer}) {
   const [offset,setOffset] = useState(0);
   const [page,setPage] = useState<SubscriptionPage|null>(null);
   const [refresh,setRefresh] = useState(0);
@@ -47,7 +47,10 @@ export function CitySubscriptions({mode}:{mode:'monthly'|'renewals'}) {
   const retry=useRef<string|null>(null);
   useEffect(()=>{
     const controller=new AbortController();
-    void fetch(path+'?mode='+mode+'&offset='+offset,{cache:'no-store',signal:controller.signal})
+    const params=new URLSearchParams({mode,offset:String(offset)});
+    if (client) params.set('client',client.id);
+    setPage(null);setError('');
+    void fetch(path+'?'+params,{cache:'no-store',signal:controller.signal})
       .then(async response=>{
         const result=await response.json();
         if (!response.ok) throw new Error(result.error||'Η ανάκτηση απέτυχε.');
@@ -55,7 +58,7 @@ export function CitySubscriptions({mode}:{mode:'monthly'|'renewals'}) {
       })
       .catch(issue=>{if (!controller.signal.aborted) setError(issue.message);});
     return ()=>controller.abort();
-  },[mode,offset,refresh]);
+  },[mode,offset,refresh,client?.id]);
 
   async function save(values:Record<string,unknown>,message:string) {
     if (busy) return false;
@@ -74,10 +77,11 @@ export function CitySubscriptions({mode}:{mode:'monthly'|'renewals'}) {
 
   async function add(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected) return;
+    const customer=client??selected;
+    if (!customer) return;
     const values=Object.fromEntries(new FormData(event.currentTarget));
     retry.current??=crypto.randomUUID();
-    if (await save({...values,action:'create',id:retry.current,clientId:selected.id,
+    if (await save({...values,action:'create',id:retry.current,clientId:customer.id,
       pausePending:values.pausePending==='on'},'Η υπηρεσία καταχωρίστηκε.')) {
       retry.current=null;setCreate(false);setSelected(null);setOffset(0);
     }
@@ -98,7 +102,7 @@ export function CitySubscriptions({mode}:{mode:'monthly'|'renewals'}) {
         {create?'Κλείσιμο':'Νέα υπηρεσία'}</button></div>}
       {create&&<form onSubmit={add}>
         <h3>Στοιχεία υπηρεσίας</h3>
-        <CustomerPicker chosen={selected} onChoose={value=>{setSelected(value);retry.current=null;}}/>
+        {client?<p>{client.name}</p>:<CustomerPicker chosen={selected} onChoose={value=>{setSelected(value);retry.current=null;}}/>}
         <fieldset disabled={busy}><legend>Υπηρεσία</legend>
           <div className="city-financial-form">
             <label>Τίτλος<input name="title" maxLength={125} required/></label>
@@ -109,7 +113,7 @@ export function CitySubscriptions({mode}:{mode:'monthly'|'renewals'}) {
             <label>Domain<input name="domain" maxLength={253}/></label>
             <label>Έναρξη<input required name="startsOn" type="date" defaultValue={localDate()}/></label>
             <label>Λήξη υπηρεσίας<input name="expiresOn" type="date" required={mode==='renewals'}/></label>
-            <label>Παραλήπτης email<input name="recipientEmail" type="email" key={selected?.id} defaultValue={selected?.email??''}/></label>
+            <label>Παραλήπτης email<input name="recipientEmail" type="email" key={selected?.id} defaultValue={(client??selected)?.email??''}/></label>
             <label>Περιγραφή<textarea name="description" rows={2} maxLength={2000}/></label>
             <label>Εσωτερικές σημειώσεις<textarea name="notes" rows={2} maxLength={1000}/></label>
           </div>
@@ -127,7 +131,7 @@ export function CitySubscriptions({mode}:{mode:'monthly'|'renewals'}) {
             <label className="city-financial-check"><input name="pausePending" type="checkbox"/> Παύση email όσο ελέγχεται καταθετήριο</label>
           </div>
         </fieldset>
-        <button type="submit" className="button button-green" disabled={!selected||busy}>Καταχώριση υπηρεσίας</button>
+        <button type="submit" className="button button-green" disabled={!(client??selected)||busy}>Καταχώριση υπηρεσίας</button>
       </form>}
       {renew&&<form onSubmit={renewService}>
         <h3>Επιβεβαίωση ανανέωσης {renew.title}</h3>

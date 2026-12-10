@@ -85,12 +85,13 @@ export function buildClientStatement(data:ClientStatement) {
 
 const numberFormat=new Intl.NumberFormat('el-GR',{style:'currency',currency:'EUR'});
 
-export function statementMoney(cents:bigint|null) {
+export function statementMoney(cents:bigint|null,currency='EUR') {
   if (cents===null) return '—';
   const zero=BigInt(0);
   const hundred=BigInt(100);
   const whole=cents/hundred;
   const fraction=String((cents<zero?-cents:cents)%hundred).padStart(2,'0');
-  return numberFormat.formatToParts(whole===zero&&cents<zero?-0:whole)
+  const formatter=currency==='EUR'?numberFormat:new Intl.NumberFormat('el-GR',{style:'currency',currency});
+  return formatter.formatToParts(whole===zero&&cents<zero?-0:whole)
     .map(part=>part.type==='fraction'?fraction:part.value).join('');
 }

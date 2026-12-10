@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { CityFinancial } from './city-financial';
+import { CitySubscriptions } from './city-subscriptions';
+import { CityClientFinancialHistory } from './city-client-financial-history';
 import { CityRegistryDetails } from './city-vat-lookup';
 import { buildClientStatement, statementAmount, statementMoney, statementPageSize,
   type ClientStatement } from '@/lib/city-client-statement';
@@ -21,7 +23,11 @@ type ClientProfile = {
 };
 type Statement=ReturnType<typeof buildClientStatement>;
 type FinanceTab='documents'|'movements'|'receipts';
-const tabs = {documents:'Εκδοθέντα παραστατικά',movements:'Όλες οι κινήσεις',receipts:'Εισπράξεις',projects:'Έργα και συμφωνίες',details:'Στοιχεία πελάτη'} as const;
+const tabs = {
+  documents:'Εκδοθέντα παραστατικά',movements:'Όλες οι κινήσεις',receipts:'Εισπράξεις',
+  projects:'Έργα και συμφωνίες',subscriptions:'Συνδρομές',renewals:'Domains και hosting',
+  cityDocuments:'Έγγραφα City',communications:'Επικοινωνίες',details:'Στοιχεία πελάτη'
+} as const;
 type Tab=keyof typeof tabs;
 const greekDate=(date:string)=>date.split('-').reverse().join('/');
 const isCredit=(type:string)=>type==='5.1'||type==='5.2';
@@ -122,12 +128,14 @@ function PrintStatement({profile,data,statement}:{profile:ClientProfile;data:Cli
   </section>;
 }
 
-export function CityClientPage({id}:{id:string}) {
+const internalFinanceTabs:Tab[]=['projects','subscriptions','renewals','cityDocuments','communications'];
+
+export function CityClientPage({id,initialView}:{id:string;initialView?:string}) {
   const [profile,setProfile]=useState<ClientProfile|null>(null);
   const [data,setData]=useState<ClientStatement|null>(null);
   const [error,setError]=useState('');
   const [financeError,setFinanceError]=useState('');
-  const [tab,setTab]=useState<Tab>('documents');
+  const [tab,setTab]=useState<Tab>(()=>initialView&&Object.hasOwn(tabs,initialView)?initialView as Tab:'documents');
   const [limit,setLimit]=useState(statementPageSize);
   const [version,setVersion]=useState(0);
 
@@ -157,7 +165,7 @@ export function CityClientPage({id}:{id:string}) {
   },[id,version]);
 
   const statement=data?buildClientStatement(data):null;
-  const financeTab:FinanceTab=tab==='details'||tab==='projects'?'documents':tab;
+  const financeTab:FinanceTab=tab==='movements'||tab==='receipts'?tab:'documents';
   const rows=statement?.[financeTab]??[];
   const eligibleToPrint=!!(profile?.financeAvailable&&statement&&data?.complete&&!financeError&&!error);
 
@@ -180,13 +188,18 @@ export function CityClientPage({id}:{id:string}) {
         </header>
         <section className="panel"><div className="panel-body">
           {(profile.financeAvailable||profile.agreementsAvailable)&&<div role="group" aria-label="Προβολή καρτέλας" className="city-client-actions">
-            {Object.entries(tabs).filter(([key])=>key==='details'||(key==='projects'
+            {Object.entries(tabs).filter(([key])=>key==='details'||(internalFinanceTabs.includes(key as Tab)
               ?profile.agreementsAvailable:profile.financeAvailable)).map(([key,label])=><button type="button" key={key}
               className={'button '+(tab===key?'button-green':'button-outline')} aria-pressed={tab===key}
               onClick={()=>{setTab(key as Tab);setLimit(statementPageSize);}}>{label}</button>)}
           </div>}
           {tab==='projects'&&profile.agreementsAvailable
             ?<CityFinancial client={{id,name:profile.client.name,email:profile.client.email}}/>
+            :(tab==='subscriptions'||tab==='renewals')&&profile.agreementsAvailable
+              ?<CitySubscriptions key={tab} mode={tab==='subscriptions'?'monthly':'renewals'}
+                client={{id,name:profile.client.name,email:profile.client.email}}/>
+            :(tab==='communications'||tab==='cityDocuments')&&profile.agreementsAvailable
+              ?<CityClientFinancialHistory id={id} key={tab} view={tab==='cityDocuments'?'documents':'communications'}/>
             :(!profile.financeAvailable||tab==='details')?<Identity profile={profile}/>:<>
             {financeError&&<p role="alert">{financeError}</p>}
             {data?.notice&&<p role="status">{data.notice}</p>}
