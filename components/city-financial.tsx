@@ -65,7 +65,7 @@ function AgreementForm({client,draft,save,onClose,busy}:{
   const [amount,setAmount] = useState(draft ? centsInput(draft.vat_included?draft.total_cents:draft.net_cents) : '');
   const [vat,setVat] = useState(draft ? centsInput(draft.vat_cents) : '0');
   const [vatIncluded,setVatIncluded] = useState(draft?.vat_included??true);
-  const [emailPreview,setEmailPreview] = useState<{recipient:string|null;subject:string;text:string}|null>(null);
+  const [emailPreview,setEmailPreview] = useState<{recipient:string|null;subject:string;text:string;html:string}|null>(null);
   const [previewError,setPreviewError] = useState('');
   const [previewBusy,setPreviewBusy] = useState(false);
   const agreementForm=useRef<HTMLFormElement>(null);
@@ -183,7 +183,9 @@ function AgreementForm({client,draft,save,onClose,busy}:{
     {emailPreview&&<section aria-label="Προεπισκόπηση email">
       <h4>{emailPreview.subject}</h4>
       <p>Παραλήπτης {emailPreview.recipient??'Δεν έχει οριστεί'}</p>
-      <p style={{whiteSpace:'pre-wrap'}}>{emailPreview.text}</p>
+      <iframe title="Μορφοποιημένη προεπισκόπηση email" sandbox="" srcDoc={emailPreview.html}
+        style={{width:'100%',height:550,border:'1px solid #e4e4e4',borderRadius:8}}/>
+      <details><summary>Κείμενο email</summary><p style={{whiteSpace:'pre-wrap'}}>{emailPreview.text}</p></details>
       <p>Ο σύνδεσμος πληρωμής δημιουργείται κατά την οριστικοποίηση.</p>
     </section>}
     <ActionBar>

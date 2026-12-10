@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PoolClient } from 'pg';
 import PDFDocument from 'pdfkit';
+import { financialLogo } from './city-financial-logo';
+import { statementMoney } from './city-client-statement';
 import { FinancialInputError, financialText, type FinancialCurrency } from './city-financial-fields';
 
 const defaults = {
@@ -17,6 +19,7 @@ const defaults = {
 };
 
 type Configuration = typeof defaults;
+type DocumentBank = {name:string;iban:string;beneficiary:string;bic:string};
 type Kind = 'proforma' | 'collection_receipt';
 export type DocumentFields = {
   clientName: string;
@@ -32,6 +35,10 @@ export type DocumentFields = {
   amountCents: string;
   netCents: string | null;
   vatCents: string | null;
+  customerEmail?:string|null;
+  relatedProforma?:string|null;
+  remainingCents?:string;
+  banks?:DocumentBank[];
 };
 export type DocumentSnapshot = DocumentFields & {
   settings: Configuration;
@@ -40,9 +47,21 @@ export type DocumentSnapshot = DocumentFields & {
 };
 export type FinancialDocument = { id: string; kind: Kind; number: string; snapshot: DocumentSnapshot; pdf: Buffer | null };
 
-const localMoney = (cents: string,currency: FinancialCurrency) =>
-  new Intl.NumberFormat('el-GR',{style:'currency',currency}).format(Number(cents)/100);
-const dateLabel = (iso: string) => iso.slice(0,10).split('-').reverse().join('/');
+const localMoney = (cents:string,currency:FinancialCurrency) => statementMoney(BigInt(cents),currency);
+const issueDate = new Intl.DateTimeFormat('el-GR',{timeZone:'Europe/Athens',dateStyle:'short'});
+const dateLabel = (iso:string) => iso.slice(0,10).split('-').reverse().join('/');
+const ink='#171717';
+const muted='#5e5e5e';
+const rule='#e4e4e4';
+
+export async function readDocumentBanks(db:PoolClient,org:string,currency:FinancialCurrency) {
+  const {rows}=await db.query<DocumentBank>(`
+    SELECT name,iban,beneficiary,bic FROM city_crm.financial_bank_accounts
+    WHERE organization_id=$1 AND currency=$2 AND active=true
+    ORDER BY display_order,name,id LIMIT 200
+  `,[org,currency]);
+  return rows;
+}
 const methods: Record<string,string> = {bank_transfer:'Τραπεζική μεταφορά',cash:'Μετρητά',other:'Άλλος τρόπος'};
 
 export async function readDocumentSettings(db: PoolClient, org: string) {
@@ -78,7 +97,8 @@ export async function createDocument(db: PoolClient, org: string, clientId: stri
       extract(year FROM now() AT TIME ZONE 'Europe/Athens')::text AS year
   `,[source.sequence]);
   const number = source.prefix+'-'+serial.year+'-'+serial.next.padStart(6,'0');
-  const snapshot: DocumentSnapshot = {...fields,settings:settings.configuration,
+  const banks=kind==='proforma' ? await readDocumentBanks(db,org,fields.currency) : undefined;
+  const snapshot: DocumentSnapshot = {...fields,banks,settings:settings.configuration,
     settingsVersion:settings.version,issuedAt:serial.issued.toISOString()};
   const {rows:[document]} = await db.query<{id:string}>(`
     INSERT INTO city_crm.financial_documents (organization_id,client_id,kind,number,request_id,payment_id,snapshot)
@@ -98,36 +118,136 @@ export async function getFinancialDocument(db: PoolClient,org: string,id: string
 }
 
 export async function renderFinancialPdf(document: FinancialDocument) {
-  const {snapshot:s} = document;
-  const title = document.kind==='proforma' ? s.settings.proformaTitle : s.settings.receiptTitle;
-  const font = await readFile(join(process.cwd(),'node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf'));
+  const {snapshot:s}=document;
+  const proforma=document.kind==='proforma';
+  const title=proforma?s.settings.proformaTitle:s.settings.receiptTitle;
+  const [regular,bold]=await Promise.all(['DejaVuSans.ttf','DejaVuSans-Bold.ttf'].map(name=>
+    readFile(join(process.cwd(),'node_modules/dejavu-fonts-ttf/ttf',name))));
   return new Promise<Buffer>((resolve,reject)=>{
-    const doc = new PDFDocument({size:'A4',margin:48,
+    const doc=new PDFDocument({size:'A4',margin:48,
       info:{Title:title+' '+document.number,Creator:'ILUMA City',CreationDate:new Date(s.issuedAt)}});
-    const chunks: Buffer[] = [];
+    const chunks:Buffer[]=[];
     doc.on('data',chunk=>chunks.push(chunk));
     doc.once('error',reject);
     doc.once('end',()=>resolve(Buffer.concat(chunks)));
-    doc.font(font).fontSize(20).fillColor('#202426').text(s.settings.issuer)
-      .fontSize(9).fillColor('#43484d').text(s.settings.issuerDetails).moveDown(2);
-    doc.fontSize(17).fillColor('#162b23').text(title).moveDown(.5);
-    doc.fontSize(10).fillColor('#202426').text(document.number+' · '+dateLabel(s.issuedAt)).moveDown(1.5);
-    doc.text('Πελάτης '+s.clientName);
-    if (s.clientDetails) doc.text(s.clientDetails);
-    if (s.projectTitle) doc.moveDown().fontSize(13).text(s.projectTitle);
-    if (s.itemLabel) doc.fontSize(10).text(s.itemLabel);
-    if (s.itemDescription) doc.fontSize(10).text(s.itemDescription);
-    doc.fontSize(10).moveDown();
-    if (s.dueOn) doc.text('Λήξη πληρωμής '+dateLabel(s.dueOn));
-    if (s.receivedOn) doc.text('Ημερομηνία είσπραξης '+dateLabel(s.receivedOn));
-    if (s.method) doc.text('Τρόπος '+(methods[s.method]??s.method));
-    if (s.transactionReference) doc.text('Αναφορά '+s.transactionReference);
-    if (s.netCents!==null && s.vatCents!==null) {
-      doc.text('Καθαρή αξία '+localMoney(s.netCents,s.currency));
-      doc.text('ΦΠΑ '+localMoney(s.vatCents,s.currency));
+    const left=48;
+    const width=doc.page.width-left*2;
+    const right=left+width;
+    const money=(cents:string)=>localMoney(cents,s.currency);
+    const ensure=(height:number)=>{if (doc.y+height>doc.page.height-48) doc.addPage();};
+    const line=()=>{doc.moveTo(left,doc.y).lineTo(right,doc.y).strokeColor(rule).stroke();doc.y+=12;};
+    const text=(value:string,size=10,color=ink,strong=false)=>
+      doc.font(strong?bold:regular).fontSize(size).fillColor(color).text(value,left,doc.y,{width});
+    const row=(label:string,value:string,total=false)=>{
+      doc.font(total?bold:regular).fontSize(total?16:10);
+      const half=width/2;
+      const options={width:half-8};
+      const height=Math.max(doc.heightOfString(label,options),doc.heightOfString(value,options));
+      ensure(height+12);
+      const y=doc.y;
+      doc.fillColor(total?ink:muted).text(label,left,y,options);
+      doc.fillColor(ink).text(value,left+half,y,{...options,align:'right'});
+      doc.y=y+height+8;
+    };
+
+    doc.image(financialLogo,left,48,{fit:[150,64]});
+    doc.font(bold).fontSize(11).fillColor(ink).text(s.settings.issuer,left+190,48,{width:width-190,align:'right'});
+    if (s.settings.issuerDetails) doc.font(regular).fontSize(9).fillColor(muted)
+      .text(s.settings.issuerDetails,left+190,doc.y,{width:width-190,align:'right'});
+    doc.y=Math.max(doc.y+18,125);
+    doc.rect(left,doc.y,38,5).fill('#d4ff00');
+    doc.y+=16;
+    text(title,30,ink,true);
+    text(proforma?'Στοιχεία υπηρεσιών και πληρωμής.':'Επιβεβαίωση είσπραξης του παρακάτω ποσού.',10,muted);
+    doc.moveDown(0.8);
+    line();
+    const detailsY=doc.y;
+    const customerWidth=Math.round(width*0.52)-14;
+    const metaWidth=width-customerWidth-26;
+    doc.font(regular).fontSize(9).fillColor(muted).text('Στοιχεία πελάτη',left,detailsY,{width:customerWidth});
+    doc.font(bold).fontSize(12).fillColor(ink).text(s.clientName,left,doc.y,{width:customerWidth});
+    if (s.clientDetails) doc.font(regular).fontSize(9).fillColor(muted).text(s.clientDetails,left,doc.y,{width:customerWidth});
+    if (s.customerEmail) doc.font(regular).fontSize(9).fillColor(muted).text(s.customerEmail,left,doc.y,{width:customerWidth});
+    const customerBottom=doc.y;
+    const metadata=[
+      'Αριθμός εγγράφου: '+document.number,'Ημερομηνία έκδοσης: '+issueDate.format(new Date(s.issuedAt)),
+      ...(s.dueOn?['Προθεσμία πληρωμής: '+dateLabel(s.dueOn)]:[]),
+      ...(s.receivedOn?['Ημερομηνία είσπραξης: '+dateLabel(s.receivedOn)]:[])
+    ];
+    doc.font(regular).fontSize(9).fillColor(ink).text(metadata.join('\n'),right-metaWidth,detailsY,{width:metaWidth,align:'right'});
+    doc.y=Math.max(doc.y,customerBottom)+10;
+    line();
+
+    const description=[s.projectTitle,s.itemLabel].filter(Boolean).join(' · ');
+    if (proforma) {
+      ensure(90);
+      const cols=[['Α/Α',30],['Περιγραφή υπηρεσίας',width-208],['Ποσ.',32],['Τιμή μον.',73],['Σύνολο',73]] as const;
+      const values=['1',description||'Υπηρεσίες','1',money(s.netCents??s.amountCents),money(s.netCents??s.amountCents)];
+      const headerY=doc.y;
+      let x=left;
+      cols.forEach(([label,w],i)=>{
+        doc.font(bold).fontSize(9).fillColor(muted).text(label,x,headerY,{width:w-4,align:i>1?'right':'left'});
+        x+=w;
+      });
+      doc.y=headerY+22;
+      const itemY=doc.y;
+      let bottom=itemY;
+      x=left;
+      cols.forEach(([,w],i)=>{
+        doc.font(regular).fontSize(10).fillColor(ink).text(values[i],x,itemY,{width:w-4,align:i>1?'right':'left'});
+        bottom=Math.max(bottom,doc.y);
+        x+=w;
+      });
+      doc.y=bottom+8;
+      line();
+      if (s.itemDescription) text(s.itemDescription,9,muted);
+      doc.moveDown(0.5);
+      if (s.netCents!=null&&s.vatCents!=null) {
+        row('Καθαρή αξία',money(s.netCents));
+        row('ΦΠΑ',money(s.vatCents));
+      }
+      row('Πληρωτέο ποσό',money(s.amountCents),true);
+      if (s.banks?.length) {
+        ensure(78);
+        text('Τραπεζικοί λογαριασμοί',12,ink,true);
+        const colWidth=width/3;
+        for (let i=0;i<s.banks.length;i+=3) {
+          const group=s.banks.slice(i,i+3);
+          const entries=group.map(bank=>[bank.name,bank.iban,'Δικαιούχος: '+bank.beneficiary,bank.bic?'BIC: '+bank.bic:''].filter(Boolean).join('\n'));
+          const opts={width:colWidth-14};
+          doc.font(regular).fontSize(8);
+          const height=Math.max(...entries.map(value=>doc.heightOfString(value,opts)));
+          ensure(height+12);
+          const y=doc.y;
+          entries.forEach((value,i)=>doc.fillColor(ink).text(value,left+colWidth*i,y,opts));
+          doc.y=y+height+9;
+        }
+        text('Αιτιολογία κατάθεσης: '+document.number,9,muted);
+      }
+    } else {
+      ensure(100);
+      text('Ποσό που εισπράχθηκε',9,muted);
+      text(money(s.amountCents),31,ink,true);
+      doc.moveDown(0.6);
+      line();
+      text('Στοιχεία είσπραξης',12,ink,true);
+      if (description) row('Αιτιολογία',description);
+      if (s.itemDescription) text(s.itemDescription,9,muted);
+      if (s.method) row('Τρόπος πληρωμής',methods[s.method]??s.method);
+      if (s.relatedProforma) row('Σχετικό προτιμολόγιο',s.relatedProforma);
+      if (s.transactionReference) row('Αναφορά συναλλαγής',s.transactionReference);
+      if (s.remainingCents!==undefined) row('Υπόλοιπο σχετικής οφειλής',money(s.remainingCents));
     }
-    doc.moveDown().fontSize(17).fillColor('#162b23').text(localMoney(s.amountCents,s.currency));
-    doc.moveDown(2).fontSize(9).fillColor('#43484d').text(s.settings.footer).text(s.settings.legal);
+    doc.font(regular).fontSize(9);
+    const footerHeight=76+doc.heightOfString(s.settings.footer,{width})+doc.heightOfString(s.settings.legal,{width});
+    ensure(footerHeight);
+    doc.y=Math.max(doc.y+8,doc.page.height-48-footerHeight);
+    line();
+    text('Ευχαριστούμε για τη συνεργασία.',11,ink,true);
+    text(s.settings.issuer+' · iluma.gr',9,muted);
+    text('Για διευκρινίσεις: accounting@iluma.gr',9,muted);
+    if (s.settings.footer) text(s.settings.footer,9,muted);
+    text(s.settings.legal,9,muted);
     doc.end();
   });
 }

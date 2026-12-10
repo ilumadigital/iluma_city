@@ -1,10 +1,12 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { createTransport } from 'nodemailer';
-import { cityStagingMailpitEnabled } from './city-staging-preview';
+import { cityStagingMailpitEnabled, stagingOrigin } from './city-staging-preview';
 import type { PoolClient } from 'pg';
 import { getFinancialDocument, persistDocumentPdf, type FinancialDocument } from './city-financial-documents';
-import { escapeHtml, linkUrl } from './city-payment-links';
+import { linkUrl } from './city-payment-links';
+import { renderBrandedFinancialEmail } from './city-financial-email-template';
+import { statementMoney } from './city-client-statement';
 
 type Envelope = { from: string; to: string[]; subject: string; html: string; text: string };
 type Job = { id: string; document_id: string; recipient: string; schedule_key:string; envelope: Envelope | null; attempts: number };
@@ -32,11 +34,15 @@ function buildEnvelope(job:Job,document:FinancialDocument,from:string,paymentLin
   const s = document.snapshot;
   const reminder=job.schedule_key!=='initial';
   const title = reminder ? 'Υπενθύμιση πληρωμής' : document.kind==='proforma' ? s.settings.proformaTitle : s.settings.receiptTitle;
-  const money = new Intl.NumberFormat('el-GR',{style:'currency',currency:s.currency}).format(Number(remainingCents??s.amountCents)/100);
+  const money = statementMoney(BigInt(remainingCents??s.amountCents),s.currency);
   if (testRecipient) {
     // Test delivery can use a real test inbox. It never includes customer details, links or attachments.
     return {from,to:[testRecipient],subject:'[CITY TEST] Δοκιμή οικονομικού email',
-      text:'Η δοκιμαστική αποστολή ολοκληρώθηκε.',html:'<p>Η δοκιμαστική αποστολή ολοκληρώθηκε.</p>'};
+      text:'Η δοκιμαστική αποστολή ολοκληρώθηκε.',html:renderBrandedFinancialEmail({
+        subject:'[CITY TEST] Δοκιμή οικονομικού email',preheader:'Η δοκιμαστική αποστολή ολοκληρώθηκε.',
+        headline:'Δοκιμή οικονομικού email',greeting:'Καλησπέρα σας,',
+        message:'Η δοκιμαστική αποστολή ολοκληρώθηκε.',closing_note:'Ευχαριστούμε για τη συνεργασία.'
+      })};
   }
   const lines = [
     'Καλησπέρα σας,',
@@ -45,17 +51,26 @@ function buildEnvelope(job:Job,document:FinancialDocument,from:string,paymentLin
     'Το έγγραφο επισυνάπτεται σε PDF.'
   ];
   if (s.dueOn) lines.push('Ημερομηνία λήξης '+s.dueOn.split('-').reverse().join('/')+'.');
-  const html = lines.map(line=>'<p>'+escapeHtml(line)+'</p>').join('')
-    +(paymentLink?'<p><a href="'+escapeHtml(paymentLink)+'">Προχωρήστε στην πληρωμή</a></p>':'')
-    +'<p>'+escapeHtml(s.settings.issuer)+'</p>';
+  const subject=title+' '+document.number;
+  const actionUrl=paymentLink ? new URL(paymentLink) : null;
+  const html=renderBrandedFinancialEmail({
+    subject,preheader:lines[2],headline:title,greeting:lines[0],message:lines[1]+'. '+lines[3],
+    amount_label:document.kind==='proforma'?'Πληρωτέο υπόλοιπο':'Ποσό που εισπράχθηκε',amount:money,
+    project:s.projectTitle||s.itemLabel||'—',detail_label:'Αριθμός εγγράφου',detail_value:document.number,
+    date_label:s.dueOn?'Προθεσμία πληρωμής':s.receivedOn?'Ημερομηνία είσπραξης':'Ημερομηνία έκδοσης',
+    date_value:(s.dueOn??s.receivedOn??s.issuedAt.slice(0,10)).split('-').reverse().join('/'),
+    action_url:actionUrl&&(actionUrl.protocol==='https:'||
+      (actionUrl.origin===stagingOrigin&&cityStagingMailpitEnabled()))?actionUrl.href:undefined,
+    action_label:'Προχωρήστε στην πληρωμή',closing_note:'Ευχαριστούμε για τη συνεργασία.'
+  });
   const text = [...lines,...(paymentLink?['Προχωρήστε στην πληρωμή '+paymentLink]:[]),s.settings.issuer].join('\n\n');
-  return {from,to:[job.recipient],subject:title+' '+document.number,html,text};
+  return {from,to:[job.recipient],subject,html,text};
 }
 
 export function previewFinancialEmail(document:FinancialDocument,recipient:string|null) {
   const envelope=buildEnvelope({id:'',document_id:'',recipient:recipient??'',schedule_key:'initial',envelope:null,attempts:0},
     document,'',null,null);
-  return {recipient,subject:envelope.subject,text:envelope.text};
+  return {recipient,subject:envelope.subject,text:envelope.text,html:envelope.html};
 }
 
 export async function claimFinancialEmail(db:PoolClient,org:string,from:string,testRecipient?:string,testJobId?:string):Promise<Delivery> {
@@ -216,7 +231,11 @@ export function sendTestPaymentLink(org:string,documentId:string,requestKey:stri
       from:config.from,to:[config.recipient],
       subject:'[CITY TEST] Δοκιμαστικός σύνδεσμος πληρωμής',
       text:notice+'\n\nΆνοιγμα δοκιμής: '+url,
-      html:'<p>'+escapeHtml(notice)+'</p><p><a href="'+escapeHtml(url)+'">Άνοιγμα δοκιμής πληρωμής</a></p>'
+      html:renderBrandedFinancialEmail({
+        subject:'[CITY TEST] Δοκιμαστικός σύνδεσμος πληρωμής',preheader:notice,
+        headline:'Δοκιμαστικός σύνδεσμος πληρωμής',greeting:'Καλησπέρα σας,',message:notice,
+        action_url:url,action_label:'Άνοιγμα δοκιμής πληρωμής',closing_note:'Ευχαριστούμε για τη συνεργασία.'
+      })
     }
   },config.apiKey,send);
 }

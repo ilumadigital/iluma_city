@@ -4,7 +4,7 @@ import type { PoolClient } from 'pg';
 import type { FinancialAction } from './city-financial-actions';
 import type { FinancialAgreement, FinancialPayment, FinancialReceivable, FinancialTotals } from './city-financial-types';
 import type { FinancialAgreementInput } from './city-financial-fields';
-import { createDocument, readDocumentSettings, type DocumentFields, type FinancialDocument } from './city-financial-documents';
+import { createDocument, readDocumentBanks, readDocumentSettings, type DocumentFields, type FinancialDocument } from './city-financial-documents';
 import { linkUrl, paymentPortalConfig } from './city-payment-links';
 import { CityAccessError } from './city-tenant';
 
@@ -192,13 +192,14 @@ export async function previewAgreementProforma(db:PoolClient,org:string,user:str
   const identity=await documentContext({db,org,user,clientId:input.clientId},null);
   if (!identity) throw new CityAccessError(404,'Ο πελάτης δεν βρέθηκε.');
   const template=await readDocumentSettings(db,org);
+  const banks=await readDocumentBanks(db,org,input.currency);
   const item=input.draftPlan[0];
   const amount=BigInt(item.amountCents);
   const vat=proportionateVat(BigInt(input.totalCents),BigInt(input.vatCents),BigInt(0),amount);
   const document:FinancialDocument={
     id:'preview',kind:'proforma',number:'ΠΡΟΕΠΙΣΚΟΠΗΣΗ',pdf:null,
     snapshot:{
-      clientName:identity.clientName,clientDetails:identity.clientDetails,
+      clientName:identity.clientName,clientDetails:identity.clientDetails,customerEmail:identity.clientEmail,banks,
       projectTitle:input.title,itemLabel:item.label,itemDescription:item.description,dueOn:item.dueOn,
       receivedOn:null,method:null,transactionReference:null,currency:input.currency,
       amountCents:item.amountCents,netCents:String(amount-vat),vatCents:String(vat),
@@ -220,7 +221,7 @@ async function issueRequest(context: Context, receivableId: string) {
   const vat = proportionateVat(BigInt(details.totalCents!),BigInt(details.vatCents!),BigInt(details.priorCents),amount);
   const {clientName,clientDetails,projectTitle,itemLabel,itemDescription,dueOn} = details;
   await createDocument(db,org,clientId,'proforma',request.id,details.recipientEmail??details.clientEmail,{
-    clientName,clientDetails,projectTitle,itemLabel,itemDescription,dueOn,receivedOn:null,
+    clientName,clientDetails,customerEmail:details.clientEmail,projectTitle,itemLabel,itemDescription,dueOn,receivedOn:null,
     method:null,transactionReference:null,currency:receivable.currency as DocumentFields['currency'],
     amountCents:String(amount),netCents:String(amount-vat),vatCents:String(vat)
   });
@@ -306,9 +307,14 @@ async function collect(context: Context, action: Extract<FinancialAction,{action
   }
   const details = await documentContext(context,target?.id??null);
   const {clientName,clientDetails,projectTitle,itemLabel,itemDescription} = details;
+  const related=target?.request_id ? (await db.query<{number:string}>(
+    "SELECT number FROM city_crm.financial_documents WHERE organization_id=$1 AND request_id=$2 AND kind='proforma'",
+    [org,target.request_id])).rows[0] : undefined;
+  const remaining=target ? String(BigInt(target.amount_cents)-BigInt(target.paid_cents)-allocated) : undefined;
   const documentId = await createDocument(db,org,clientId,'collection_receipt',payment.id,
     action.sendReceipt ? details.recipientEmail??details.clientEmail : null,{
-      clientName,clientDetails,projectTitle,itemLabel,itemDescription,dueOn:null,
+      clientName,clientDetails,customerEmail:details.clientEmail,relatedProforma:related?.number,
+      remainingCents:remaining,projectTitle,itemLabel,itemDescription,dueOn:null,
       receivedOn:action.receivedOn,method:action.method,transactionReference:action.reference,
       currency:action.currency,amountCents:action.amountCents,netCents:null,vatCents:null
     });
