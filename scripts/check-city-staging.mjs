@@ -81,6 +81,7 @@ function authenticatorCode(uri) {
 }
 
 await call('/api/city/financial',{status:401});
+await call('/api/city/settings/financial-health',{status:401});
 await call('/api/auth/sign-in/email',{body:{email,password}});
 await call('/api/city/financial',{status:403});
 const enrollment = await (await call('/api/auth/two-factor/enable',{body:{password,method:'totp',issuer:'ILUMA CITY'}})).json();
@@ -221,6 +222,19 @@ const receiptPath = '/api/city/financial/documents/'+view.payments.find(row=>row
 const receiptPdf = await call(receiptPath);
 assert.equal(Buffer.from(await receiptPdf.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
 await expectMail('Απόδειξη είσπραξης ','collection-receipt.pdf',receiptPath);
+const healthPath='/api/city/settings/financial-health';
+await call(healthPath+'?offset=-1',{status:400});
+const latencies=[];
+for(let i=0;i<10;i++){
+  const start=performance.now();
+  const status=await (await call(healthPath)).json();
+  latencies.push(performance.now()-start);
+  assert.ok(status.activity.items.length>0&&status.activity.items.length<=20);
+  assert.ok(status.activity.items.every(row=>!('recipient' in row||'envelope' in row)));
+  assert.ok(Number.isInteger(status.cycles)&&Number.isInteger(status.installments));
+}
+latencies.sort((a,b)=>a-b);
+console.log('PASS private automation status, local sample n=10 median ms',Math.round((latencies[4]+latencies[5])/2),'max ms',Math.round(latencies[9]));
 console.log('PASS staging 2FA, Mailpit, scanned proof, pending balance, confirmation and receipt');
 
 if(process.env.GITHUB_ACTIONS==='true'){

@@ -184,7 +184,7 @@ export async function readFinancialOverview(db:PoolClient,org:string,days:number
       ) report),'[]') AS collections,
       COALESCE((SELECT jsonb_agg(u ORDER BY u.due_on,u.client_name,u.kind,u.id) FROM upcoming u),'[]') AS upcoming,
       (SELECT count(*)::int FROM city_crm.financial_bank_submissions WHERE organization_id=$1 AND state='pending') AS "pendingTransfers",
-      (SELECT count(*)::int FROM services) AS "activeServices",
+      (SELECT count(*)::int FROM services WHERE kind<>'recurring' OR expires_on IS NULL OR expires_on>=(SELECT today FROM dates)) AS "activeServices" ,
       (SELECT count(*)::int FROM city_crm.leads
         WHERE organization_id=$1 AND deleted_at IS NULL AND status='to_call') AS "leadsToCall",
       (SELECT count(*)::int

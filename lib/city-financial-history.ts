@@ -59,3 +59,31 @@ export async function readClientCommunications(db:PoolClient,org:string,clientId
   `,[org,clientId,clientHistoryPageSize+1,offset]);
   return {deliveries:rows.slice(0,clientHistoryPageSize),more:rows.length>clientHistoryPageSize};
 }
+
+// Expose only operational metadata. Never include a recipient, provider error body,
+// payment URL, document snapshot or delivery envelope in this overview.
+type JobRow = {
+  id:string; number:string; kind:'proforma'|'collection_receipt'; attempts:number;
+  reminder:boolean; test:boolean; created_at:string; scheduled_on:string|null;
+  state:'scheduled'|'ready'|'processing'|'sent'|'failed'|'suppressed';
+  at:string|null; reason:string|null;
+};
+export async function readMailActivity(db:PoolClient,org:string,offset:number,onlyFailed:boolean){
+ const {rows}=await db.query<JobRow>(`
+  SELECT q.id,d.number,d.kind,q.attempts,q.schedule_key<>'initial' AS reminder,
+    COALESCE(q.envelope->>'subject' LIKE '[CITY TEST]%',false) AS test,
+    q.created_at,q.scheduled_on::text,COALESCE(q.finished_as,
+      CASE WHEN q.lease_until>now() THEN 'processing'
+           WHEN q.next_attempt_at<=now() THEN 'ready' ELSE 'scheduled' END) AS state,
+    CASE WHEN q.finished_as IS NULL THEN q.next_attempt_at ELSE q.sent_at END AS at,
+    CASE WHEN q.last_error IN ('request_closed','service_cancelled','superseded','old_cycle',
+      'link_inactive','delivery_paused','portal_unconfigured','payment_reversed','retry_window_closed',
+      'delivery_context_changed') THEN q.last_error WHEN q.last_error IS NOT NULL THEN 'delivery_error' END AS reason
+  FROM city_crm.financial_email_queue q JOIN city_crm.financial_documents d
+    ON d.organization_id=q.organization_id AND d.id=q.document_id
+  WHERE q.organization_id=$1 AND (NOT $2::boolean OR q.finished_as='failed')
+  ORDER BY q.created_at DESC,q.id DESC LIMIT 21 OFFSET $3
+ `,[org,onlyFailed,offset]);
+ return {items:rows.slice(0,20),more:rows.length>20};
+}
+export type MailActivity=Awaited<ReturnType<typeof readMailActivity>>;
