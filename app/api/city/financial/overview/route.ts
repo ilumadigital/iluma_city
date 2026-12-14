@@ -1,3 +1,4 @@
+import {collectionHold} from '@/lib/city-financial-holds';
 import { costReport,readReport } from '@/lib/city-financial-reports';
 import { NextResponse, type NextRequest } from 'next/server';
 import { readFinancialOverview } from '@/lib/city-financial-overview';
@@ -21,7 +22,7 @@ export async function GET(req:NextRequest) {
       if((mode!=='year'&&mode!=='remaining')||!/^\d{1,6}$/.test(offset)||!/^(19|20)\d{2}$/.test(year))
         throw new CityAccessError(400,'Μη έγκυρη αναφορά.');
       return json(await withCityTenant(actor,req.headers.get('x-city-organization-id'),'finance',
-        async (db,org)=>({...await readReport(db,org,mode,Number(year),Number(offset),params.get('overdue')==='1'),...(mode==='year'?await costReport(db,org,Number(year)):{})})));
+        async (db,org)=>({...await readReport(db,org,mode,Number(year),Number(offset),params.get('overdue')==='1',params.get('held')==='1'),...(mode==='year'?await costReport(db,org,Number(year)):{})})));
     }
     const days=params.get('days')??'30';
     const range=params.get('range')??'list';
@@ -47,6 +48,7 @@ export async function POST(req:NextRequest){
   const input=await req.json();
   const id=financialId(input?.id);
   await withCityTenant(actor,req.headers.get('x-city-organization-id'),'finance',async(db,org)=>{
+   if(input.kind==='hold'||input.kind==='restore')return collectionHold(db,org,actor,input);
    if(input.kind==='void'){
     const result=await db.query('UPDATE city_crm.financial_costs SET voided_at=now(),voided_by=$3 WHERE organization_id=$1 AND id=$2 AND voided_at IS NULL',[org,id,actor]);
     if(!result.rowCount)throw new CityAccessError(409,'Η εγγραφή έχει αλλάξει.');

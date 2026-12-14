@@ -41,12 +41,16 @@ const fields = `
   WHERE s.organization_id=$1
 `;
 
-export async function listSubscriptions(db:PoolClient,org:string,mode:string,offset:number,clientId:string|null=null) {
+export async function listSubscriptions(db:PoolClient,org:string,mode:string,offset:number,clientId:string|null=null,filter='all') {
   const {rows}=await db.query<Subscription>(fields+`
     AND (CASE WHEN $2='renewals' THEN s.kind IN ('domain','hosting') ELSE s.kind='recurring' END)
     AND ($4::uuid IS NULL OR s.client_id=$4)
+    AND ($5='all' OR $5='lost' AND s.state='cancelled' OR $5='paused' AND s.state='paused'
+      OR $5='late' AND s.state='active' AND s.expires_on<(now() AT TIME ZONE 'Europe/Athens')::date
+      OR $5='soon' AND s.state='active' AND s.expires_on BETWEEN (now() AT TIME ZONE 'Europe/Athens')::date AND (now() AT TIME ZONE 'Europe/Athens')::date+30
+      OR $5='renewed' AND latest.renewed_at IS NOT NULL AND s.state='active')
     ORDER BY (s.state='active') DESC,s.next_due_on,s.id LIMIT 31 OFFSET $3
-  `,[org,mode,offset,clientId]);
+  `,[org,mode,offset,clientId,filter]);
   const {configuration}=await readDocumentSettings(db,org);
   return {subscriptions:rows.slice(0,30),more:rows.length>30,
     schedule:mode==='renewals'?configuration.renewalSchedule:configuration.monthlySchedule,
@@ -101,6 +105,12 @@ export async function writeSubscription(db:PoolClient,org:string,user:string,raw
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[org+':financial:client:'+original.client_id]);
   const current=await subscription(db,org,id);
   if (current.version!==financialVersion(raw.version)) throw new CityAccessError(409,'Η υπηρεσία άλλαξε. Ανανέωσε τη σελίδα.');
+  if(raw.action==='restore'){
+    if(current.state!=='cancelled')throw new CityAccessError(409,'Η υπηρεσία δεν είναι ακυρωμένη.');
+    await db.query("UPDATE city_crm.financial_subscriptions SET state='paused',version=version+1 WHERE organization_id=$1 AND id=$2",[org,id]);
+    await updateAudit(db,org,user,current.client_id,'subscription_restored',current,{id,state:'paused'});
+    return {id};
+  }
   if (raw.action==='state') {
     const state=raw.state;
     if (state!=='active'&&state!=='paused'&&state!=='cancelled') throw new CityAccessError(400,'Μη έγκυρη κατάσταση.');

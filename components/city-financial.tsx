@@ -364,16 +364,16 @@ export function CityFinancial({client}:{client?:Customer}) {
             <td><b>{row.label}</b>{row.milestone&&<small>{row.milestone}</small>}</td>
             <td>{dateLabel(row.due_on)}{row.activate_on&&!row.request_id&&<small>Προγραμματισμός {dateLabel(row.activate_on)}</small>}</td>
             <td>{euro(row.amount_cents,agreement.currency)}</td><td>{euro(String(remaining(row)),agreement.currency)}</td>
-            <td>{agreementStatus(row)}{row.email_status&&<small>{emailStatus[row.email_status]}</small>}</td>
+            <td>{row.held?'Επισφαλές · εκτός πρόβλεψης':agreementStatus(row)}{row.email_status&&<small>{emailStatus[row.email_status]}</small>}</td>
             <td><ActionBar>
               {row.payment_url&&<a className="button button-outline" href={row.payment_url} target="_blank" rel="noreferrer">Σύνδεσμος πληρωμής</a>}
-              {data.publicLinks&&row.request_id&&<button type="button" className="button button-outline" disabled={busy}
+              {data.publicLinks&&!row.held&&row.request_id&&<button type="button" className="button button-outline" disabled={busy}
                 onClick={()=>void save({action:'change_link',clientId:agreement.client_id,receivableId:row.id,
                   intent:row.payment_url?'revoke':'renew'})}>{row.payment_url?'Ανάκληση συνδέσμου':'Επανέκδοση συνδέσμου'}</button>}
               {row.document_id&&<a className="button button-outline" href={'/api/city/financial/documents/'+row.document_id}>Προτιμολόγιο PDF</a>}
-              {row.document_id&&remaining(row)>BigInt(0)&&<a className="button button-outline"
+              {!row.held&&row.document_id&&remaining(row)>BigInt(0)&&<a className="button button-outline"
                 href={'/api/city/financial/documents/'+row.document_id+'?preview=card'} target="_blank" rel="noreferrer">Δοκιμή ποσού κάρτας</a>}
-              {data.testPaymentLinkRecipient&&row.document_id&&remaining(row)>BigInt(0)&&<button
+              {data.testPaymentLinkRecipient&&!row.held&&row.document_id&&remaining(row)>BigInt(0)&&<button
                 type="button" className="button button-outline" disabled={busy}
                 title={'Αποστολή στο '+data.testPaymentLinkRecipient}
                 onClick={()=>void save({documentId:row.document_id},true)}>Επαναποστολή δοκιμαστικού link</button>}

@@ -28,7 +28,7 @@ const agreementFields = `
 const receivableFields = `
   r.id,r.agreement_id,r.ordinal,r.label,r.amount_cents::text,
   r.due_on::text,r.activate_on::text,r.milestone,r.description,r.notes,
-  q.id AS request_id,
+  q.id AS request_id,EXISTS(SELECT 1 FROM city_crm.collection_holds h WHERE h.organization_id=q.organization_id AND h.request_id=q.id AND h.restored_at IS NULL) AS held,
   (SELECT nonce FROM city_crm.financial_public_links l WHERE l.organization_id=q.organization_id AND l.request_id=q.id
     AND l.revoked_at IS NULL AND expires_at>now()) AS link_nonce,
   (SELECT id FROM city_crm.financial_documents WHERE organization_id=r.organization_id AND request_id=q.id) AS document_id,
@@ -85,7 +85,7 @@ export async function readFinancialWorkspace(db: PoolClient, org: string, client
     contract_totals AS (
       SELECT r.currency,sum(r.amount_cents) AS agreed,
         sum(COALESCE(a.paid,0)) AS paid,
-        sum(r.amount_cents-COALESCE(a.paid,0)) FILTER (WHERE q.id IS NOT NULL) AS open,
+        sum(r.amount_cents-COALESCE(a.paid,0)) FILTER (WHERE q.id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM city_crm.collection_holds h WHERE h.organization_id=q.organization_id AND h.request_id=q.id AND h.restored_at IS NULL)) AS open,
         sum(r.amount_cents-COALESCE(a.paid,0)) FILTER (WHERE q.id IS NULL) AS future
       ${fromReceivables}
       LEFT JOIN (SELECT receivable_id,sum(amount_cents) AS paid FROM live GROUP BY receivable_id) a
@@ -353,6 +353,7 @@ async function reverse(context: Context, action: Extract<FinancialAction,{action
 async function changeLink(context: Context, action: Extract<FinancialAction,{action:'change_link'}>) {
   const {db,org} = context;
   const row = await getReceivable(context,action.receivableId);
+  if(row.held)throw new CityAccessError(409,'Επανέφερε πρώτα την οφειλή από τα επισφαλή.');
   if (!row.request_id) throw new CityAccessError(409,'Δεν υπάρχει ενεργό αίτημα πληρωμής.');
   const {rows:[before]} = await db.query(
     'SELECT expires_at::text,revoked_at::text FROM city_crm.financial_public_links WHERE organization_id=$1 AND request_id=$2',
