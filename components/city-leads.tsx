@@ -1,5 +1,6 @@
 'use client';
 
+import {LeadCsv} from './city-lead-csv';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, Fragment, type FormEvent } from 'react';
 
@@ -11,7 +12,7 @@ type Lead = {
   client_id?:string|null;
   website_details?: Record<string,unknown> | null;
 };
-type Payload = { organization_id: string; leads: Lead[] };
+type Payload = { organization_id: string; more:boolean;leads: Lead[] };
 type FormState = { company_name: string; city: string; phone: string; source: string };
 const initial: FormState = { company_name: '', city: '', phone: '', source: 'manual' };
 const names: Record<Lead['status'], string> = {
@@ -39,6 +40,9 @@ function WebsiteLeadDetails({details}:{details:Record<string,unknown>}) {
 }
 
 export function CityLeads() {
+  const [query,filter]=useState(''),[status,select]=useState(''),[offset,page]=useState(0),[more,setMore]=useState(false);
+  const request=useRef(0);
+  useEffect(()=>{filter(new URLSearchParams(location.search).get('find')||'')},[]);
   const [items, setItems] = useState<Lead[]>([]);
   const [form, setForm] = useState<FormState>(initial);
   const [loading, setLoading] = useState(true);
@@ -53,20 +57,21 @@ export function CityLeads() {
   const retryKey = useRef<string | null>(null);
 
   const load = useCallback(async () => {
+    const current=++request.current;setLoading(true);
     setError('');
     try {
-      const response = await fetch('/api/city/leads', { cache: 'no-store', credentials: 'same-origin' });
+      const response = await fetch('/api/city/leads?'+new URLSearchParams({q:query,status,offset:String(offset)}), { cache: 'no-store', credentials: 'same-origin' });
       if (!response.ok) throw new Error(response.status === 503
         ? 'Το CRM δεν έχει ενεργοποιηθεί ακόμη.' : response.status === 403
         ? 'Δεν έχεις πρόσβαση στο πελατολόγιο.' : 'Δεν ήταν δυνατή η φόρτωση των Leads.');
       const data = await response.json() as Payload;
-      setItems(data.leads);
+      if(current===request.current){setItems(data.leads);setMore(data.more)}
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Σφάλμα φόρτωσης');
-    } finally { setLoading(false); }
-  }, []);
+    } finally { if(current===request.current)setLoading(false); }
+  }, [query,status,offset]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const timer=setTimeout(()=>void load(),220);return ()=>clearTimeout(timer); }, [load]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -212,7 +217,7 @@ export function CityLeads() {
 
   return <>
     <div className="metrics four">
-      <div className="metric"><span className="eyebrow">LEADS</span><strong>{items.length}</strong><small>Αποθηκευμένα στο CITY</small></div>
+      <div className="metric"><span className="eyebrow">LEADS</span><strong>{items.length}</strong><small>Στην τρέχουσα σελίδα</small></div>
       <div className="metric"><span className="eyebrow">TO CALL</span><strong>{items.filter(x => x.status === 'to_call').length}</strong></div>
       <div className="metric"><span className="eyebrow">RETRY</span><strong>{items.filter(x => x.status === 'retry').length}</strong></div>
       <div className="metric"><span className="eyebrow">BOOKED</span><strong>{items.filter(x => x.status === 'booked').length}</strong></div>
@@ -220,6 +225,12 @@ export function CityLeads() {
     <section className="panel">
       <header><h2>Επαφές πωλήσεων</h2><p>Για υπάρχοντα πελάτη, επίλεξε σύνδεση του lead από το πελατολόγιο.</p></header>
       <div className="panel-body">
+        <div className="city-client-actions">
+        <input aria-label="Αναζήτηση lead" placeholder="Όνομα, πόλη, πηγή, τηλέφωνο" value={query} onChange={e=>{filter(e.target.value);page(0)}}/>
+        <select aria-label="Φίλτρο κατάστασης" value={status} onChange={e=>{select(e.target.value);page(0)}}><option value="">Όλες οι καταστάσεις</option>{Object.entries(names).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>
+        <button className="button button-outline" disabled={!offset||loading} onClick={()=>page(offset-100)}>Προηγούμενα</button>
+        <span>Σελίδα {offset/100+1}</span><button className="button button-outline" disabled={!more||loading} onClick={()=>page(offset+100)}>Επόμενα</button></div>
+        <LeadCsv reload={load}/>
         <button className="button button-green" type="button" onClick={() => setEditing(v => !v)}>{editing ? 'Ακύρωση' : '+ Νέο Lead'}</button>
         {editing && <form onSubmit={submit} style={{ display:'grid',gap:12,marginTop:18,maxWidth:520 }}>
           <label>Επιχείρηση *<input required maxLength={200} value={form.company_name} onChange={e => { retryKey.current=null;setForm(f=>({...f, company_name:e.target.value})); }} placeholder="Επωνυμία επιχείρησης" /></label>
@@ -251,6 +262,8 @@ export function CityLeads() {
                 <button className="button button-outline" type="button"
                   disabled={savingDetails !== null || changing !== null}
                   onClick={() => startLeadEdit(lead)}>Επεξεργασία</button>
+                <Link className="button button-outline" href={'/callbacks?lead='+lead.id+'&name='+encodeURIComponent(lead.company_name)}>Επανάκληση</Link>
+                <Link className="button button-outline" href={'/calendar?lead='+lead.id+'&name='+encodeURIComponent(lead.company_name)}>Ραντεβού</Link>
                 <button className="button button-red" type="button"
                   disabled={savingDetails !== null || changing !== null}
                   onClick={() => void removeLead(lead)}>Διαγραφή</button>

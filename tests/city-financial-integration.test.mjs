@@ -47,6 +47,30 @@ try {
     } catch (issue) {await conn.query('ROLLBACK');throw issue;}
     finally {conn.release();}
   };
+  const {listWork,saveWork}=await import('../lib/city-work.ts');
+  const {leadRows}=await import('../lib/city-lead-import.ts');
+  assert.equal(leadRows('Επιχείρηση;Πόλη;Τηλέφωνο;Πηγή\n'+Array.from({length:100},(_,i)=>'"Business;'+i+'";Athens;;CSV').join('\n')).length,100);
+  assert.throws(()=>leadRows('company_name;city;phone;source\n;;;'));
+  await inContext(db=>db.query("INSERT INTO city_crm.work_profiles (organization_id,display_name,call_target) VALUES($1,'Staff',12) ON CONFLICT(organization_id,user_id) DO UPDATE SET display_name=EXCLUDED.display_name,call_target=EXCLUDED.call_target",[org]),salesperson);
+  const item={id:randomUUID(),title:'Synthetic task',kind:'to-do',version:0,assignee:salesperson,client_id:created,priority:1,stage:'Εκκρεμεί',due_at:'2026-03-26T14:00'};
+  const work=(input)=>inContext(db=>saveWork(db,org,input),salesperson);
+  const todo=(archive=false)=>inContext(db=>listWork(db,org,salesperson,'sales','to-do',archive),salesperson);
+  await work(item);
+  assert.equal((await todo()).target,12);
+  assert.equal((await todo()).items[0].due_at,item.due_at);
+  await assert.rejects(work(item));
+  await assert.rejects(work({...item,id:randomUUID(),client_id:randomUUID()}));
+  await assert.rejects(work({...item,id:randomUUID(),stage:'Άγνωστο'}));
+  const edits=await Promise.allSettled([work({...item,version:1,stage:'Σε εξέλιξη'}),work({...item,version:1,stage:'Ολοκληρώθηκε'})]);
+  assert.equal(edits.filter(r=>r.status==='fulfilled').length,1);
+  await work({...item,version:2,archived:true});
+  assert.equal((await todo()).items.length,0);
+  assert.equal((await todo(true)).items.length,1);
+  await work({...item,version:3,archived:false});
+  assert.equal((await todo()).items[0].version,4);
+  const history=await inContext(db=>db.query('SELECT version FROM city_crm.work_history WHERE item_id=$1',[item.id]));
+  assert.equal(history.rowCount,4);
+  console.log('PASS work profiles, CSV, scoped links, concurrent edits, archive, restore and history');
   const act = (action,key=randomUUID()) => inContext(db=>applyFinancialAction(db,org,user,key,financialAction({clientId:created,...action})));
   const workspace = actor => inContext(db=>readFinancialWorkspace(db,org,created,0),actor);
   const form={action:'save',title:'Test agreement',agreedOn:'2026-12-01',currency:'EUR',amount:'3000',vat:'0',vatIncluded:true,

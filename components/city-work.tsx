@@ -1,0 +1,127 @@
+'use client';
+import {useState,useEffect,type FormEvent} from 'react';
+import Link from 'next/link';
+import {closed,names,stages,type WorkItem,type WorkList} from '@/lib/city-work-fields';
+
+const url='/api/city/work';
+type Hit={id:string;name:string;kind:string};
+type History={at:string;version:number;display_name:string|null;snapshot:WorkItem};
+const when=(date:string)=>date.slice(0,10).split('-').reverse().join('/')+' '+date.slice(11,16);
+export function WorkLookup({type,value,onPick}:{type:'lead'|'client';value:string;onPick:(hit:Hit|null)=>void}){
+ const [q,setQ]=useState(''),[hits,setHits]=useState<Hit[]>([]);
+ useEffect(()=>{
+  setHits([]);
+  if(!q.trim())return;
+  const abort=new AbortController();
+  const t=setTimeout(()=>{void fetch(url+'?type='+type+'&q='+encodeURIComponent(q),{signal:abort.signal,cache:'no-store'}).then(r=>r.json()).then(r=>{if(!abort.signal.aborted)setHits(r.matches||[])}).catch(()=>{})},250);
+  return ()=>{clearTimeout(t);abort.abort()};
+ },[q,type]);
+ return <div><label>{type==='lead'?'Lead':'Πελάτης'}{value?<button type="button" className="button button-outline" onClick={()=>onPick(null)}>{value} ×</button>:<input value={q} placeholder="Αναζήτηση ονόματος" onChange={e=>setQ(e.target.value)}/>}</label>
+ {hits.map(h=><button type="button" className="button button-outline" key={h.id} onClick={()=>{onPick(h);setQ('')}}>{h.name}</button>)}</div>
+}
+
+export function CityWork({mode}:{mode:string}){
+ const [data,setData]=useState<WorkList>();
+ const [archive,setArchive]=useState(false),[mine,setMine]=useState(false);
+ const [refresh,tick]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [draft,setDraft]=useState<WorkItem|null>(null);
+ const [q,setQ]=useState(''),[day,setDay]=useState('');
+ const [history,setHistory]=useState<History[]>([]);
+ const home=mode==='home',kanban=['board','ideas','to-do'].includes(mode);
+ useEffect(()=>{
+  const a=new AbortController();
+  setError('');
+  void fetch(url+'?mode='+mode+'&archive='+Number(archive),{signal:a.signal,cache:'no-store'}).then(async r=>{
+   const body=await r.json();if(!r.ok)throw Error(body.error);
+   if(a.signal.aborted)return;
+   setData(body);
+  }).catch(e=>{if(!a.signal.aborted)setError(e.message)});
+  return ()=>a.abort();
+ },[mode,archive,refresh]);
+ useEffect(()=>{
+  const params=new URLSearchParams(location.search);
+  if(params.get('find'))setQ(params.get('find')||'');
+  if(params.get('lead')&&['callbacks','calendar'].includes(mode))create(params.get('lead'),params.get('name')||'Lead');
+ },[mode]);
+ useEffect(()=>{
+  setHistory([]);
+  if(!draft?.version)return;
+  const a=new AbortController();
+  void fetch(url+'?history='+draft.id,{signal:a.signal}).then(r=>r.json()).then(x=>{if(!a.signal.aborted)setHistory(x.history||[])}).catch(()=>{});
+  return ()=>a.abort();
+ },[draft?.id,draft?.version]);
+ function create(lead:string|null=null,name=''){
+  setDraft({id:crypto.randomUUID(),title:name,kind:mode,notes:'',category:'',priority:2,stage:stages[mode][0],
+   client_id:null,lead_id:lead,assignee:null,version:0,archived:false,due_at:null,client_name:null,company_name:name,phone:null});
+ }
+ async function save(item:unknown){
+  if(busy)return;
+  setBusy(true);setError('');
+  try{
+   const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(item)});
+   const body=await r.json();if(!r.ok)throw Error(body.error);
+   setDraft(null);tick(n=>n+1);
+  }catch(e){setError(e instanceof Error?e.message:'Αποτυχία αποθήκευσης.')}finally{setBusy(false)}
+ }
+ const edit=data?.editable&&!home;
+ const profile=data?.profiles.find(p=>p.user_id===data.actor);
+ const rows=(data?.items||[]).filter(r=>(!home||!closed(r))&&(!mine||r.assignee===data?.actor)&&(!day||r.due_at?.startsWith(day))&&
+ [r.title,r.notes,r.category,r.company_name,r.client_name,r.stage].join(' ').toLocaleLowerCase('el').includes(q.trim().toLocaleLowerCase('el')));
+ const card=(r:WorkItem)=>{
+  const overdue=data&&r.due_at&&r.due_at.slice(0,10)<data.today&&!closed(r);
+  const who=data?.profiles.find(p=>p.user_id===r.assignee);
+  return <article className="work-card" key={r.id} draggable={Boolean(kanban&&edit&&!archive&&!busy)} onDragStart={e=>e.dataTransfer.setData('text/plain',r.id)}>
+   <div><strong>{r.title}</strong> {r.priority===1&&<span className="badge badge-red">Επείγον</span>}</div>
+   <small>{!kanban&&names[r.kind]+' · '+r.stage+' '}{r.category} {who&&' · '+who.display_name}</small>
+   {r.due_at&&<div className={overdue?'tone-red':''}>{overdue?'Εκπρόθεσμο · ':''}{when(r.due_at)}</div>}
+   {r.client_id&&<Link href={'/clients/'+r.client_id}>{r.client_name||'Πελάτης'}</Link>}
+   {r.lead_id&&<div>{r.company_name} {r.phone&&<a href={'tel:'+r.phone.replace(/[^+0-9]/g,'')}>{r.phone}</a>}</div>}
+   {r.notes&&<details><summary>Σημειώσεις</summary><p style={{whiteSpace:'pre-wrap'}}>{r.notes}</p></details>}
+   {home?<Link href={'/'+r.kind+'?find='+encodeURIComponent(r.title)}>Άνοιγμα</Link>:edit&&<div className="city-client-actions">
+    {!archive&&<><select aria-label={'Στάδιο '+r.title} value={r.stage} disabled={busy} onChange={e=>save({...r,stage:e.target.value})}>{stages[r.kind].map(x=><option key={x}>{x}</option>)}</select>
+     <button className="button button-outline" disabled={busy} onClick={()=>setDraft(r)}>Επεξεργασία</button></>}
+    <button className="button button-outline" disabled={busy} onClick={()=>{if(archive||confirm('Μεταφορά στο αρχείο;'))void save({...r,archived:!archive})}}>{archive?'Επαναφορά':'Αρχείο'}</button>
+   </div>}
+  </article>
+ };
+ function profileForm(e:FormEvent<HTMLFormElement>){e.preventDefault();void save({...Object.fromEntries(new FormData(e.currentTarget)),action:'profile'})}
+ return <section className="panel city-work"><header><h2>{home?'Σήμερα και επείγοντα':names[mode]}</h2></header>
+ <div className="panel-body city-financial">
+ {error&&<p role="alert">{error}</p>}
+ {!data&&!error&&<p role="status">Ανάκτηση…</p>}
+ {data&&home&&<p>Κλήσεις σήμερα · {data.calls}{data.target?' / '+data.target:''} · {rows.length} εκκρεμότητες</p>}
+ <div className="city-client-actions">
+ {!home&&<><input aria-label="Αναζήτηση" placeholder="Αναζήτηση" value={q} onChange={e=>setQ(e.target.value)}/>
+ <label>Ημέρα <input type="date" value={day} onChange={e=>setDay(e.target.value)}/></label>
+ <label><input type="checkbox" checked={archive} onChange={e=>{setArchive(e.target.checked);setData(undefined);setDraft(null)}}/> Αρχείο</label></>}
+ <label><input type="checkbox" checked={mine} onChange={e=>setMine(e.target.checked)}/> Ανατεθειμένα σε μένα</label>
+ {edit&&!archive&&<button className="button button-green" disabled={busy||!!draft} onClick={()=>create()}>+ Νέα εγγραφή</button>}
+ <button className="button button-outline" onClick={()=>{setDraft(null);tick(n=>n+1)}}>Ανανέωση</button>
+ </div>
+ {edit&&<details><summary>Το όνομά μου στις αναθέσεις και ο στόχος κλήσεων</summary>
+ <form onSubmit={profileForm} key={refresh}><label>Όνομα<input name="name" required maxLength={100} defaultValue={profile?.display_name}/></label>
+ <label>Κλήσεις ανά ημέρα<input name="target" type="number" min={0} max={1000} defaultValue={data?.target}/></label><button className="button button-outline" disabled={busy}>Αποθήκευση</button></form></details>}
+ {edit&&draft&&<form key={draft.id} onSubmit={e=>{e.preventDefault();void save(draft)}}>
+ <fieldset disabled={busy}><legend>{names[draft.kind]}</legend><div className="city-financial-form">
+ <label>Τίτλος<input required maxLength={160} value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label>
+ <label>Κατηγορία<input maxLength={80} value={draft.category} onChange={e=>setDraft({...draft,category:e.target.value})}/></label>
+ <label>Στάδιο<select value={draft.stage} onChange={e=>setDraft({...draft,stage:e.target.value})}>{stages[draft.kind].map(x=><option key={x}>{x}</option>)}</select></label>
+ <label>Προτεραιότητα<select value={draft.priority} onChange={e=>setDraft({...draft,priority:Number(e.target.value)})}><option value={1}>Υψηλή</option><option value={2}>Κανονική</option><option value={3}>Χαμηλή</option></select></label>
+ <label>Ημερομηνία και ώρα Αθήνας<input type="datetime-local" required={['calendar','callbacks'].includes(draft.kind)} value={draft.due_at||''} onChange={e=>setDraft({...draft,due_at:e.target.value||null})}/></label>
+ <label>Ανάθεση<select value={draft.assignee||''} onChange={e=>setDraft({...draft,assignee:e.target.value||null})}><option value="">Χωρίς ανάθεση</option>{data?.profiles.map(p=><option key={p.user_id} value={p.user_id}>{p.display_name}</option>)}</select></label>
+ <WorkLookup type="client" value={draft.client_name||''} onPick={h=>setDraft({...draft,client_id:h?.id||null,client_name:h?.name||null})}/>
+ <WorkLookup type="lead" value={draft.company_name||''} onPick={h=>setDraft({...draft,lead_id:h?.id||null,company_name:h?.name||null})}/>
+ <label>Σημειώσεις<textarea maxLength={3000} value={draft.notes} onChange={e=>setDraft({...draft,notes:e.target.value})}/></label>
+ </div>
+ <button className="button button-green">Αποθήκευση</button> <button type="button" className="button button-outline" onClick={()=>setDraft(null)}>Ακύρωση</button>
+ </fieldset>
+ {history.length>0&&<details><summary>Ιστορικό αλλαγών</summary>{history.map(h=><p key={h.version}>{new Date(h.at).toLocaleString('el-GR',{timeZone:'Europe/Athens'})} · {h.display_name||'Ομάδα'} · {h.snapshot.title} · {h.snapshot.stage} {h.snapshot.archived?'· Αρχείο':''}</p>)}</details>}
+ </form>}
+ {data&&!rows.length&&<p>Δεν υπάρχουν εγγραφές σε αυτή την προβολή.</p>}
+ {kanban?<div className="work-lanes">{stages[mode].map(stage=><section key={stage} onDragOver={e=>e.preventDefault()} onDrop={e=>{
+ e.preventDefault();const r=rows.find(x=>x.id===e.dataTransfer.getData('text/plain'));if(r&&r.stage!==stage&&edit&&!archive)void save({...r,stage});
+ }}><h3>{stage} · {rows.filter(r=>r.stage===stage).length}</h3>{rows.filter(r=>r.stage===stage).map(card)}</section>)}</div>:
+ <div className="work-list">{rows.slice(0,home?8:rows.length).map(card)}</div>}
+ {home&&rows.length>8&&<Link href="/calendar">Προβολή ημερολογίου</Link>}
+ </div></section>
+}

@@ -1,3 +1,5 @@
+import {saveWork} from '@/lib/city-work';
+import {FinancialInputError} from '@/lib/city-financial-fields';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
@@ -7,7 +9,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const validOutcomes = ['Booked', 'SMS / Email', 'No'] as const;
+const validOutcomes = ['Booked', 'SMS / Email', 'No','No Answer'] as const;
 type Outcome = (typeof validOutcomes)[number];
 
 const respond = (body: unknown, status = 200) =>
@@ -15,6 +17,7 @@ const respond = (body: unknown, status = 200) =>
 
 function handleError(error: unknown) {
   if (error instanceof CityAccessError) return respond({ error: error.message }, error.status);
+  if(error instanceof FinancialInputError)return respond({error:error.message},400);
   if (error instanceof SyntaxError) return respond({ error: 'Malformed JSON' }, 400);
   return respond({ error: 'Service unavailable' }, 503);
 }
@@ -78,7 +81,7 @@ export async function POST(req: NextRequest) {
       userId, req.headers.get('x-city-organization-id'), 'write',
       async (client, organizationId) => {
         const lead = await client.query(
-          'SELECT id FROM city_crm.leads WHERE organization_id=$1 AND id=$2 AND deleted_at IS NULL',
+          'SELECT id,company_name,client_id FROM city_crm.leads WHERE organization_id=$1 AND id=$2 AND deleted_at IS NULL',
           [organizationId, leadId]
         );
         if (!lead.rows.length) throw new CityAccessError(404, 'Lead not found');
@@ -91,7 +94,15 @@ export async function POST(req: NextRequest) {
              RETURNING id,lead_id,kind,outcome,note,occurred_at,version,edited_at`,
           [organizationId, leadId, userId, kind, outcome, note || null, key]
         );
-        if (inserted.rows.length) return { entry: inserted.rows[0], created: true };
+        if (inserted.rows.length){
+          if(body.due_at&&(outcome==='Booked'||outcome==='No Answer')){
+           const meeting=outcome==='Booked';
+           await saveWork(client,organizationId,{id:inserted.rows[0].id,version:0,kind:meeting?'calendar':'callbacks',
+             title:lead.rows[0].company_name.slice(0,160),stage:meeting?'Ραντεβού':'Προγραμματισμένη',
+             priority:2,lead_id:leadId,client_id:lead.rows[0].client_id,due_at:body.due_at,notes:note});
+          }
+          return {entry:inserted.rows[0],created:true};
+        }
 
         const existing = await client.query(
           'SELECT id,lead_id,kind,outcome,note,occurred_at,version,edited_at FROM city_crm.activities WHERE organization_id=$1 AND idempotency_key=$2',

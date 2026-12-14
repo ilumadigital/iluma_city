@@ -33,16 +33,21 @@ export async function GET(req: NextRequest) {
   try {
     const userId = await authenticatedId(req);
     if (!userId) return json({ error: 'Unauthorized' }, 401);
+    const query=req.nextUrl.searchParams.get('q')?.trim().slice(0,200)||'';
+    const status=req.nextUrl.searchParams.get('status')||'';
+    const offset=req.nextUrl.searchParams.get('offset')||'0';
+    if(!/^\d{1,6}$/.test(offset))return json({error:'Invalid offset'},400);
     const data = await withCityTenant(userId, req.headers.get('x-city-organization-id'), 'read', async (client, organizationId) => {
       const rows = await client.query(
         `SELECT l.id,l.client_id,l.company_name,l.city,l.phone,l.source,l.status,l.created_at,l.version,website.details AS website_details
          FROM city_crm.leads l
          LEFT JOIN city_crm.website_lead_submissions website
            ON website.organization_id=l.organization_id AND website.lead_id=l.id
-         WHERE l.organization_id=$1 AND l.deleted_at IS NULL ORDER BY l.created_at DESC LIMIT 100`,
-        [organizationId]
+         WHERE l.organization_id=$1 AND l.deleted_at IS NULL AND ($2='' OR position(lower($2) IN lower(concat_ws(' ',l.company_name,l.city,l.phone,l.source)))>0)
+         AND ($3='' OR l.status=$3) ORDER BY l.created_at DESC,l.id LIMIT 101 OFFSET $4`,
+        [organizationId,query,status,Number(offset)]
       );
-      return { organization_id: organizationId, leads: rows.rows };
+      return { organization_id: organizationId, leads: rows.rows.slice(0,100),more:rows.rows.length>100 };
     });
     return json(data);
   } catch (error) {

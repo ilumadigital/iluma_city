@@ -10,7 +10,12 @@ const labels:Partial<Record<ModuleSlug,string>>={home:'Επισκόπηση',cli
 const icons:Record<ModuleSlug,SymbolName>={home:'layout-dashboard',clients:'users',leads:'contact-round',calendar:'calendar-days',monthly:'repeat',renewals:'refresh-cw',invoices:'receipt-text',projects:'files',remaining:'wallet',year:'calendar-days',callbacks:'circle-user-round','bank-transfers':'landmark',settings:'settings',board:'layout-dashboard',ideas:'file-text','quick-log':'notebook-pen','to-do':'circle-check'};
 const label=(m:typeof modules[number])=>labels[m.slug]||m.label;
 const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-type Hit={name:string;id:string};
+type Hit={name:string;id:string;kind:string};
+function destination(h:Hit){
+ if(h.kind==='client')return '/clients/'+h.id;
+ if(['payment','document','agreement'].includes(h.kind))return '/clients/'+h.id+'?view='+(h.kind==='document'?'cityDocuments':'projects');
+ return '/'+(h.kind==='lead'?'leads':h.kind)+'?find='+encodeURIComponent(h.name)
+}
 function Finder(){
  const ref=useRef<HTMLDialogElement>(null);
  const [query,setQuery]=useState('');
@@ -28,22 +33,22 @@ function Finder(){
   const abort=new AbortController();
   const id=setTimeout(async()=>{
    try{
-    const response=await fetch('/api/city/clients?q='+encodeURIComponent(term),{cache:'no-store',signal:abort.signal});
+    const [response,other]=await Promise.all(['/api/city/clients','/api/city/work'].map(path=>fetch(path+'?q='+encodeURIComponent(term),{cache:'no-store',signal:abort.signal})));
     if(!response.ok)throw Error();
-    const data=await response.json();
+    const data=await response.json();const extra:Hit[]=other.ok?(await other.json()).matches:[];
     if(abort.signal.aborted)return;
-    setHits(data.clients.slice(0,8).map(({name,id}:Hit)=>({name,id})));
-    if(!data.clients.length)setNotice('Δεν βρέθηκε πελάτης.');
+    setHits([...data.clients.slice(0,8).map(({name,id}:Hit)=>({name,id,kind:'client'})),...extra.filter(h=>h.kind!=='client')]);
+    if(!data.clients.length&&!extra.length)setNotice('Δεν βρέθηκε εγγραφή.');
    }catch{if(!abort.signal.aborted)setNotice('Η αναζήτηση πελατών δεν είναι διαθέσιμη.')}
   },280);
   return ()=>{clearTimeout(id);abort.abort()};
  },[term]);
  return <>
-  <button type="button" className="city-search flex items-center gap-3" aria-label="Αναζήτηση" onClick={open}><CitySymbol name="search"/><span>Πελάτες και ενότητες</span><kbd>Ctrl K</kbd></button>
+  <button type="button" className="city-search flex items-center gap-3" aria-label="Αναζήτηση" onClick={open}><CitySymbol name="search"/><span>Αναζήτηση στο CITY</span><kbd>Ctrl K</kbd></button>
   <dialog className="city-finder" ref={ref} aria-label="Αναζήτηση" onClose={()=>setQuery('')}>
-   <div className="flex items-center gap-2"><input maxLength={120} value={query} onChange={e=>setQuery(e.target.value)} aria-label="Πελάτης ή ενότητα" placeholder="Πελάτης ή ενότητα"/><button className="button button-outline" onClick={()=>ref.current?.close()}>Κλείσιμο</button></div>
+   <div className="flex items-center gap-2"><input maxLength={120} value={query} onChange={e=>setQuery(e.target.value)} aria-label="Πελάτης, εργασία, έγγραφο ή ενότητα" placeholder="Πελάτης, εργασία, έγγραφο ή ενότητα"/><button className="button button-outline" onClick={()=>ref.current?.close()}>Κλείσιμο</button></div>
    <p role="status">{notice}</p>
-   {hits.map(c=><Link className="nav-link" onClick={()=>ref.current?.close()} key={c.id} href={'/clients/'+encodeURIComponent(c.id)}><CitySymbol name="users"/>{c.name}</Link>)}
+   {hits.map((c,index)=><Link className="nav-link" onClick={()=>ref.current?.close()} key={index} href={destination(c)}><CitySymbol name="users"/>{c.name} · {({lead:'Lead',client:'Πελάτης',document:'Έγγραφο',payment:'Είσπραξη',agreement:'Συμφωνία'} as Record<string,string>)[c.kind]||labels[c.kind as ModuleSlug]||c.kind}</Link>)}
    {modules.filter(m=>normalize(label(m)+' '+m.label).includes(normalize(term))).map(m=><Link key={m.slug} className="nav-link" onClick={()=>ref.current?.close()} href={'/'+m.slug}><CitySymbol name={icons[m.slug]}/>{label(m)}</Link>)}
   </dialog>
  </>
