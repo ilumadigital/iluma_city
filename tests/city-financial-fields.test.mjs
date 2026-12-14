@@ -28,3 +28,18 @@ test('VAT inclusion and exclusion yield the same payable when values agree',()=>
   assert.deepEqual(agreementTotals('100','24',false),expected);
   assert.throws(()=>agreementTotals('10','24',true),/ΦΠΑ/);
 });
+
+import {campaignBreakdown, reminderOffsets} from '../lib/city-recurring-fields.ts';
+
+test('campaign breakdown reconciles fee, retainer, media, extras and VAT to the cent',()=>{
+ const campaign={managementFee:'199.99',retainer:'50',adBudget:'600',extras:'0.01',currency:'EUR'};
+ const description=campaignBreakdown(campaign,105400n,20400n);
+ assert.match(description,/199[.,]99 EUR/);
+ assert.equal(description.split(' · ').length,4);
+ assert.throws(()=>campaignBreakdown(campaign,105401n,20400n));
+ assert.throws(()=>campaignBreakdown({...campaign,extras:'-0.01'},105398n,20400n));
+});
+test('reminder offsets sort and deduplicate, including due date',()=>{
+ assert.deepEqual(reminderOffsets('0,5,3,10,5'),[10,5,3,0]);
+ for(const value of ['2.5','-1','abc','91','0,1,2,3,4,5,6,7,8,9,10'])assert.throws(()=>reminderOffsets(value));
+});

@@ -1,17 +1,19 @@
 'use client';
 
+import {campaignParts} from '@/lib/city-recurring-fields';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CustomerPicker, type Customer } from './city-financial';
 import { financialCurrencies, type FinancialCurrency } from '@/lib/city-financial-fields';
 
 type Subscription = {
+  description:string;reminder_days:number[];
   id:string;client_id:string;client_name:string;title:string;kind:'domain'|'hosting'|'recurring';
   category:string;provider:string;domain:string;state:'active'|'paused'|'cancelled';expires_on:string|null;next_due_on:string;
   currency:FinancialCurrency;total_cents:string;cost_cents:string|null;billing_months:number;version:number;
   last_due_on:string|null;last_paid_cents:string|null;last_renewed_at:string|null;last_document_id:string|null;
 };
-type SubscriptionPage={subscriptions:Subscription[];more:boolean};
+type SubscriptionPage={schedule:string;reminderTime:string;subscriptions:Subscription[];more:boolean};
 const path='/api/city/financial/subscriptions';
 const dateLabel=(date:string|null)=>date?.split('-').reverse().join('/')||'—';
 const localDate=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Athens'}).format(new Date());
@@ -35,6 +37,7 @@ function statusLabel(s:Subscription) {
 }
 
 export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';client?:Customer}) {
+  const [campaign,setCampaign]=useState(false);
   const [offset,setOffset] = useState(0);
   const [page,setPage] = useState<SubscriptionPage|null>(null);
   const [refresh,setRefresh] = useState(0);
@@ -98,7 +101,7 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
     <div className="panel-body city-financial">
       {error&&<p role="alert">{error}</p>}
       {notice&&<p role="status">{notice}</p>}
-      {page&&<div><button type="button" className="button button-green" onClick={()=>{setCreate(value=>!value);setRenew(null);}}>
+      {page&&<div><button type="button" className="button button-green" onClick={()=>{setCreate(value=>!value);setRenew(null);setCampaign(false);}}>
         {create?'Κλείσιμο':'Νέα υπηρεσία'}</button></div>}
       {create&&<form onSubmit={add}>
         <h3>Στοιχεία υπηρεσίας</h3>
@@ -118,6 +121,11 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
             <label>Εσωτερικές σημειώσεις<textarea name="notes" rows={2} maxLength={1000}/></label>
           </div>
         </fieldset>
+        {mode==='monthly'&&<fieldset disabled={busy}><legend>Διαφημιστική καμπάνια</legend>
+          <label><input type="checkbox" name="campaign" checked={campaign} onChange={e=>setCampaign(e.target.checked)}/> Ανάλυση χρέωσης ανά περίοδο</label>
+          {campaign&&<><p>Δώσε τα ποσά προ ΦΠΑ. Το σύνολο με τον ΦΠΑ πρέπει να συμφωνεί με τη χρέωση του κύκλου. Η ανάλυση εμφανίζεται στον πελάτη και επαναλαμβάνεται κάθε κύκλο. Για εφάπαξ χρεώσεις χρησιμοποίησε ξεχωριστή συμφωνία.</p>
+            <div className="city-financial-form">{campaignParts.map(([key,label])=><label key={key}>{label}<input name={key} inputMode="decimal" defaultValue="0"/></label>)}</div></>}
+        </fieldset>}
         <fieldset disabled={busy}><legend>Κύκλος χρέωσης</legend>
           <div className="city-financial-form">
             <label>Επόμενη πληρωμή<input name="nextDueOn" type="date" min={localDate()} required/></label>
@@ -127,7 +135,7 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
             <label>Πληρωτέο ποσό<input name="total" inputMode="decimal" required/></label>
             <label>Ποσό ΦΠΑ<input name="vat" inputMode="decimal" defaultValue="0" required/></label>
             <label>Εσωτερικό κόστος<input name="cost" inputMode="decimal"/></label>
-            <label>Ημέρες πριν τη λήξη<input name="reminders" maxLength={39} defaultValue={mode==='renewals'?'30,15,7,3,1,0':'10,5,3,0'}/></label>
+            <label>Ημέρες πριν την πληρωμή · {page?.reminderTime} Αθήνας<input name="reminders" maxLength={39} defaultValue={page?.schedule||(mode==='renewals'?'30,15,7,3,1,0':'10,5,3,0')}/></label>
             <label className="city-financial-check"><input name="pausePending" type="checkbox"/> Παύση email όσο ελέγχεται καταθετήριο</label>
           </div>
         </fieldset>
@@ -151,7 +159,9 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
       {page&&page.subscriptions.length>0&&<div className="scroll-x"><table>
         <thead><tr><th>Πελάτης και υπηρεσία</th><th>Χρέωση</th><th>Επόμενη πληρωμή</th><th>Λήξη υπηρεσίας</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
         <tbody>{page.subscriptions.map(s=><tr key={s.id}>
-          <td><b>{s.title}</b><small><Link href={'/clients/'+s.client_id}>{s.client_name}</Link></small>
+          <td><b>{s.title}</b>
+            <details style={{whiteSpace:'normal',maxWidth:360}}><summary>Ανάλυση χρέωσης</summary>
+            <p>{s.description||'Χωρίς περιγραφή'}</p><small>Ημέρες ειδοποιήσεων · {s.reminder_days.join(', ')}</small></details><small><Link href={'/clients/'+s.client_id}>{s.client_name}</Link></small>
             {(s.domain||s.provider)&&<small>{[s.domain,s.provider].filter(Boolean).join(' · ')}</small>}</td>
           <td>{money(s.total_cents,s.currency)} / {s.billing_months} μ.
             {s.cost_cents!==null&&<small>Κόστος {money(s.cost_cents,s.currency)}</small>}</td>

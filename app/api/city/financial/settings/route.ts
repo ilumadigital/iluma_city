@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { documentSettingsInput, pdfResponse, readDocumentSettings, renderFinancialPdf } from '@/lib/city-financial-documents';
+import { type FinancialDocument, documentSettingsInput, pdfResponse, readDocumentSettings, renderFinancialPdf } from '@/lib/city-financial-documents';
 import { FinancialInputError } from '@/lib/city-financial-fields';
-import { financialDeliveryConfig } from '@/lib/city-financial-mail';
+import { financialDeliveryConfig, previewFinancialEmail } from '@/lib/city-financial-mail';
 import { paymentPortalConfig } from '@/lib/city-payment-links';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
@@ -47,7 +47,7 @@ export async function POST(req:NextRequest) {
     if (req.headers.get('content-type')?.split(';',1)[0].trim()!=='application/json')
       throw new CityAccessError(415,'Απαιτούνται στοιχεία JSON.');
     const length = req.headers.get('content-length');
-    if (!length||!/^[0-9]{1,4}$/.test(length)||Number(length)>8192) throw new CityAccessError(413,'Το αίτημα είναι πολύ μεγάλο.');
+    if (!length||!/^[0-9]{1,5}$/.test(length)||Number(length)>24576) throw new CityAccessError(413,'Το αίτημα είναι πολύ μεγάλο.');
     const body = await req.json();
     if (!body||typeof body!=='object'||Array.isArray(body)) throw new FinancialInputError('Μη έγκυρο πρότυπο.');
     return await withCityTenant(actor,req.headers.get('x-city-organization-id'),'finance',async (db,org,role)=>{
@@ -55,17 +55,21 @@ export async function POST(req:NextRequest) {
       if (body.intent==='preview') {
         const {configuration:current}=await readDocumentSettings(db,org);
         const configuration=documentSettingsInput(body,current);
-        const kind = body.kind==='collection_receipt'?'collection_receipt':'proforma';
+        const kind = body.kind==='collection_receipt'||body.kind==='mailReceipt'?'collection_receipt':'proforma';
         const now = new Date();
-        const sample = await renderFinancialPdf({id:'preview',kind,number:'ΔΕΙΓΜΑ',pdf:null,snapshot:{
+        const sample:FinancialDocument = {id:'preview',kind,number:'ΔΕΙΓΜΑ',pdf:null,snapshot:{
           clientName:'Δείγμα Πελάτη',clientDetails:'Αθήνα',projectTitle:'Δείγμα έργου',itemLabel:'Προκαταβολή',
           itemDescription:'Δημιουργία εταιρικής ιστοσελίδας',dueOn:null,
           receivedOn:kind==='collection_receipt'?now.toISOString().slice(0,10):null,
           method:kind==='collection_receipt'?'bank_transfer':null,transactionReference:null,
           currency:'EUR',amountCents:'120000',netCents:null,vatCents:null,
           issuedAt:now.toISOString(),settingsVersion:0,settings:configuration
-        }});
-        return pdfResponse(sample,kind,true);
+        }};
+        if(['mailRequest','mailReceipt','mailReminder'].includes(body.kind)){
+          const {subject,text}=previewFinancialEmail(sample,null,body.kind==='mailReminder');
+          return json({subject,text});
+        }
+        return pdfResponse(await renderFinancialPdf(sample),kind,true);
       }
       if (body.intent!=='save' || !Number.isInteger(body.version) || body.version<0)
         throw new FinancialInputError('Μη έγκυρη έκδοση.');
