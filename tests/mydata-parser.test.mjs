@@ -226,3 +226,64 @@ const malformedCredit=parseMydataXml(sample.replace(invoice,creditXml.replace('1
 assert.equal(malformedCredit.unreadable_credit_elements,1);
 assert.equal(repeated.unreadable_credit_elements,0);
 console.log('PASS: collectible amount after partial, full, later and cancelled credit notes, with ambiguous credits held for review');
+
+const {summarizeClientReceivables}=await import('../lib/mydata-client-matches.ts');
+const customerA={id:'a',name:'Αλφα',vat_country:'GR',vat_number:charged.counterpart_vat};
+const customerB={id:'b',name:'Βήτα',vat_country:'GR',vat_number:'012345678'};
+const receivableInvoice=(id,change={})=>({...charged,mark:id,...change});
+const ledger=(collectibleCents,entries=[])=>({token:null,collectibleCents,creditCents:'0',creditMarks:[],creditReview:false,entries});
+const payment=(cents,voided=false)=>({id:'example',cents,voided,received_on:'2026-12-01'});
+const receivables=summarizeClientReceivables([
+  receivableInvoice('1'),
+  receivableInvoice('2',{issue_date:'2026-11-25'}),
+  receivableInvoice('3',{counterpart_vat:customerB.vat_number}),
+  receivableInvoice('4',{counterpart_vat:customerB.vat_number}),
+  receivableInvoice('5',{counterpart_vat:customerB.vat_number}),
+  receivableInvoice('6',{counterpart_vat:'012345679'}),
+  receivableInvoice('7',{cancelled_by_mark:'900'}),
+  receivableInvoice('8',{issuer_vat:'111111111',source:'received'}),
+  receivableInvoice('9',{issue_date:'2026-12-08'}),
+  receivableInvoice('10',{invoice_type:'5.1'}),
+  receivableInvoice('11',{counterpart_vat:customerB.vat_number}),
+  ...['2026-11-07','2026-11-06','2026-10-08','2026-10-07','2026-09-08','2026-09-07'].map(
+    (date,index)=>receivableInvoice(String(index+12),{issue_date:date})
+  ),
+],charged.issuer_vat,'2026-12-07',new Map([customerA,customerB].map(
+  client=>[billingVatKey(client.vat_country,client.vat_number),client]
+)),{
+  1:ledger('7000',[payment('1000'),payment('1000',true)]),
+  2:ledger('2000'),
+  3:ledger('12400',[payment('12400')]),
+  4:ledger(null),
+  5:ledger('2000',[payment('2100')]),
+  7:ledger('90000'),8:ledger('90000'),9:ledger('90000'),10:ledger('90000'),
+  11:ledger('0'),12:ledger('100'),13:ledger('200'),14:ledger('300'),
+  15:ledger('400'),16:ledger('500'),17:ledger('600')
+});
+assert.deepEqual(receivables,{
+  clients:[
+    {client:customerA,balance:10100n,openInvoices:8,oldest:'2026-09-07',review:0,aging:[8100n,500n,900n,600n]},
+    {client:customerB,balance:0n,openInvoices:0,oldest:null,review:2,aging:[0n,0n,0n,0n]}
+  ],
+  unmatched:1
+});
+console.log('PASS: receivables by customer after credits and receipts, grouped review items and unmatched invoices');
+
+const {exportMydataReceivables}=await import('../lib/mydata-receivables-csv.ts');
+const csvRows=[
+  {...receivables.clients[0],client:{...customerA,name:' =FORMULA("test")'}},
+  receivables.clients[1]
+];
+const receivablesCsv=exportMydataReceivables(csvRows,{
+  from:'2026-09-01',to:'2026-12-07',asOf:'2026-12-07',partial:true,unmatched:1
+});
+const [,firstRow,reviewRow]=receivablesCsv.split('\r\n');
+assert.ok(receivablesCsv.startsWith('\uFEFF'));
+assert.ok(firstRow.startsWith(`"' =FORMULA(""test"")";"GR${customerA.vat_number}";"101,00";"8"`));
+assert.ok(firstRow.includes('"81,00";"5,00";"9,00";"6,00"'));
+assert.ok(firstRow.endsWith('"2026-12-07";"Ναι";"1"'));
+assert.ok(reviewRow.includes('"";"0";"";"2";"";"";"";""'));
+console.log('PASS: aging boundaries and CSV currency, period, review and spreadsheet formula escaping');
+const {mydataReceivableBalance}=await import('../lib/mydata-client-matches.ts');
+assert.equal(mydataReceivableBalance(charged,ledger('1000',[payment('500')]),'2026-11-30'),500n+500n);
+assert.equal(mydataReceivableBalance(charged,ledger('1000',[payment('500')]),'2026-12-01'),500n);
