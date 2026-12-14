@@ -10,7 +10,7 @@ const issuerLabels = {
   issuerDetails:'Πρόσθετα στοιχεία εκδότη'
 } as const;
 const mailLabels={
-  mailGreeting:'Χαιρετισμός',mailClosing:'Κλείσιμο',mailAction:'Κουμπί πληρωμής',
+  mailDomain:'Ανανέωση domain',mailHosting:'Ανανέωση hosting',mailMonthly:'Περιοδική χρέωση',mailGreeting:'Χαιρετισμός',mailClosing:'Κλείσιμο',mailAction:'Κουμπί πληρωμής',
   mailRequestSubject:'Θέμα αιτήματος',mailRequest:'Κείμενο αιτήματος',
   mailReminderSubject:'Θέμα υπενθύμισης',mailReminder:'Κείμενο υπενθύμισης',
   mailReceiptSubject:'Θέμα απόδειξης',mailReceipt:'Κείμενο απόδειξης'
@@ -84,7 +84,7 @@ export function CityFinancialSettings({section,onCompany}:{section:'company'|'te
       const value=settings?.configuration[key]??'';
       const onChange=(changed:string)=>{setSample(null);setSettings(current=>current?
         {...current,configuration:{...current.configuration,[key]:changed}}:current)};
-      return <label key={field}>{label}{['issuerDetails','mailRequest','mailReminder','mailReceipt','mailClosing'].includes(key)
+      return <label key={field}>{label}{['mailDomain','mailHosting','mailMonthly','issuerDetails','mailRequest','mailReminder','mailReceipt','mailClosing'].includes(key)
         ?<textarea rows={3} maxLength={600} value={value} onChange={event=>onChange(event.target.value)}/>
         :<input type={key==='reminderTime'?'time':key==='issuerEmail'||key==='issuerAccountingEmail'?'email':key==='issuerPhone'?'tel':'text'}
           inputMode={key==='issuerRegistry'?'numeric':undefined} value={value}
@@ -109,12 +109,15 @@ export function CityFinancialSettings({section,onCompany}:{section:'company'|'te
         </fieldset>}
         {section==='templates'&&<>
           <fieldset disabled={busy}><legend>Κείμενα email</legend>
-            <p>Ο αριθμός εγγράφου προστίθεται στο θέμα. Κενά πεδία χρησιμοποιούν το αρχικό κείμενο. Οι αλλαγές αφορούν νέα έγγραφα.</p>
+            <p>Ο αριθμός εγγράφου προστίθεται στο θέμα. Κενά πεδία χρησιμοποιούν το αρχικό κείμενο. Το ειδικό κείμενο υπηρεσίας ισχύει για την πρώτη ειδοποίηση και τις υπενθυμίσεις νέων εγγράφων.</p>
             <div className="city-financial-form">{fields(mailLabels)}</div>
             <div className="city-client-actions">
               <button className="button button-outline" value="mailRequest">Δείγμα αιτήματος</button>
               <button className="button button-outline" value="mailReminder">Δείγμα υπενθύμισης</button>
               <button className="button button-outline" value="mailReceipt">Δείγμα απόδειξης</button>
+              <button className="button button-outline" value="mailDomain">Δείγμα domain</button>
+              <button className="button button-outline" value="mailHosting">Δείγμα hosting</button>
+              <button className="button button-outline" value="mailMonthly">Δείγμα συνδρομής</button>
             </div>
             {sample&&<div role="status"><h4>{sample.subject}</h4><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{sample.text}</p></div>}
           </fieldset>

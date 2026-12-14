@@ -1,4 +1,5 @@
 import 'server-only';
+import {safeRetry} from './city-automation';
 import type { PoolClient } from 'pg';
 import type { FinancialCurrency } from './city-financial-fields';
 
@@ -63,6 +64,7 @@ export async function readClientCommunications(db:PoolClient,org:string,clientId
 // Expose only operational metadata. Never include a recipient, provider error body,
 // payment URL, document snapshot or delivery envelope in this overview.
 type JobRow = {
+  retryable:boolean; history:{event:string;at:string;attempt:number|null}[];
   id:string; number:string; kind:'proforma'|'collection_receipt'; attempts:number;
   reminder:boolean; test:boolean; created_at:string; scheduled_on:string|null;
   state:'scheduled'|'ready'|'processing'|'sent'|'failed'|'suppressed';
@@ -70,7 +72,9 @@ type JobRow = {
 };
 export async function readMailActivity(db:PoolClient,org:string,offset:number,onlyFailed:boolean){
  const {rows}=await db.query<JobRow>(`
-  SELECT q.id,d.number,d.kind,q.attempts,q.schedule_key<>'initial' AS reminder,
+  SELECT q.id,d.number,d.kind,q.attempts,COALESCE((${safeRetry}),false) AS retryable,
+    COALESCE((SELECT json_agg(json_build_object('event',e.event,'at',e.at,'attempt',e.attempt) ORDER BY e.id)
+    FROM city_crm.automation_events e WHERE e.organization_id=q.organization_id AND e.job_id=q.id),'[]'::json) history,q.schedule_key<>'initial' AS reminder,
     COALESCE(q.envelope->>'subject' LIKE '[CITY TEST]%',false) AS test,
     q.created_at,q.scheduled_on::text,COALESCE(q.finished_as,
       CASE WHEN q.lease_until>now() THEN 'processing'

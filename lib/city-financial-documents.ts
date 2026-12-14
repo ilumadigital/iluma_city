@@ -28,7 +28,7 @@ const defaults = {
   receiptTitle: 'Απόδειξη είσπραξης',
   proformaPrefix: 'PI',
   receiptPrefix: 'REC',
-  mailRequest:'',mailReceipt:'',mailReminder:'',mailGreeting:'',mailClosing:'',mailAction:'',
+  mailDomain:'',mailHosting:'',mailMonthly:'',mailRequest:'',mailReceipt:'',mailReminder:'',mailGreeting:'',mailClosing:'',mailAction:'',
   mailRequestSubject:'',mailReceiptSubject:'',mailReminderSubject:'',
   reminderTime:'09:00',monthlySchedule:'10,5,3,0',renewalSchedule:'30,15,7,3,1,0'
 };
@@ -116,6 +116,7 @@ export function documentSettingsInput(value:Record<string,unknown>,current:Confi
     reminderTime:time,monthlySchedule:schedule('monthlySchedule'),renewalSchedule:schedule('renewalSchedule'),
     mailGreeting:singleLine('mailGreeting',120),mailAction:singleLine('mailAction',80),
     mailClosing:optional('mailClosing',250,'Κλείσιμο'),
+    mailDomain:optional('mailDomain',600,'Domain'),mailHosting:optional('mailHosting',600,'Hosting'),mailMonthly:optional('mailMonthly',600,'Συνδρομή'),
     mailRequest:optional('mailRequest',600,'Αίτημα'),mailReminder:optional('mailReminder',600,'Υπενθύμιση'),
     mailReceipt:optional('mailReceipt',600,'Είσπραξη'),
     mailRequestSubject:singleLine('mailRequestSubject',100),mailReceiptSubject:singleLine('mailReceiptSubject',100),

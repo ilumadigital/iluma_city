@@ -1,3 +1,4 @@
+import { controlState } from '@/lib/city-automation';
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { applyFinancialAction, dueFinancialInstallments } from '@/lib/city-financial-db';
@@ -31,8 +32,11 @@ export async function POST(req:NextRequest) {
     return json({error:'Invalid test job'},400);
   }
   const paused = process.env.CITY_FINANCIAL_AUTOMATIONS_PAUSED==='true';
-  if (paused && testJobId===null && delivery?.mode!=='mailpit') return json({paused:true});
   try {
+    if(testJobId===null){
+      const state=await withCityTenant(actor,orgId,'finance',(db,org)=>controlState(db,org,true));
+      if(state.paused||(paused&&delivery?.mode!=='mailpit'))return json({paused:true});
+    }
     let cycles=0;
     let activated=0;
     if (!paused && testJobId===null) {
