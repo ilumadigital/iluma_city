@@ -6,7 +6,7 @@ import { authClient } from '@/lib/auth-client';
 import { CityMark,CitySymbol,type SymbolName } from './city-symbol';
 
 const groups={Overview:'Χώρος εργασίας',Sales:'Πελατολόγιο',Operations:'Οργάνωση',Finance:'Οικονομικά',System:'Σύστημα'};
-const labels:Partial<Record<ModuleSlug,string>>={home:'Επισκόπηση',clients:'Πελάτες',calendar:'Ημερολόγιο',monthly:'Συνδρομές',renewals:'Ανανεώσεις',invoices:'Παραστατικά myDATA',projects:'Έργα και συμφωνίες',remaining:'Υπόλοιπα',year:'Ετήσια εικόνα',callbacks:'Επικοινωνίες'};
+const labels:Partial<Record<ModuleSlug,string>>={home:'Επισκόπηση',clients:'Πελάτες',calendar:'Ημερολόγιο',monthly:'Συνδρομές',renewals:'Ανανεώσεις',invoices:'Παραστατικά myDATA',projects:'Έργα και προσφορές',remaining:'Υπόλοιπα',year:'Ετήσια εικόνα',callbacks:'Επικοινωνίες'};
 const icons:Record<ModuleSlug,SymbolName>={home:'layout-dashboard',clients:'users',leads:'contact-round',calendar:'calendar-days',monthly:'repeat',renewals:'refresh-cw',invoices:'receipt-text',projects:'files',remaining:'wallet',year:'calendar-days',callbacks:'circle-user-round','bank-transfers':'landmark',settings:'settings',board:'layout-dashboard',ideas:'file-text','quick-log':'notebook-pen','to-do':'circle-check'};
 const label=(m:typeof modules[number])=>labels[m.slug]||m.label;
 const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();

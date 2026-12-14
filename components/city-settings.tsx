@@ -1,5 +1,6 @@
 'use client';
 
+import {CityAdmin,CitySessions} from './city-admin';
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { CityGatewaySettings } from './city-gateway-settings';
@@ -19,12 +20,12 @@ const sections:{id:Section;icon:string;label:string;description:string;active:bo
   {id:'gateway',icon:'↔',label:'ILUMA Gateway',description:'Staging API Key και έλεγχος σύνδεσης',active:true},
   {id:'bank',icon:'▣',label:'Τραπεζικοί λογαριασμοί',description:'Οδηγίες τραπεζικής μεταφοράς',active:true},
   {id:'company',icon:'▣',label:'Εταιρεία',description:'Στοιχεία εκδότη, έδρα και επικοινωνία',active:true},
-  {id:'team',icon:'◉',label:'Χρήστες & ρόλοι',description:'Ομάδα, προσκλήσεις, δικαιώματα',active:false},
+  {id:'team',icon:'◉',label:'Ομάδα εργασιών',description:'Προφίλ ανάθεσης και στόχοι',active:true},
   {id:'security',icon:'◇',label:'Ασφάλεια',description:'2FA, πρόσβαση, συνεδρίες',active:true},
-  {id:'integrations',icon:'↔',label:'Διασυνδέσεις',description:'BackStage, API και υπηρεσίες',active:false},
-  {id:'notifications',icon:'◎',label:'Ειδοποιήσεις',description:'Email, υπενθυμίσεις, alerts',active:false},
+  {id:'integrations',icon:'↔',label:'Διασυνδέσεις',description:'BackStage, API και υπηρεσίες',active:true},
+  {id:'notifications',icon:'◎',label:'Ειδοποιήσεις',description:'Πρότυπα και χρονισμός email',active:true},
   {id:'automation',icon:'↻',label:'Οικονομικοί αυτοματισμοί',description:'Ρύθμιση worker και κατάσταση ουράς email',active:true},
-  {id:'data',icon:'▦',label:'Δεδομένα & αντίγραφα',description:'Εξαγωγές, εισαγωγές, backups',active:false}
+  {id:'data',icon:'▦',label:'Δεδομένα',description:'Εξαγωγή επαφών και εισαγωγές',active:true}
 ];
 
 export function CitySettings() {
@@ -178,12 +179,10 @@ export function CitySettings() {
             <Link href="/security" className="button button-outline">
               Διαχείριση 2FA
             </Link>
-            <p style={{opacity:.75,marginTop:16}}>
-              Διαχείριση ενεργών συνεδριών, κανόνων πρόσβασης και
-              πολιτικών ασφαλείας θα προστεθεί εδώ σε επόμενη έκδοση.
-            </p>
+            <CitySessions/>
           </>}
-
+          {['data','team','integrations'].includes(active)&&<CityAdmin mode={active} key={active}/>}
+          {active==='notifications'&&<CityFinancialSettings section="templates" onCompany={()=>setActive('company')}/>}
           {(active==='documents'||active==='company')&&<CityFinancialSettings key={active}
             section={active==='company'?'company':'templates'} onCompany={()=>setActive('company')}/>}
           {active==='bank'&&<CityBankAccounts/>}
