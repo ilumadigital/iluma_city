@@ -3,7 +3,9 @@ import { calculateMydataCollectibles, isBillableInvoice, relateMydataCredits, su
   type PeriodInvoice } from './mydata-client-matches.ts';
 
 export type StatementReceipt = InvoiceReceipt & {invoice_mark:string};
+export type CityMovement={id:string;date:string;kind:'city';category:'payment'|'request'|'planned'|'reversal';cents:string;currency:string;label:string;mark:string;due:string|null;remaining:string|null};
 export type ClientStatement = {
+  city?:CityMovement[];
   invoices:PeriodInvoice[];
   receipts:StatementReceipt[];
   issuerVat:string|null;
@@ -73,9 +75,13 @@ export function buildClientStatement(data:ClientStatement) {
   const unlinked=receipts.filter(receipt=>!receipt.voided&&!receipt.future&&!docs.has(receipt.mark));
   for (const receipt of unlinked) review.add(receipt.mark);
 
+  // Linked invoice allocations are references to the payment, not a second cash movement.
+  const posted=new Set(data.city?.map(row=>row.id));
+  const cash=receipts.filter(item=>!item.financial_payment_id||!posted.has(item.financial_payment_id));
+  const movements=[...documents,...cash,...(data.city??[])].sort((a,b)=>statementByNewest(a,b));
   return {
     documents,receipts,
-    movements:[...documents,...receipts].sort(statementByNewest),
+    movements,
     billed:data.complete?summarizeBilledInvoices(data.invoices).gross:null,
     received:receivedCents(receipts.filter(receipt=>!receipt.future)),
     outstanding:data.complete?outstanding:null,
