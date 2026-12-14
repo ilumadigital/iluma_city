@@ -1,5 +1,6 @@
 'use client';
 
+import { CityDashboard } from './city-dashboard';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { statementMoney } from '@/lib/city-client-statement';
@@ -16,16 +17,16 @@ function CalendarEntries({data}:{data:FinancialOverview}) {
   return <>
     <p>{dateLabel(data.startsOn)} – {dateLabel(data.endsOn)}</p>
     {!data.upcoming.length&&<p>Δεν υπάρχουν προγραμματισμένες κινήσεις σε αυτό το διάστημα.</p>}
-    {!!data.upcoming.length&&<div className="scroll-x"><table>
+    {!!data.upcoming.length&&<div className="scroll-x"><table className="mobile-rows">
       <thead><tr><th>Ημερομηνία</th><th>Πελάτης</th><th>Περιγραφή</th><th>Είδος</th><th>Υπόλοιπο</th></tr></thead>
       <tbody>{data.upcoming.map(row=>{
         const profile='/clients/'+row.client_id;
         const serviceView=row.service_kind==='recurring'?'subscriptions':'renewals';
-        return <tr key={row.kind+':'+row.id+':'+row.due_on}><td>{dateLabel(row.due_on)}</td>
-          <td><Link href={profile}>{row.client_name}</Link></td>
-          <td>{row.document_id?<a href={'/api/city/financial/documents/'+row.document_id}>{row.title}</a>:
+        return <tr key={row.kind+':'+row.id+':'+row.due_on}><td data-label="Ημερομηνία">{dateLabel(row.due_on)}</td>
+          <td data-label="Πελάτης"><Link href={profile}>{row.client_name}</Link></td>
+          <td data-label="Περιγραφή">{row.document_id?<a href={'/api/city/financial/documents/'+row.document_id}>{row.title}</a>:
             <Link href={profile+'?view='+(row.service_kind?serviceView:'projects')}>{row.title}</Link>}</td>
-          <td>{kinds[row.kind]}</td><td>{row.balance_cents===null?'—':money(row.balance_cents,row.currency)}</td>
+          <td data-label="Είδος">{kinds[row.kind]}</td><td data-label="Υπόλοιπο">{row.balance_cents===null?'—':money(row.balance_cents,row.currency)}</td>
         </tr>;
       })}</tbody>
     </table></div>}
@@ -86,11 +87,13 @@ export function CityFinanceOverview({calendarOnly=false}:{calendarOnly?:boolean}
   const current=state?.query===query?state:null;
   const data=current?.data;
 
-  return <section className="panel"><header><h2>{calendarOnly?'Οικονομικό ημερολόγιο':'Οικονομική επισκόπηση City'}</h2></header>
+  return <>
+    {data&&!calendarOnly&&<CityDashboard data={data}/>}
+    <section className="panel"><header><h2>{calendarOnly?'Οικονομικό ημερολόγιο':'Πρόβλεψη εισπράξεων'}</h2></header>
     <div className="panel-body city-financial">
       {current?.error&&<p role="alert">{current.error}</p>}
       {!current&&<p role="status">Ανάκτηση υπολοίπων…</p>}
-      {data&&!calendarOnly&&<Summary data={data}/>}
+      
       {calendarOnly?<div className="city-financial-form">
         <label>Προβολή <select value={range} onChange={event=>setRange(event.target.value as CalendarRange)}>
           <option value="day">Ημέρα</option><option value="week">Εβδομάδα</option>
@@ -110,5 +113,7 @@ export function CityFinanceOverview({calendarOnly=false}:{calendarOnly?:boolean}
       </dl>)}
       {data&&<CalendarEntries data={data}/>}
     </div>
-  </section>;
+  </section>
+  {data&&!calendarOnly&&<details className="city-breakdown panel"><summary>Αναλυτικά υπόλοιπα και εισπράξεις</summary><div className="panel-body"><Summary data={data}/></div></details>}
+  </>;
 }

@@ -1,0 +1,92 @@
+'use client';
+import Link from 'next/link';
+import { useState,useRef,useEffect,type ReactNode } from 'react';
+import { modules,type ModuleSlug } from '@/lib/modules';
+import { authClient } from '@/lib/auth-client';
+import { CityMark,CitySymbol,type SymbolName } from './city-symbol';
+
+const groups={Overview:'Χώρος εργασίας',Sales:'Πελατολόγιο',Operations:'Οργάνωση',Finance:'Οικονομικά',System:'Σύστημα'};
+const labels:Partial<Record<ModuleSlug,string>>={home:'Επισκόπηση',clients:'Πελάτες',calendar:'Ημερολόγιο',monthly:'Συνδρομές',renewals:'Ανανεώσεις',invoices:'Παραστατικά myDATA',projects:'Έργα και συμφωνίες',remaining:'Υπόλοιπα',year:'Ετήσια εικόνα',callbacks:'Επικοινωνίες'};
+const icons:Record<ModuleSlug,SymbolName>={home:'layout-dashboard',clients:'users',leads:'contact-round',calendar:'calendar-days',monthly:'repeat',renewals:'refresh-cw',invoices:'receipt-text',projects:'files',remaining:'wallet',year:'calendar-days',callbacks:'circle-user-round','bank-transfers':'landmark',settings:'settings',board:'layout-dashboard',ideas:'file-text','quick-log':'notebook-pen','to-do':'circle-check'};
+const label=(m:typeof modules[number])=>labels[m.slug]||m.label;
+const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+type Hit={name:string;id:string};
+function Finder(){
+ const ref=useRef<HTMLDialogElement>(null);
+ const [query,setQuery]=useState('');
+ const [hits,setHits]=useState<Hit[]>([]);
+ const [notice,setNotice]=useState('');
+ const term=query.trim();
+ function open(){ref.current?.showModal();ref.current?.querySelector('input')?.focus()}
+ useEffect(()=>{
+  function shortcut(e:KeyboardEvent){if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();open()}}
+  window.addEventListener('keydown',shortcut);return ()=>window.removeEventListener('keydown',shortcut)
+ },[]);
+ useEffect(()=>{
+  setHits([]);setNotice('');
+  if(term.length<2)return;
+  const abort=new AbortController();
+  const id=setTimeout(async()=>{
+   try{
+    const response=await fetch('/api/city/clients?q='+encodeURIComponent(term),{cache:'no-store',signal:abort.signal});
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    if(abort.signal.aborted)return;
+    setHits(data.clients.slice(0,8).map(({name,id}:Hit)=>({name,id})));
+    if(!data.clients.length)setNotice('Δεν βρέθηκε πελάτης.');
+   }catch{if(!abort.signal.aborted)setNotice('Η αναζήτηση πελατών δεν είναι διαθέσιμη.')}
+  },280);
+  return ()=>{clearTimeout(id);abort.abort()};
+ },[term]);
+ return <>
+  <button type="button" className="city-search flex items-center gap-3" aria-label="Αναζήτηση" onClick={open}><CitySymbol name="search"/><span>Πελάτες και ενότητες</span><kbd>Ctrl K</kbd></button>
+  <dialog className="city-finder" ref={ref} aria-label="Αναζήτηση" onClose={()=>setQuery('')}>
+   <div className="flex items-center gap-2"><input maxLength={120} value={query} onChange={e=>setQuery(e.target.value)} aria-label="Πελάτης ή ενότητα" placeholder="Πελάτης ή ενότητα"/><button className="button button-outline" onClick={()=>ref.current?.close()}>Κλείσιμο</button></div>
+   <p role="status">{notice}</p>
+   {hits.map(c=><Link className="nav-link" onClick={()=>ref.current?.close()} key={c.id} href={'/clients/'+encodeURIComponent(c.id)}><CitySymbol name="users"/>{c.name}</Link>)}
+   {modules.filter(m=>normalize(label(m)+' '+m.label).includes(normalize(term))).map(m=><Link key={m.slug} className="nav-link" onClick={()=>ref.current?.close()} href={'/'+m.slug}><CitySymbol name={icons[m.slug]}/>{label(m)}</Link>)}
+  </dialog>
+ </>
+}
+export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:boolean;client:boolean;children:ReactNode}){
+ const [dark,setDark]=useState(false);
+ const menu=useRef<HTMLDialogElement>(null);
+ const current=modules.find(m=>m.slug===active)!;
+ useEffect(()=>{try{setDark(localStorage.getItem('city-theme')==='dark')}catch{}},[]);
+ function toggle(){setDark(!dark);try{localStorage.setItem('city-theme',dark?'light':'dark')}catch{}}
+ const nav=<>
+  <Link href="/home" className="identity" onClick={()=>menu.current?.close()}><CityMark/><b>CITY</b></Link>
+  <div className="sidebar-nav">{Object.entries(groups).map(([group,title])=><nav key={group} aria-label={title}>
+   <div className="nav-heading">{title}</div>
+   {modules.filter(m=>m.group===group).map(m=><Link key={m.slug} onClick={()=>menu.current?.close()} href={'/'+m.slug} aria-current={active===m.slug?'page':undefined} className={'nav-link'+(active===m.slug?' selected':'')}><CitySymbol name={icons[m.slug]}/>{label(m)}</Link>)}
+  </nav>)}</div>
+ </>;
+ return <div className={'shell city-ui'+(dark?' theme-dark':'')}>
+  <aside className="sidebar">{nav}</aside>
+  <dialog className="city-drawer" ref={menu} aria-label="Πλοήγηση"><button className="button button-outline" onClick={()=>menu.current?.close()}>Κλείσιμο</button>{nav}</dialog>
+  <div className="page antialiased">
+   <header className="toolbar">
+    <button className="city-menu button-icon" aria-label="Μενού" onClick={()=>menu.current?.showModal()}><CitySymbol name="menu"/></button>
+    <Finder/>
+    <div className="toolbar-actions">
+     <a className="city-backstage" href="https://backstage.iluma.gr" target="_blank" rel="noopener noreferrer">BackStage ↗</a>
+     <button className="button-icon" onClick={toggle} aria-pressed={dark} aria-label="Σκούρο θέμα">{dark?'☀':'☾'}</button>
+     <details className="city-profile"><summary><span className="avatar">IL</span><span>ILUMA Digital Agency</span><CitySymbol name="chevron-down" size={16}/></summary>
+      <div className="grid gap-2"><Link className="nav-link" href="/security">Ασφάλεια · 2FA</Link>
+      <Link className="nav-link" href="/settings">Ρυθμίσεις</Link>
+      <a className="nav-link" href="https://backstage.iluma.gr" target="_blank" rel="noopener noreferrer">BackStage ↗</a>
+      <button className="button button-outline" onClick={()=>{void authClient.signOut().then(()=>window.location.assign('/login'))}}>Έξοδος</button></div>
+     </details>
+    </div>
+   </header>
+   <main className="canvas">
+    {!client&&<div className="headline"><div><h1>{label(current)}</h1>
+     {active==='home'&&<p suppressHydrationWarning>{new Intl.DateTimeFormat('el-GR',{dateStyle:'full',timeZone:'Europe/Athens'}).format(new Date())}</p>}
+     {!live&&<p>Προεπισκόπηση με ενδεικτικά δεδομένα</p>}</div>
+     {active==='home'&&<Link className="button button-outline" href="/projects"><CitySymbol name="notebook-pen"/>Συμφωνίες</Link>}
+    </div>}
+    {children}
+   </main>
+  </div>
+ </div>
+}

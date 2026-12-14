@@ -316,6 +316,10 @@ try {
   assert.equal(day.awaitingRenewals,1);
   assert.equal(day.leadsToCall,2);
   for (const amounts of day.collections) {
+    const daily=day.daily.filter(row=>row.currency===amounts.currency&&row.day.startsWith(day.today.slice(0,7)));
+    for (const key of ['nexi','bank','manual']) {
+      assert.equal(daily.reduce((sum,row)=>sum+BigInt(row[key]),0n), BigInt(amounts[key+'_month_cents']));
+    }
     assert.equal(BigInt(amounts.month_cents),BigInt(amounts.nexi_month_cents)+
       BigInt(amounts.bank_month_cents)+BigInt(amounts.manual_month_cents));
   }

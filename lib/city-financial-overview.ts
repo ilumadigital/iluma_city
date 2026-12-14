@@ -25,6 +25,7 @@ export type FinancialOverview = {
   totals:FinancialTotals[];
   forecast:Forecast[];
   collections:Collections[];
+  daily:{day:string;currency:FinancialCurrency;bank:string;nexi:string;manual:string}[];
   upcoming:Upcoming[];
   pendingTransfers:number;
   activeServices:number;
@@ -128,15 +129,19 @@ export async function readFinancialOverview(db:PoolClient,org:string,days:number
       JOIN city_crm.financial_changes f ON f.organization_id=n.organization_id AND f.idempotency_key=n.ledger_key
       WHERE n.organization_id=$1 AND n.operation_id IS NOT NULL AND f.action='collect'
     ),
-    monthly_sources AS (
-      SELECT p.currency,
+    daily_sources AS (
+      SELECT p.currency,p.received_on,
         sum(p.amount_cents) FILTER (WHERE n.payment_id IS NOT NULL) AS nexi_cents,
         sum(p.amount_cents) FILTER (WHERE n.payment_id IS NULL AND b.id IS NOT NULL) AS bank_cents,
         sum(p.amount_cents) FILTER (WHERE n.payment_id IS NULL AND b.id IS NULL) AS manual_cents
       FROM payments p CROSS JOIN dates
       LEFT JOIN nexi_payments n ON n.payment_id=p.id::text
       LEFT JOIN city_crm.financial_bank_submissions b ON b.organization_id=$1 AND b.payment_id=p.id AND b.state='confirmed'
-      WHERE p.received_on BETWEEN month_start AND today GROUP BY p.currency
+      WHERE p.received_on BETWEEN LEAST(month_start,today-6) AND today GROUP BY p.currency,p.received_on
+    ),
+    monthly_sources AS (
+      SELECT currency,sum(nexi_cents) AS nexi_cents,sum(bank_cents) AS bank_cents,sum(manual_cents) AS manual_cents
+      FROM daily_sources CROSS JOIN dates WHERE received_on>=month_start GROUP BY currency
     ),
     collections AS (
       SELECT p.currency,
@@ -167,6 +172,10 @@ export async function readFinancialOverview(db:PoolClient,org:string,days:number
     SELECT (SELECT today::text FROM dates) AS today,
       (SELECT start_on::text FROM calendar) AS "startsOn",
       (SELECT end_on::text FROM calendar) AS "endsOn",
+      COALESCE((SELECT jsonb_agg(jsonb_build_object(
+        'day',received_on::text,'currency',currency,'bank',coalesce(bank_cents,0)::text,
+        'nexi',coalesce(nexi_cents,0)::text,'manual',coalesce(manual_cents,0)::text
+      ) ORDER BY received_on,currency) FROM daily_sources),'[]') AS daily,
       COALESCE((SELECT jsonb_agg(f ORDER BY f.currency) FROM forecast f),'[]') AS forecast,
       COALESCE((SELECT jsonb_agg(report ORDER BY report.currency) FROM (
         SELECT c.*,COALESCE(m.nexi_cents,0)::text AS nexi_month_cents,COALESCE(m.bank_cents,0)::text AS bank_month_cents,

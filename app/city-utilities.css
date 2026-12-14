@@ -1,0 +1,12 @@
+/*! Tailwind CSS v2.2.19 | MIT | tailwindcss.com | Selected utilities */
+.city-ui .flex{display:flex}
+.city-ui .grid{display:grid}
+.city-ui .min-w-0{min-width:0}
+.city-ui .grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.city-ui .flex-wrap{flex-wrap:wrap}
+.city-ui .items-center{align-items:center}
+.city-ui .justify-between{justify-content:space-between}
+.city-ui .gap-2{gap:.5rem}
+.city-ui .gap-3{gap:.75rem}
+.city-ui .gap-4{gap:1rem}
+.city-ui .antialiased{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}

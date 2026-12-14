@@ -1,4 +1,5 @@
 import 'server-only';
+import { financialLogo } from './city-financial-logo';
 import { randomBytes } from 'node:crypto';
 import { centsInput, financialAmount, FinancialInputError } from './city-financial-fields';
 import { nexiSandboxAmountLimitCents } from './city-nexi-sandbox';
@@ -8,7 +9,7 @@ const headers = {
   'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store',
   'Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive',
   'X-Content-Type-Options':'nosniff',
-  'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+  'Content-Security-Policy':"default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 };
 
 export function paymentHtml(title:string, contents:string, status=200,
@@ -46,7 +47,17 @@ dl{margin:20px 0}dl div{display:flex;gap:12px;justify-content:space-between;bord
 .method{display:flex;align-items:center;justify-content:space-between;gap:14px;border:1px solid #ddd;border-radius:12px;padding:16px;color:#171717;text-decoration:none;margin:10px 0}.method:hover{border-color:#171717;background:#fafafa}.method strong,.method small{display:block}.method small{color:#555;font-size:.85rem;font-weight:400}.unavailable{background:#fafafa}.notice{border:1px solid #dedede;border-radius:12px;padding:16px;background:#fafafa;margin:18px 0}.notice p{margin:6px 0}
 .copy-row{display:flex;gap:8px;align-items:center}.copy-row input{flex:1}.copy-row button{padding:10px;font-size:.82rem;background:#fff;color:#171717;white-space:nowrap}.copy-row button:hover{background:#eee}.bank-details{display:grid;gap:12px;margin:20px 0}.footer{border-top:1px solid #e8e8e8;margin-top:30px;padding-top:16px;color:#555;text-align:center;font-size:.78rem}
 @media(max-width:390px){main{width:calc(100% - 20px);padding:16px}.copy-row button{padding:8px}.method{padding:12px}}
-</style></head><body><main><div class="header"><span class="brand">ILUMA.</span><span class="secure">SECURE PAYMENTS</span></div><h1>${escapeHtml(title)}</h1>${contents}<footer class="footer">ILUMA Digital Agency · iluma.gr</footer></main>${script}</body></html>`,{status,headers:{...headers,'Content-Security-Policy':csp,'Referrer-Policy':referrerPolicy}});
+
+body{background:#f5f7fb;color:#1b2233;font-size:15px}
+main{width:min(calc(100% - 24px),530px);border:1px solid #e6eaf0;box-shadow:0 12px 46px #2c436510;border-radius:24px;padding:clamp(20px,5vw,34px)}
+h1{font-size:clamp(24px,5vw,29px);font-weight:680}
+.amount-panel{background:#f1f5ff;border-radius:18px}.amount-large{font-size:clamp(27px,7vw,36px)}
+.secondary,.method strong{color:#3454ca}.method{border-color:#dbe3f4;border-radius:15px}.method:hover{border-color:#395ad7;background:#f6f8ff}
+button,.primary,a:not(.secondary):not(.method){background:#395ad7;border-color:#395ad7;border-radius:13px}
+button:hover,.primary:hover{background:#2c46ae}
+input,select,textarea{border-radius:12px;border-color:#ccd5e5;font-size:16px}
+.notice{background:#eff7f5;border:0;border-radius:15px;color:#195744}.header,.footer,dl div{border-color:#e6eaf0}.footer,.secure,.muted,.step{color:#58657a}.footer{overflow-wrap:anywhere}
+</style></head><body><main><div class="header"><img width="90" height="38" alt="ILUMA Digital Agency" src="data:image/png;base64,${financialLogo.toString('base64')}"><span class="secure">Ασφαλής πληρωμή</span></div><h1>${escapeHtml(title)}</h1>${contents}<footer class="footer">ILUMA Digital Agency · info@iluma.gr<br>Οικονομικές διευκρινίσεις · accounting@iluma.gr</footer></main>${script}</body></html>`,{status,headers:{...headers,'Content-Security-Policy':csp,'Referrer-Policy':referrerPolicy}});
 }
 
 export function cardAmountPreview(request: PaymentRequestView, submitted?: FormData, canStartSandbox=false, canSendSandboxReceipt=false) {

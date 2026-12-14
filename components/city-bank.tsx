@@ -70,11 +70,11 @@ export function CityBankAccounts() {
     {status&&<p role="status">{status}</p>}
     {data&&<>
       <p>Υποβολή καταθετηρίου PDF {data.uploadConfigured?'ενεργή':'ανενεργή'}.</p>
-      {data.accounts.length>0&&<div className="scroll-x"><table>
+      {data.accounts.length>0&&<div className="scroll-x"><table className="mobile-rows">
         <thead><tr><th>Τράπεζα</th><th>IBAN</th><th>Νόμισμα</th><th>Ενεργός</th></tr></thead>
         <tbody>{data.accounts.map(account=><tr key={account.id}>
-          <td>{account.name}<small>{account.beneficiary}</small></td><td>{account.iban}</td><td>{account.currency}</td>
-          <td><button type="button" className={button} disabled={busy} onClick={()=>void save(
+          <td data-label="Τράπεζα">{account.name}<small>{account.beneficiary}</small></td><td data-label="IBAN">{account.iban}</td><td data-label="Νόμισμα">{account.currency}</td>
+          <td data-label="Ενεργός"><button type="button" className={button} disabled={busy} onClick={()=>void save(
             {view:'accounts',action:'toggle',id:account.id,active:!account.active},'Ο λογαριασμός ενημερώθηκε.'
           )}>{account.active?'Απενεργοποίηση':'Ενεργοποίηση'}</button></td>
         </tr>)}</tbody>
@@ -125,7 +125,7 @@ export function CityBankSubmissions() {
             <label>Πραγματικό ποσό που πιστώθηκε ({review.submission.currency})<input name="amount" inputMode="decimal" required
               defaultValue={review.submission.declared_cents?centsInput(review.submission.declared_cents):''}
               placeholder="Ποσό από την τράπεζα" maxLength={20}/></label>
-            <label>Ημερομηνία είσπραξης<input type="date" name="receivedOn" defaultValue={review.submission.deposited_on??localDate()} required/></label>
+            <label>Ημερομηνία είσπραξης<input type="date" name="receivedOn" max={localDate()} defaultValue={review.submission.deposited_on??localDate()} required/></label>
             <label>Αναφορά τράπεζας<input name="reference" maxLength={160}/></label>
           </>}
           <label>{review.mode==='confirm'?'Σημείωση':'Αιτιολογία απόρριψης'}<textarea name="note" maxLength={1000} required={review.mode==='reject'}/></label>
@@ -138,24 +138,24 @@ export function CityBankSubmissions() {
     </form>}
     {!data&&!failure&&<p role="status">Ανάκτηση καταθετηρίων…</p>}
     {data&&data.submissions.length===0&&<p>Δεν υπάρχουν καταθετήρια.</p>}
-    {data&&data.submissions.length>0&&<div className="scroll-x"><table>
+    {data&&data.submissions.length>0&&<div className="scroll-x"><table className="mobile-rows">
       <thead><tr><th>Πελάτης και έργο</th><th>Δηλωθείσα κατάθεση</th><th>Υποβολή</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
       <tbody>{data.submissions.map(submission=><tr key={submission.id}>
-        <td><Link href={'/clients/'+submission.client_id}>{submission.client_name}</Link>
+        <td data-label="Πελάτης και έργο"><Link href={'/clients/'+submission.client_id}>{submission.client_name}</Link>
           <small>{submission.project_title} · {submission.label}</small></td>
-        <td>{submission.bank_name}{submission.declared_cents&&<small>{money(submission.declared_cents,submission.currency)}</small>}
+        <td data-label="Δηλωθείσα κατάθεση">{submission.bank_name}{submission.declared_cents&&<small>{money(submission.declared_cents,submission.currency)}</small>}
           {submission.deposited_on&&<small>{submission.deposited_on.split('-').reverse().join('/')}</small>}
           {submission.depositor&&<small>{submission.depositor}</small>}
           {submission.notes&&<small>{submission.notes}</small>}</td>
-        <td>{new Date(submission.created_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</td>
-        <td>{states[submission.state]}{submission.reviewed_at&&<small>{new Date(submission.reviewed_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</small>}
+        <td data-label="Υποβολή">{new Date(submission.created_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</td>
+        <td data-label="Κατάσταση">{states[submission.state]}{submission.reviewed_at&&<small>{new Date(submission.reviewed_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</small>}
           {submission.receipt_email_status&&<small>{deliveryLabels[submission.receipt_email_status]}</small>}
           {submission.reviewed_by&&<small>Ελεγκτής: {submission.reviewed_by}</small>}{submission.review_note&&<small>{submission.review_note}</small>}</td>
-        <td><div className="city-client-actions">
+        <td data-label="Ενέργειες"><div className="city-client-actions">
           <a className={button} href={url+'/'+submission.id}>Καταθετήριο PDF</a>
           {submission.receipt_id&&<a className={button} href={'/api/city/financial/documents/'+submission.receipt_id}>Απόδειξη PDF</a>}
           {submission.state==='pending'&&<>
-            <button type="button" className={button} disabled={busy} onClick={()=>setReview({submission,mode:'confirm'})}>Αποστολή απόδειξης</button>
+            <button type="button" className={button} disabled={busy} onClick={()=>setReview({submission,mode:'confirm'})}>Έλεγχος και απόδειξη</button>
             <button type="button" className={button} onClick={()=>setReview({submission,mode:'reject'})}>Απόρριψη</button>
           </>}
         </div></td>

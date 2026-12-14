@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import './auth.css';
-export const metadata: Metadata = {title:'ILUMA CITY — Secure CRM', description:'ILUMA Digital management platform; Phase 0 preview'};
+import './city-utilities.css';
+import './corporate.css';
+export const metadata: Metadata = {title:'ILUMA CITY — Secure CRM', description:'ILUMA Digital Agency · CRM'};
 export default function RootLayout({children}:{children:React.ReactNode}) {return <html lang="el"><body>{children}</body></html>}
