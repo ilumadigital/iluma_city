@@ -1,5 +1,5 @@
 import type { MydataInvoice, MydataPage } from './mydata-parser.ts';
-import { receiptCents } from './city-receipt-amounts.ts';
+import { receiptCents, receivedCents, type InvoiceReceipts } from './city-receipt-amounts.ts';
 
 export type BillingClient = { id: string; name: string; vat_country: string; vat_number: string };
 export type MydataSource = 'transmitted' | 'received';
@@ -153,6 +153,53 @@ export function isIssuedBy(row: MydataInvoice, issuer: string) {
 
 export function billingVatKey(country: string, vat: string) {
   return country + ':' + vat;
+}
+
+export function mydataReceivableBalance(invoice: PeriodInvoice, ledger: InvoiceReceipts | undefined, asOf:string) {
+  if (!isBillableInvoice(invoice) || !ledger || ledger.collectibleCents===null || ledger.creditReview) return null;
+  return BigInt(ledger.collectibleCents)-receivedCents(ledger.entries.filter(item=>item.received_on<=asOf));
+}
+
+type ClientReceivables = {
+  client: BillingClient;
+  balance: bigint;
+  openInvoices: number;
+  oldest: string | null;
+  aging: bigint[];
+  review: number;
+};
+
+export function summarizeClientReceivables(rows: PeriodInvoice[], issuer: string, asOf: string,
+  clientsByVat: ReadonlyMap<string,BillingClient>, receipts: Record<string,InvoiceReceipts>) {
+  const groups = new Map<string,ClientReceivables>();
+  let unmatched = 0;
+  const asOfMs = Date.parse(asOf+'T00:00:00Z');
+  for (const invoice of rows) {
+    if (invoice.issue_date>asOf || !isIssuedBy(invoice,issuer) || !isBillableInvoice(invoice)) continue;
+    const client = invoice.counterpart_country && invoice.counterpart_vat
+      ? clientsByVat.get(billingVatKey(invoice.counterpart_country,invoice.counterpart_vat)) : undefined;
+    if (!client) {
+      unmatched++;
+      continue;
+    }
+    const group = groups.get(client.id) ?? {
+      client,balance:BigInt(0),openInvoices:0,oldest:null,review:0,aging:Array<bigint>(4).fill(BigInt(0))
+    };
+    const remaining = mydataReceivableBalance(invoice,receipts[invoice.mark],asOf);
+    if (remaining===null || remaining<BigInt(0)) group.review++;
+    if (remaining!==null && remaining>BigInt(0)) {
+      group.balance += remaining;
+      group.openInvoices++;
+      if (group.oldest===null || invoice.issue_date<group.oldest) group.oldest=invoice.issue_date;
+      const days = (asOfMs-Date.parse(invoice.issue_date+'T00:00:00Z'))/86_400_000;
+      const bucket = Math.min(3,Math.floor(Math.max(0,days-1)/30));
+      group.aging[bucket] += remaining;
+    }
+    if (group.openInvoices || group.review) groups.set(client.id,group);
+  }
+  const clients = [...groups.values()].sort((a,b)=>a.balance===b.balance
+    ? a.client.name.localeCompare(b.client.name,'el') : a.balance>b.balance ? -1 : 1);
+  return {clients,unmatched};
 }
 
 export function summarizeBilledInvoices(rows: PeriodInvoice[]) {
