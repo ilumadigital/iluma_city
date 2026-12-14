@@ -72,42 +72,42 @@ function Summary({statement}:{statement:Statement}) {
 }
 
 function Documents({rows}:{rows:Statement['documents']}) {
-  return <table>
+  return <table className="mobile-rows">
     <thead><tr><th>Έκδοση</th><th>Παραστατικό</th><th>ΜΑΡΚ</th><th>Καθαρή</th><th>ΦΠΑ</th><th>Σύνολο</th>
       <th>Συμψηφισμός</th><th>Εισπράξεις</th><th>Υπόλοιπο</th></tr></thead>
     <tbody>{rows.map(row=>{
       const {invoice}=row;
       return <tr key={row.mark}>
-        <td>{greekDate(row.date)}</td><td>{row.label}
+        <td data-label="Έκδοση">{greekDate(row.date)}</td><td data-label="Παραστατικό">{row.label}
           {isCredit(invoice.invoice_type)&&<small>Πιστωτικό</small>}
           {invoice.cancelled_by_mark&&<small>Ακυρωμένο</small>}
           {row.review&&<small>Προς έλεγχο</small>}
-        </td><td>{row.mark}</td>
-        <td>{statementMoney(statementAmount(invoice.net))}</td>
-        <td>{statementMoney(statementAmount(invoice.vat))}</td>
-        <td><strong>{statementMoney(statementAmount(invoice.gross))}</strong></td>
-        <td>{row.credit ? statementMoney(row.credit) : '—'}</td>
-        <td>{row.paid ? statementMoney(row.paid) : '—'}</td>
-        <td>{row.remaining!==null&&row.remaining<BigInt(0)?'Πλεόνασμα '+statementMoney(-row.remaining):statementMoney(row.remaining)}</td>
+        </td><td data-label="ΜΑΡΚ">{row.mark}</td>
+        <td data-label="Καθαρή">{statementMoney(statementAmount(invoice.net))}</td>
+        <td data-label="ΦΠΑ">{statementMoney(statementAmount(invoice.vat))}</td>
+        <td data-label="Σύνολο"><strong>{statementMoney(statementAmount(invoice.gross))}</strong></td>
+        <td data-label="Συμψηφισμός">{row.credit ? statementMoney(row.credit) : '—'}</td>
+        <td data-label="Εισπράξεις">{row.paid ? statementMoney(row.paid) : '—'}</td>
+        <td data-label="Υπόλοιπο">{row.remaining!==null&&row.remaining<BigInt(0)?'Πλεόνασμα '+statementMoney(-row.remaining):statementMoney(row.remaining)}</td>
       </tr>;
     })}</tbody>
   </table>;
 }
 
 function Movements({rows}:{rows:Statement['movements']}) {
-  return <table>
+  return <table className="mobile-rows">
     <thead><tr><th>Ημερομηνία</th><th>Κίνηση</th><th>Παραστατικό</th><th>ΜΑΡΚ</th><th>Ποσό</th><th>Κατάσταση</th></tr></thead>
     <tbody>{rows.map(row=>{
       if (row.kind==='receipt') return <tr key={'receipt-'+row.id}>
-        <td>{greekDate(row.date)}</td><td>{row.batch_id?'Κοινή είσπραξη':'Είσπραξη'}</td><td>{row.label??'—'}</td>
-        <td>{row.mark}</td><td>{statementMoney(BigInt(row.cents))}</td>
-        <td>{row.voided?'Ακυρωμένη':row.future?'Μελλοντική ημερομηνία':!row.label?'Προς έλεγχο':'Καταχωρισμένη'}</td>
+        <td data-label="Ημερομηνία">{greekDate(row.date)}</td><td data-label="Κίνηση">{row.batch_id?'Κοινή είσπραξη':'Είσπραξη'}</td><td data-label="Παραστατικό">{row.label??'—'}</td>
+        <td data-label="ΜΑΡΚ">{row.mark}</td><td data-label="Ποσό">{statementMoney(BigInt(row.cents))}</td>
+        <td data-label="Κατάσταση">{row.voided?'Ακυρωμένη':row.future?'Μελλοντική ημερομηνία':!row.label?'Προς έλεγχο':'Καταχωρισμένη'}</td>
       </tr>;
       const {invoice}=row;
       return <tr key={'document-'+row.mark}>
-        <td>{greekDate(row.date)}</td><td>{isCredit(invoice.invoice_type)?'Πιστωτικό':isBillableInvoice(invoice)?'Τιμολόγιο':'Παραστατικό'}</td>
-        <td>{row.label}</td><td>{row.mark}</td><td>{statementMoney(statementAmount(invoice.gross))}</td>
-        <td>{invoice.cancelled_by_mark?'Ακυρωμένο':row.review?'Προς έλεγχο':'Εκδόθηκε'}</td>
+        <td data-label="Ημερομηνία">{greekDate(row.date)}</td><td data-label="Κίνηση">{isCredit(invoice.invoice_type)?'Πιστωτικό':isBillableInvoice(invoice)?'Τιμολόγιο':'Παραστατικό'}</td>
+        <td data-label="Παραστατικό">{row.label}</td><td data-label="ΜΑΡΚ">{row.mark}</td><td data-label="Ποσό">{statementMoney(statementAmount(invoice.gross))}</td>
+        <td data-label="Κατάσταση">{invoice.cancelled_by_mark?'Ακυρωμένο':row.review?'Προς έλεγχο':'Εκδόθηκε'}</td>
       </tr>;
     })}</tbody>
   </table>;
@@ -187,7 +187,7 @@ export function CityClientPage({id,initialView}:{id:string;initialView?:string})
           </div>}
         </header>
         <section className="panel"><div className="panel-body">
-          {(profile.financeAvailable||profile.agreementsAvailable)&&<div role="group" aria-label="Προβολή καρτέλας" className="city-client-actions">
+          {(profile.financeAvailable||profile.agreementsAvailable)&&<div role="group" aria-label="Προβολή καρτέλας" className="city-client-actions city-tabs">
             {Object.entries(tabs).filter(([key])=>key==='details'||(internalFinanceTabs.includes(key as Tab)
               ?profile.agreementsAvailable:profile.financeAvailable)).map(([key,label])=><button type="button" key={key}
               className={'button '+(tab===key?'button-green':'button-outline')} aria-pressed={tab===key}
