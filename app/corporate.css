@@ -781,3 +781,12 @@
     display: none;
   }
 }
+
+@media print {
+ .city-ui:has(.city-year) :is(.no-print,button,aside,nav,.toolbar,.footnote) {display:none!important}
+ .city-ui:has(.city-year), .city-ui:has(.city-year) .canvas {display:block;width:100%;margin:0;padding:0;color:black;background:white}
+ .city-year .scroll-x {overflow:visible}
+ .city-year table {min-width:0;width:100%;font-size:9pt}
+ .city-year td,.city-year th {white-space:normal;padding:4px}
+ .city-year tr {break-inside:avoid}
+}

@@ -287,3 +287,11 @@ console.log('PASS: aging boundaries and CSV currency, period, review and spreads
 const {mydataReceivableBalance}=await import('../lib/mydata-client-matches.ts');
 assert.equal(mydataReceivableBalance(charged,ledger('1000',[payment('500')]),'2026-11-30'),500n+500n);
 assert.equal(mydataReceivableBalance(charged,ledger('1000',[payment('500')]),'2026-12-01'),500n);
+const linkedStatement=(await import('../lib/city-client-statement.ts')).buildClientStatement({
+ invoices:[],asOf:'2026-12-10',issuerVat:null,complete:true,notice:null,
+ receipts:[{...payment('500'),invoice_mark:'31',financial_payment_id:'city1'}],
+ city:[{id:'city1',category:'payment',kind:'city',date:'2026-12-01',cents:'900',currency:'EUR',mark:'31'}]
+});
+assert.equal(linkedStatement.movements.length,1);
+assert.equal(linkedStatement.movements[0].cents,'900');
+assert.equal(linkedStatement.received,500n);

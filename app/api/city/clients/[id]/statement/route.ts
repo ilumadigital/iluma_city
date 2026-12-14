@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
+import {clientTimeline} from '@/lib/city-financial-timeline';
 import { readClientReceipts } from '@/lib/city-invoice-receipts';
 import { fetchMydataPage } from '@/lib/city-mydata';
 import { getVerifiedCityUserId } from '@/lib/city-session';
@@ -23,7 +24,7 @@ export async function GET(req:NextRequest,context:{params:Promise<{id:string}>})
     if (!userId) return json({error:'Απαιτείται σύνδεση.'},401);
     const {id}=await context.params;
     if (!clientIdPattern.test(id)) return json({error:'Μη έγκυρος πελάτης.'},400);
-    const {org,billing,encrypted,receipts}=await withCityTenant(userId,req.headers.get('x-city-organization-id'),'read',
+    const {org,billing,encrypted,receipts,city}=await withCityTenant(userId,req.headers.get('x-city-organization-id'),'read',
       async (db,org,role)=>{
         if (role!=='owner' && role!=='admin') throw new CityAccessError(403,'Απαιτείται πρόσβαση Owner/Admin.');
         const {rows:[billing]}=await db.query<{vat_country:string|null;vat_number:string|null}>(
@@ -36,10 +37,10 @@ export async function GET(req:NextRequest,context:{params:Promise<{id:string}>})
           "SELECT encrypted_payload FROM city_crm.integration_credentials WHERE organization_id=$1 AND provider='mydata'",[org]
         );
         const receipts=(await readClientReceipts(db,org,id)).map(({client_id:_,...receipt})=>receipt);
-        return {org,billing,encrypted:credentials?.encrypted_payload,receipts};
+        return {org,billing,encrypted:credentials?.encrypted_payload,receipts,city:await clientTimeline(db,org,id)};
       });
     const data:ClientStatement={
-      invoices:[],receipts,asOf:athensDate.format(new Date()),issuerVat:null,complete:false,notice:null
+      invoices:[],receipts,city,asOf:athensDate.format(new Date()),issuerVat:null,complete:false,notice:null
     };
     const {vat_country,vat_number}=billing;
     if (!vat_country || !vat_number)

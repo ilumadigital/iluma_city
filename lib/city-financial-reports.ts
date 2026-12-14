@@ -46,3 +46,22 @@ export async function readReport(db:PoolClient,org:string,mode:'remaining'|'year
   ORDER BY r.due_on NULLS LAST,c.name,r.id LIMIT 41 OFFSET $2`,[org,offset,overdue]);
  return {...empty,balances:rows.slice(0,40),more:rows.length>40};
 }
+
+export type CostRow={id:string;kind:'expense'|'target';title:string;booked_on:string;currency:string;cents:string};
+export async function costReport(db:PoolClient,org:string,year:number){
+ const costs=(await db.query<CostRow>(`SELECT id,kind,title,booked_on::text,currency,amount_cents::text cents
+ FROM city_crm.financial_costs WHERE organization_id=$1 AND booked_on>=make_date($2,1,1)
+ AND booked_on<make_date($2+1,1,1) AND voided_at IS NULL ORDER BY booked_on DESC,created_at DESC`,[org,year])).rows;
+ const previous=await readReport(db,org,'year',year-1,0,false);
+ const services=(await db.query<{name:string;title:string;kind:string;month:number;currency:string;paid:string;due:string;renewed:boolean}>(`
+ SELECT c.name,s.title,s.kind,extract(month FROM b.due_on)::int AS month,r.currency,
+ COALESCE((SELECT sum(x.amount_cents) FROM city_crm.financial_allocations x WHERE x.organization_id=r.organization_id
+ AND x.receivable_id=r.id AND NOT EXISTS (SELECT 1 FROM city_crm.financial_payments p WHERE p.organization_id=x.organization_id AND p.reversed_payment_id=x.payment_id)),0)::text AS paid,
+ r.amount_cents::text AS due,b.renewed_at IS NOT NULL AS renewed
+ FROM city_crm.financial_billing_cycles b JOIN city_crm.financial_subscriptions s ON s.organization_id=b.organization_id AND s.id=b.subscription_id
+ JOIN city_crm.clients c ON c.organization_id=s.organization_id AND c.id=s.client_id
+ JOIN city_crm.financial_receivables r ON r.organization_id=b.organization_id AND r.agreement_id=b.agreement_id
+ WHERE b.organization_id=$1 AND b.due_on>=make_date($2,1,1) AND b.due_on<make_date($2+1,1,1)
+ ORDER BY c.name,s.title,b.due_on`,[org,year])).rows;
+ return {costs,previous:previous.months,services};
+}

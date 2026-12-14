@@ -62,7 +62,7 @@ function Summary({statement}:{statement:Statement}) {
   return <>
     <dl className="city-statement-totals">
       <div><dt>Τιμολογήθηκε μετά τα πιστωτικά</dt><dd>{statementMoney(statement.billed)}</dd></div>
-      <div><dt>Καταχωρισμένες εισπράξεις</dt><dd>{statementMoney(statement.received)}</dd></div>
+      <div><dt>Εισπράξεις σε τιμολόγια</dt><dd>{statementMoney(statement.received)}</dd></div>
       <div><dt>{statement.review?'Υπόλοιπο ελεγμένων τιμολογίων':'Υπόλοιπο'}</dt><dd>{statementMoney(statement.outstanding)}</dd></div>
     </dl>
     {statement.review>0&&<p role="status">Προς έλεγχο {statement.review} ΜΑΡΚ.
@@ -98,6 +98,13 @@ function Movements({rows}:{rows:Statement['movements']}) {
   return <table className="mobile-rows">
     <thead><tr><th>Ημερομηνία</th><th>Κίνηση</th><th>Παραστατικό</th><th>ΜΑΡΚ</th><th>Ποσό</th><th>Κατάσταση</th></tr></thead>
     <tbody>{rows.map(row=>{
+      if(row.kind==='city')return <tr key={row.category+row.id}>
+        <td data-label="Ημερομηνία">{greekDate(row.date)}</td>
+        <td data-label="Κίνηση">{{payment:'Είσπραξη CITY',reversal:'Αντιλογισμός',request:'Αίτημα',planned:'Προγραμματισμένη δόση'}[row.category]}</td>
+        <td data-label="Παραστατικό">{row.label}</td><td data-label="ΜΑΡΚ">{row.mark||'—'}</td>
+        <td data-label="Ποσό">{statementMoney(BigInt(row.cents),row.currency)}</td>
+        <td data-label="Κατάσταση">{row.remaining!==null?(row.remaining==='0'?'Εξοφλήθηκε':'Υπόλοιπο '+statementMoney(BigInt(row.remaining),row.currency))+(row.due?' · Λήξη '+greekDate(row.due):''):'Καταχωρίστηκε'}</td>
+      </tr>;
       if (row.kind==='receipt') return <tr key={'receipt-'+row.id}>
         <td data-label="Ημερομηνία">{greekDate(row.date)}</td><td data-label="Κίνηση">{row.batch_id?'Κοινή είσπραξη':'Είσπραξη'}</td><td data-label="Παραστατικό">{row.label??'—'}</td>
         <td data-label="ΜΑΡΚ">{row.mark}</td><td data-label="Ποσό">{statementMoney(BigInt(row.cents))}</td>
@@ -123,8 +130,8 @@ function PrintStatement({profile,data,statement}:{profile:ClientProfile;data:Cli
       {client.billing_address&&' · '+client.billing_address}</p>
     <p>Κινήσεις έως {greekDate(data.asOf)}</p>
     <Summary statement={statement}/>
-    <Movements rows={statement.movements.filter(row=>row.kind!=='receipt'||!row.future).slice().reverse()}/>
-    <p>Πηγή παραστατικών myDATA · Εισπράξεις από τις καταχωρίσεις στο ILUMA CITY.</p>
+    <Movements rows={statement.movements.filter(row=>row.date<=data.asOf||row.kind==='city'&&row.category==='planned').slice().reverse()}/>
+    <p>Τα σύνολα αφορούν τιμολόγια myDATA. Τα αιτήματα CITY και οι προγραμματισμένες δόσεις εμφανίζονται για ενημέρωση. Οι συνδεδεμένες εισπράξεις εμφανίζονται μία φορά.</p>
   </section>;
 }
 
@@ -208,6 +215,7 @@ export function CityClientPage({id,initialView}:{id:string;initialView?:string})
             {!data&&!financeError&&<p role="status">Ανάκτηση κινήσεων πελάτη…</p>}
             {statement&&<>
               <Summary statement={statement}/>
+              {tab==='movements'&&<p>Τα σύνολα αφορούν τιμολόγια. Οι εισπράξεις CITY εμφανίζονται μία φορά με τα συνδεδεμένα ΜΑΡΚ. Μην αθροίζεις αιτήματα και τιμολόγια.</p>}
               <div className="scroll-x">
                 {rows.length>0&&(financeTab==='documents'?<Documents rows={statement.documents.slice(0,limit)}/>:
                   <Movements rows={statement[financeTab].slice(0,limit)}/>)}
