@@ -7,7 +7,7 @@
 Άνοιξε Bash σε υπολογιστή που έχει πρόσβαση στο ιδιωτικό GitHub repository και τρέξε:
 
 ```bash
-git clone --branch codex/city-financial-operations --single-branch https://github.com/ilumadigital/iluma_city.git iluma-city-staging
+git clone --branch main --single-branch https://github.com/ilumadigital/iluma_city.git iluma-city-staging
 cd iluma-city-staging
 bash scripts/city-staging.sh start
 ```
