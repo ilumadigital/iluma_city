@@ -56,7 +56,7 @@ async function readPaymentRequest(db: PoolClient,org: string,id: string,lookup: 
     FROM city_crm.financial_payment_requests rq
     JOIN city_crm.financial_receivables r ON r.organization_id=rq.organization_id AND r.id=rq.receivable_id
     JOIN city_crm.financial_documents d ON d.organization_id=rq.organization_id AND d.request_id=rq.id
-    WHERE rq.organization_id=$1 AND ${match}
+    WHERE rq.organization_id=$1 AND NOT EXISTS(SELECT 1 FROM city_crm.collection_holds h WHERE h.organization_id=rq.organization_id AND h.request_id=rq.id AND h.restored_at IS NULL) AND ${match}
   `,[org,id]);
   return row??null;
 }

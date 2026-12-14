@@ -25,6 +25,7 @@ export type FinancialAgreement = {
 };
 
 export type FinancialReceivable = {
+  held:boolean;
   id: string;
   agreement_id: string;
   ordinal: number;

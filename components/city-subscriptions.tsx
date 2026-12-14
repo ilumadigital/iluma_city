@@ -40,6 +40,7 @@ function statusLabel(s:Subscription) {
 
 export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';client?:Customer}) {
   const [campaign,setCampaign]=useState(false);
+  const [filter,chooseFilter]=useState('all');
   const [offset,setOffset] = useState(0);
   const [page,setPage] = useState<SubscriptionPage|null>(null);
   const [refresh,setRefresh] = useState(0);
@@ -52,18 +53,18 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
   const retry=useRef<string|null>(null);
   useEffect(()=>{
     const controller=new AbortController();
-    const params=new URLSearchParams({mode,offset:String(offset)});
+    const params=new URLSearchParams({mode,filter,offset:String(offset)});
     if (client) params.set('client',client.id);
     setPage(null);setError('');
     void fetch(path+'?'+params,{cache:'no-store',signal:controller.signal})
       .then(async response=>{
         const result=await response.json();
         if (!response.ok) throw new Error(result.error||'Η ανάκτηση απέτυχε.');
-        setPage(result);
+        if(!controller.signal.aborted)setPage(result);
       })
       .catch(issue=>{if (!controller.signal.aborted) setError(issue.message);});
     return ()=>controller.abort();
-  },[mode,offset,refresh,client?.id]);
+  },[mode,filter,offset,refresh,client?.id]);
 
   async function save(values:Record<string,unknown>,message:string) {
     if (busy) return false;
@@ -103,6 +104,11 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
     <div className="panel-body city-financial">
       {error&&<p role="alert">{error}</p>}
       {notice&&<p role="status">{notice}</p>}
+      <div className="city-client-actions"><label>Προβολή <select value={filter} onChange={e=>{chooseFilter(e.target.value);setOffset(0)}}>
+      <option value="all">Όλες</option><option value="soon">Λήξη σε 30 ημέρες</option><option value="late">Έχουν λήξει</option>
+      <option value="paused">Σε παύση</option><option value="lost">Ακυρωμένες / Χαμένες</option>
+      {mode==='renewals'&&<option value="renewed">Ανανεωμένες</option>}</select></label>
+      <Link href="/year" className={outline}>Ετήσια ανάλυση</Link></div>
       {page&&<div><button type="button" className="button button-green" onClick={()=>{setCreate(value=>!value);setRenew(null);setCampaign(false);}}>
         {create?'Κλείσιμο':'Νέα υπηρεσία'}</button></div>}
       {create&&<form onSubmit={add}>
@@ -171,10 +177,16 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
           <td><div className="city-client-actions">
             {s.last_document_id&&<a href={'/api/city/financial/documents/'+s.last_document_id} className={outline}>Προτιμολόγιο PDF</a>}
             {awaitingRenewal(s)&&<button type="button" className={outline} onClick={()=>{setCreate(false);setRenew(s);}}>Καταχώριση ανανέωσης</button>}
+            {s.state==='cancelled'&&<button type="button" className={outline} disabled={busy} onClick={()=>{
+              if(confirm('Επαναφορά σε παύση για έλεγχο των ημερομηνιών; Δεν θα αποσταλούν ειδοποιήσεις μέχρι τη συνέχιση.'))
+                void save({action:'restore',id:s.id,version:s.version},'Η υπηρεσία επανήλθε σε παύση.');
+            }}>Επαναφορά σε παύση</button>}
             {s.state!=='cancelled'&&<>
-              <button type="button" className={outline} disabled={busy} onClick={()=>void save(
+              <button type="button" className={outline} disabled={busy} onClick={()=>{
+                if(s.state==='paused'&&!confirm('Ενεργοποίηση χρεώσεων και ειδοποιήσεων από την επόμενη πληρωμή '+dateLabel(s.next_due_on)+';'))return;
+                void save(
                 {action:'state',id:s.id,version:s.version,state:s.state==='paused'?'active':'paused'},'Η κατάσταση ενημερώθηκε.'
-              )}>{s.state==='paused'?'Συνέχιση':'Παύση'}</button>
+              )}}>{s.state==='paused'?'Συνέχιση':'Παύση'}</button>
               <button type="button" className={outline} disabled={busy} onClick={()=>{
                 if (window.confirm('Να ακυρωθούν οι μελλοντικοί κύκλοι και ειδοποιήσεις για την υπηρεσία;'))
                   void save({action:'state',id:s.id,version:s.version,state:'cancelled'},'Η υπηρεσία ακυρώθηκε.');

@@ -31,7 +31,7 @@ export async function GET(req:NextRequest) {
     const clientId=client===null?null:financialId(client);
     if (!['monthly','renewals'].includes(mode)||!/^\d{1,6}$/.test(offset)) throw new FinancialInputError('Μη έγκυρη προβολή.');
     return json(await withCityTenant(actor,req.headers.get('x-city-organization-id'),'finance',
-      (db,org)=>listSubscriptions(db,org,mode,Number(offset),clientId)));
+      (db,org)=>listSubscriptions(db,org,mode,Number(offset),clientId,req.nextUrl.searchParams.get('filter')||'all')));
   } catch (issue) { return failure(issue); }
 }
 

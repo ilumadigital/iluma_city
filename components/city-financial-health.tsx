@@ -11,7 +11,7 @@ type Health={
 };
 const states={scheduled:'Προγραμματισμένο',ready:'Έτοιμο',processing:'Σε εξέλιξη',failed:'Αποτυχία',sent:'Εστάλη',suppressed:'Παραλείφθηκε'};
 const reasons:Record<string,string>={
-  request_closed:'Κλειστό αίτημα',service_cancelled:'Ακυρωμένη υπηρεσία',superseded:'Νεότερη ειδοποίηση',
+  collection_hold:'Επισφαλής οφειλή',request_closed:'Κλειστό αίτημα',service_cancelled:'Ακυρωμένη υπηρεσία',superseded:'Νεότερη ειδοποίηση',
   old_cycle:'Παλαιός κύκλος',link_inactive:'Ανενεργός σύνδεσμος',delivery_paused:'Παύση αποστολής',
   portal_unconfigured:'Δεν έχει ρυθμιστεί η πύλη',payment_reversed:'Αντιλογισμός',retry_window_closed:'Έληξε το διάστημα επανάληψης',
   delivery_context_changed:'Άλλαξαν τα στοιχεία αποστολής',delivery_error:'Σφάλμα αποστολής'

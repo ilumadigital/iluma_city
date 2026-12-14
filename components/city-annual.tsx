@@ -70,7 +70,19 @@ export function CityAnnual({data,year,reload}:{data:AnnualData;year:number;reloa
      <td data-label="Πιστωτικό">{money(r.credit)}</td></tr>)}</tbody></table></div>
    </article>;
   })}
-  {data.services.length>0&&<><h3>Χρεώσεις συνδρομών και ανανεώσεων</h3>
+  {data.services.length>0&&<><h3>Ετήσιος πίνακας ανά υπηρεσία</h3>
+   <p>Οι στήλες δείχνουν εισπράξεις ανά μήνα χρέωσης, ακόμη και αν η πληρωμή έγινε αργότερα. Το περιθώριο υπολογίζεται από τη χρέωση προ ΦΠΑ μείον το δηλωμένο εσωτερικό κόστος κάθε κύκλου. Κενό κόστος δεν θεωρείται μηδενικό.</p>
+   <div className="scroll-x"><table><thead><tr><th>Πελάτης και υπηρεσία</th>
+    {Array.from({length:12},(_,i)=><th key={i}>{i+1}</th>)}<th>Κόστος</th><th>Περιθώριο</th></tr></thead><tbody>
+    {Array.from(new Set(data.services.map(s=>s.service_id))).map(id=>{
+     const entries=data.services.filter(s=>s.service_id===id);
+     const first=entries[0],cost=first.cost===null?null:sum(entries.map(r=>r.cost!));
+     const money=(amount:bigint|null)=>statementMoney(amount,first.currency);
+     return <tr key={id}><td>{first.name} · {first.title}</td>
+      {Array.from({length:12},(_,i)=>{const month=entries.filter(s=>s.month===i+1);return <td key={i}>{month.length?money(sum(month.map(r=>r.paid))):'—'}</td>})}
+      <td>{money(cost)}</td><td>{money(cost===null?null:sum(entries.map(r=>r.net))-cost)}</td></tr>
+    })}</tbody></table></div>
+   <h3>Χρεώσεις συνδρομών και ανανεώσεων</h3>
    <div className="scroll-x"><table><thead><tr><th>Πελάτης</th><th>Υπηρεσία</th><th>Μήνας χρέωσης</th><th>Ποσό</th><th>Εισπράχθηκε</th><th>Ανανέωση</th></tr></thead>
    <tbody>{data.services.map((s,i)=><tr key={i}><td>{s.name}</td><td>{s.title}</td><td>{monthName(s.month)}</td><td>{statementMoney(BigInt(s.due),s.currency)}</td><td>{statementMoney(BigInt(s.paid),s.currency)}</td><td>{s.kind==='recurring'?'—':s.renewed?'Ολοκληρώθηκε':'Εκκρεμεί'}</td></tr>)}</tbody></table></div></>}
   {data.costs.length>0&&<><h3>Ανάλυση εξόδων και στόχων</h3>

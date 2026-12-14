@@ -82,7 +82,7 @@ export async function readMailActivity(db:PoolClient,org:string,offset:number,on
     CASE WHEN q.finished_as IS NULL THEN q.next_attempt_at ELSE q.sent_at END AS at,
     CASE WHEN q.last_error IN ('request_closed','service_cancelled','superseded','old_cycle',
       'link_inactive','delivery_paused','portal_unconfigured','payment_reversed','retry_window_closed',
-      'delivery_context_changed') THEN q.last_error WHEN q.last_error IS NOT NULL THEN 'delivery_error' END AS reason
+      'delivery_context_changed','collection_hold') THEN q.last_error WHEN q.last_error IS NOT NULL THEN 'delivery_error' END AS reason
   FROM city_crm.financial_email_queue q JOIN city_crm.financial_documents d
     ON d.organization_id=q.organization_id AND d.id=q.document_id
   WHERE q.organization_id=$1 AND (NOT $2::boolean OR q.finished_as='failed')
