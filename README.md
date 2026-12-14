@@ -1,23 +1,14 @@
-# ILUMA CITY · CRM Foundation + Independent Auth/2FA
+# ILUMA CITY
 
-**Destination:** `city.iluma.gr` — not yet live.
+Το City συνδέει leads, πελάτες, συμφωνίες, εισπράξεις, έγγραφα και ανανεώσεις. Ο κώδικας στο `main` και η έκδοση που εξυπηρετεί το `city.iluma.gr` μπορεί να διαφέρουν. Η δημοσίευση γίνεται με ξεχωριστή χειροκίνητη εκτέλεση του [CITY production release](.github/workflows/city-deploy.yml).
 
-**Purpose:** Original ILUMA visual shell for the 12 Advon-inspired business modules **excluding Chats**. The customer communication system remains **BackStage**. All preview fixtures are fictional.
+## Ξεκίνημα
 
-## What works now
-- Next.js App Router frontend with 12 navigable modules.
-- Original black-and-white UI with responsive layout and dark-mode toggle.
-- UI-only drag/drop Board, session-only Quick Log counts, session-only To Do completion.
-- Read-only server inventory script and starter schema draft.
-
-## New auth/2FA foundation (branch: `feat/city-auth-totp`)
-- Separate CITY credentials, Better Auth + PostgreSQL, closed signup, login, 2FA TOTP enrollment/verification and recovery codes, authentication gates.
-- UI session guard plus one example authenticated server API. The CITY app does **not** use Keycloak.
-- **Not yet live or verified end-to-end against a CITY PostgreSQL.** See `docs/CITY_AUTH_2FA_GR.md` for local setup.
-
-## Not built yet
-- Durable CRM CRUD and per-organization server authorization, full user management/invitations, authentication integration tests against a real CITY DB, reporting/integrations and public deployment.
-- Do **not** deploy publicly until these prerequisites are done.
+- Για δοκιμές με συνθετικά στοιχεία, PostgreSQL, Chrome και Mailpit ακολούθησε τις [οδηγίες απομονωμένου staging](docs/CITY_STAGING_GR.md). Η αυτοματοποιημένη δοκιμή Chrome εκτελείται στο GitHub Actions.
+- Για τη ροή εργασίας, τις ρυθμίσεις, τις 17 δοκιμές αποδοχής και τις εξωτερικές εκκρεμότητες δες την [κατάσταση του Phase 2](docs/CITY_PHASE2_STATUS_GR.md).
+- Η [οικονομική διαχείριση](docs/CITY_FINANCIAL_OPERATIONS_GR.md) καλύπτει δόσεις, PDF, τραπεζικές καταθέσεις, την πύλη πληρωμών, τη Nexi και τον worker.
+- Το [API για leads](docs/CITY_WEBSITE_LEADS_API_GR.md) απαιτεί υπογεγραμμένες υποβολές από τον server του website. Η [διασύνδεση Backstage](docs/CITY_BACKSTAGE_INTEGRATION_PLAN_GR.md) παραμένει σχέδιο διασύνδεσης.
+- Η εφαρμογή χρησιμοποιεί Next.js App Router, Better Auth με TOTP και ξεχωριστή PostgreSQL με περιορισμούς ανά οργανισμό και ρόλο. Η ροή τιμολογίων myDATA είναι μόνο για ανάγνωση. Η κατανομή μιας είσπραξης σε τιμολόγιο καταγράφεται στο City.
 
 ## Local development
 ```bash
@@ -47,9 +38,10 @@ Review/redact the output before sharing. This script does not change services.
 - `db/0001_city_core.sql` – draft database schema. **Never execute on existing Finance DB.**
 - `docs/CITY_AUTH_2FA_GR.md` – new CITY authentication and TOTP local setup and reversible Finance retirement.
 
-## Infrastructure plan
-- Existing Debian 13 Hetzner host and Nginx; own CITY PostgreSQL and embedded Better Auth/TOTP in Next.js, **no Keycloak**. Production host RAM sizing and deployment remain gated.
-- The previous `ILUMA CORE` Recovery Kit concerns **legacy Finance** and should not be executed without dependency review. This starter is named `ILUMA CITY` exclusively.
+## Όρια εγκατάστασης
 
-## License / source
-The UI/code here is original; the third-party Advon app serves as a functional reference, not a repository to copy from.
+Κράτησε ανεξάρτητη τη βάση του CITY από το παλαιό Finance. Το αρχικό schema `db/0001_city_core.sql` είναι προσχέδιο. Το release workflow χρησιμοποιεί τις αριθμημένες migrations του `db/migrations/`. Το παλιό Recovery Kit του ILUMA CORE αφορά διαφορετική εγκατάσταση. Διατήρησε την προστασία του διαχειριστικού περιβάλλοντος και τη χωριστή έγκριση για παραγωγικές λειτουργίες.
+
+## Πηγές και άδειες
+
+Το Advon χρησιμοποιήθηκε ως αναφορά λειτουργικότητας. Οι άδειες γραμματοσειράς, εικονιδίων και CSS του εταιρικού περιβάλλοντος βρίσκονται στο [CORPORATE_LICENSES.txt](docs/CORPORATE_LICENSES.txt).
