@@ -197,6 +197,8 @@ assert.match(pendingBody,/Καταθετήριο σε αναμονή επιβε�
 assert.ok(!pendingBody.includes('?step=banks'),'Do not encourage duplicate submissions');
 const pendingUpload=await fetch(first.payment_url+'?step=upload&bank='+bankId);
 assert.equal(pendingUpload.status,409);
+assert.equal((await fetch(first.payment_url+'?step=card')).status,409);
+assert.ok(!pendingBody.includes('?step=card'));
 const bankPath = '/api/city/financial/bank';
 const {submissions} = await (await call(bankPath)).json();
 assert.equal(submissions.length,1);
@@ -220,3 +222,8 @@ const receiptPdf = await call(receiptPath);
 assert.equal(Buffer.from(await receiptPdf.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
 await expectMail('Απόδειξη είσπραξης ','collection-receipt.pdf',receiptPath);
 console.log('PASS staging 2FA, Mailpit, scanned proof, pending balance, confirmation and receipt');
+
+if(process.env.GITHUB_ACTIONS==='true'){
+ const {checkLayouts}=await import('./city-layout-check.mjs');
+ await checkLayouts({origin,clientId,cookies,payment:first.payment_url});
+}

@@ -1,3 +1,4 @@
+import { lockPaymentChoice } from './city-payment-links';
 import 'server-only';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -26,7 +27,8 @@ export async function beginNexiPayment(config:NexiCheckoutConfig,nonce:string,su
         !nexiCheckoutIncludes(config,request.id))
       throw new CityAccessError(404,'Το αίτημα δεν είναι διαθέσιμο.');
     const orderId='CL'+createHash('sha256').update(JSON.stringify([org,request.requestId,submission])).digest('hex').slice(0,24);
-    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[org+':nexi:'+request.requestId]);
+    if ((await lockPaymentChoice(db,org,request.requestId)).bank)
+      throw new CityAccessError(409,'Εκκρεμεί έλεγχος του καταθετηρίου σας. Περιμένετε την επιβεβαίωση πριν ξεκινήσετε πληρωμή με κάρτα.');
     const active=await readPublicRequest(db,org,nonce);
     if (!active || BigInt(active.snapshot.amountCents)<=BigInt(active.paidCents))
       throw new CityAccessError(409,'Το αίτημα έχει εξοφληθεί ή έχει λήξει.');

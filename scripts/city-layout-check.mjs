@@ -1,0 +1,79 @@
+// Use the hosted runner's Chrome and the short-lived, authenticated staging session.
+// The pipe is private to this process. No network debugging port, cookies or screenshots in logs.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {once} from 'node:events';
+
+export async function checkLayouts({origin,clientId,cookies,payment}){
+ assert.equal(origin,'http://127.0.0.1:3316');
+ assert.equal(new URL(payment).origin,origin);
+ const profile=await mkdtemp(join(tmpdir(),'city-chrome-'));
+ const chrome=spawn('google-chrome',['--headless','--disable-gpu','--no-first-run',
+  '--disable-background-networking','--user-data-dir='+profile,'--remote-debugging-pipe','about:blank'],
+  {stdio:['ignore','ignore','ignore','pipe','pipe']});
+ let serial=0,buffer='',sessionId;
+ const calls=new Map();
+ chrome.stdio[4].setEncoding('utf8');
+ chrome.stdio[4].on('data',data=>{
+  const messages=(buffer+data).split('\0'); buffer=messages.pop();
+  for(const raw of messages){
+   if(!raw)continue;
+   const reply=JSON.parse(raw);
+   calls.get(reply.id)?.(reply);
+  }
+ });
+ function send(method,params={}){
+  return new Promise((resolve,reject)=>{
+   const id=++serial;
+   const timer=setTimeout(()=>reject(Error(method+' timeout')),15000);
+   calls.set(id,reply=>{
+    clearTimeout(timer);calls.delete(id);
+    if(reply.error)reject(Error(method+' failed'));else resolve(reply.result);
+   });
+   chrome.stdio[3].write(JSON.stringify({id,method,params,sessionId})+'\0');
+  });
+ }
+ async function evaluate(expression){
+  const value=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+  if(value.exceptionDetails)throw Error('Staging DOM check failed');
+  return value.result.value;
+ }
+ try{
+  const {targetId}=await send('Target.createTarget',{url:'about:blank'});
+  sessionId=(await send('Target.attachToTarget',{targetId,flatten:true})).sessionId;
+  await send('Network.setCookies',{cookies:[...cookies].filter(([,v])=>v).map(([name,value])=>({name,value,url:origin,path:'/'}))});
+  const pages=[
+   ['home',origin+'/home','.city-dash .city-ring'],
+   ['client',origin+'/clients/'+clientId,'.city-client-screen .city-tabs'],
+   ['bank',origin+'/bank-transfers','.city-financial .mobile-rows'],
+   ['payment',payment,'.amount-panel']
+  ];
+  for(const [name,url,selector] of pages){
+   await send('Page.navigate',{url});
+   let ready=false;
+   for(let i=0;i<80;i++){
+    await delay(200);
+    try{ready=await evaluate('!!document.querySelector('+JSON.stringify(selector)+')')}catch{continue}
+    if(ready)break;
+   }
+   assert.ok(ready,name+' did not render');
+   for(const width of [360,390,768,1024,1440]){
+    await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+    const result=await evaluate("(async()=>{await document.fonts.ready;await new Promise(r=>setTimeout(r,90));return [innerWidth,document.documentElement.scrollWidth,document.querySelectorAll('.city-dash .city-kpi').length]})()");
+    assert.equal(result[0],width);
+    assert.ok(result[1]<=width+1,name+' overflow at '+width+'px, rendered '+result[1]+'px');
+    if(name==='home')assert.equal(result[2],3);
+   }
+   console.log('PASS Chrome layout',name,'360/390/768/1024/1440');
+  }
+ }finally{
+  const exit=once(chrome,'exit');
+  chrome.kill();
+  await Promise.race([exit,delay(2000)]);
+  await rm(profile,{recursive:true,force:true,maxRetries:3});
+ }
+}

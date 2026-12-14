@@ -1,3 +1,4 @@
+import { readReport } from '@/lib/city-financial-reports';
 import { NextResponse, type NextRequest } from 'next/server';
 import { readFinancialOverview } from '@/lib/city-financial-overview';
 import { isReceiptDate } from '@/lib/city-receipt-amounts';
@@ -14,6 +15,14 @@ export async function GET(req:NextRequest) {
     const actor=await getVerifiedCityUserId(req);
     if (!actor) throw new CityAccessError(401,'Απαιτείται σύνδεση.');
     const params=req.nextUrl.searchParams;
+    const mode=params.get('report');
+    if(mode!==null){
+      const offset=params.get('offset')??'0',year=params.get('year')??'';
+      if((mode!=='year'&&mode!=='remaining')||!/^\d{1,6}$/.test(offset)||!/^(19|20)\d{2}$/.test(year))
+        throw new CityAccessError(400,'Μη έγκυρη αναφορά.');
+      return json(await withCityTenant(actor,req.headers.get('x-city-organization-id'),'finance',
+        (db,org)=>readReport(db,org,mode,Number(year),Number(offset),params.get('overdue')==='1')));
+    }
     const days=params.get('days')??'30';
     const range=params.get('range')??'list';
     const date=params.get('date');

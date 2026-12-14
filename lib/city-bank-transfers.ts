@@ -1,3 +1,4 @@
+import { lockPaymentChoice } from './city-payment-links';
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { createConnection } from 'node:net';
@@ -115,7 +116,8 @@ export async function submitBankTransfer(db:PoolClient,org:string,nonce:string,f
   const notes = financialText(fields.get('notes'),1000,'Σημειώσεις');
   const request = await readPublicRequest(db,org,nonce);
   if (!request) throw new CityAccessError(404,'Ο σύνδεσμος δεν είναι διαθέσιμος.');
-  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[org+':bank:request:'+request.requestId]);
+  if ((await lockPaymentChoice(db,org,request.requestId)).card)
+      throw new CityAccessError(409,'Εκκρεμεί συναλλαγή με κάρτα. Ελέγξτε την κατάστασή της πριν υποβάλετε καταθετήριο.');
   const current = await readPublicRequest(db,org,nonce);
   if (!current) throw new CityAccessError(404,'Ο σύνδεσμος δεν είναι διαθέσιμος.');
   if (BigInt(current.paidCents)>=BigInt(current.snapshot.amountCents)) throw new CityAccessError(409,'Το αίτημα έχει εξοφληθεί.');
