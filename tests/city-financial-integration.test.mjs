@@ -708,5 +708,98 @@ try {
   assert.equal((await inContext(db=>readClientDocuments(db,org,created,0),salesperson)).documents.length,0);
   console.log('PASS finance calendar, client history pagination, contact delivery status and role isolation');
 
+  // Annual hosting must stay unrenewed after collection until a human confirms it.
+  const hosting={...domain,id:randomUUID(),kind:'hosting',title:'Annual website hosting',total:'240'};
+  await inContext(db=>writeSubscription(db,org,user,hosting));
+  assert.equal(await generate(hosting.id),true);
+  assert.equal(await generate(hosting.id),false);
+  const serviceById=async(mode,id)=>(await inContext(db=>listSubscriptions(db,org,mode,0,created))).subscriptions.find(s=>s.id===id);
+  const hosted=await serviceById('renewals',hosting.id);
+  const extend=()=>inContext(db=>writeSubscription(db,org,user,{...renewalUpdate,id:hosting.id,version:hosted.version}));
+  await assert.rejects(extend(),{status:409});
+  const collectCycle=async(service,amount)=>{
+    const row=(await owner.query('SELECT id FROM city_crm.financial_receivables WHERE organization_id=$1 AND agreement_id=$2 AND ordinal=1',
+      [org,service.last_agreement_id])).rows[0];
+    return act({...collect,receivedOn:clock.today,receivableId:row.id,amount});
+  };
+  await collectCycle(hosted,'240');
+  const settledHosting=await serviceById('renewals',hosting.id);
+  assert.equal(settledHosting.last_paid_cents,'24000');
+  assert.equal(settledHosting.last_renewed_at,null);
+  await extend();
+  assert.equal((await serviceById('renewals',hosting.id)).expires_on,clock.annual);
+  await assert.rejects(extend(),{status:409});
+
+  const monthlyQueue=(await owner.query(`SELECT schedule_key FROM city_crm.financial_email_queue
+      WHERE organization_id=$1 AND document_id=$2 ORDER BY scheduled_on`,[org,nextMonthly.last_document_id])).rows;
+  assert.deepEqual(monthlyQueue.map(row=>row.schedule_key),['initial','reminder-5','reminder-3','reminder-0']);
+  await collectCycle(nextMonthly,'150');
+  assert.equal((await serviceById('monthly',monthly.id)).last_paid_cents,'15000');
+  // Use a long initial lead time to exercise the next period without advancing the DB clock.
+  const rolling={...monthly,id:randomUUID(),nextDueOn:clock.today,reminders:'40,5,0',expiresOn:advanceBillingDate(clock.today,1,Number(clock.today.slice(-2)))};
+  await inContext(db=>writeSubscription(db,org,user,rolling));
+  assert.equal(await generate(rolling.id),true);
+  const monthOne=await serviceById('monthly',rolling.id);
+  await collectCycle(monthOne,'150');
+  assert.equal(await generate(rolling.id),true);
+  const monthTwo=await serviceById('monthly',rolling.id);
+  assert.notEqual(monthOne.last_document_id,monthTwo.last_document_id);
+  assert.equal(monthTwo.last_paid_cents,'0');
+  assert.equal(monthTwo.last_due_on,rolling.expiresOn);
+  assert.equal(await generate(rolling.id),false);
+  assert.ok(!(await inContext(db=>dueSubscriptions(db,org))).some(row=>row.id===rolling.id));
+  const {readMailActivity}=await import('../lib/city-financial-history.ts');
+  const recent=await inContext(db=>readMailActivity(db,org,0,false));
+  assert.ok(recent.items.length>0&&recent.items.length<=20);
+  assert.ok(recent.items.every(row=>!('envelope' in row||'recipient' in row||'last_error' in row)));
+  assert.equal((await inContext(db=>readMailActivity(db,org,0,false),salesperson)).items.length,0);
+  assert.ok((await inContext(db=>readMailActivity(db,org,0,true))).items.every(row=>row.state==='failed'));
+  console.log('PASS hosting renewal gate, independent paid monthly cycles, expiration and private delivery log');
+
+  // Synthetic server lookups only. Never create an order at the provider.
+  const prepareCapture=async(requestId,amount)=>{
+    const nonce=randomUUID().replaceAll('-','');
+    const orderId='CL'+nonce.slice(0,24);
+    const token='test-'+nonce;
+    await inContext(db=>db.query(`
+      INSERT INTO city_crm.nexi_live_attempts
+       (organization_id,order_id,request_id,checkout_nonce,amount_cents,checkout_url,token_hash)
+      VALUES ($1,$2,$3,$4,$5,$6,$7)
+    `,[org,orderId,requestId,nonce,amount,liveUrl,createHash('sha256').update(token).digest()]));
+    return (cancel=false)=>inContext(db=>settleNexiPayment(db,org,user,orderId,async()=>({
+      orderStatus:{order:{orderId,amount,currency:'EUR'},lastOperationType:cancel?'CANCEL':'CAPTURE',
+        authorizedAmount:cancel?'0':amount,capturedAmount:cancel?'0':amount},
+      operations:[{...liveStatus.operations[0],orderId,operationAmount:amount,
+        operationId:'op-'+nonce,operationResult:cancel?'CANCELED':'EXECUTED'}]
+    }),{token}));
+  };
+  const captureSummary=async requestId=>(await owner.query(`
+    SELECT count(*)::int AS receipts, count(q.id)::int AS emails,
+      COALESCE(sum(p.amount_cents),0)::text AS gross,
+      COALESCE(sum(a.amount_cents),0)::text AS allocated
+    FROM city_crm.nexi_live_attempts n
+    JOIN city_crm.financial_payments p ON p.organization_id=n.organization_id
+      AND p.reference='Nexi '||n.order_id||' / '||n.operation_id
+    JOIN city_crm.financial_documents d ON d.organization_id=p.organization_id AND d.payment_id=p.id
+    LEFT JOIN city_crm.financial_email_queue q ON q.organization_id=d.organization_id AND q.document_id=d.id
+    LEFT JOIN city_crm.financial_allocations a ON a.organization_id=p.organization_id AND a.payment_id=p.id
+    WHERE n.organization_id=$1 AND n.request_id=$2
+  `,[org,requestId])).rows[0];
+  const single=await act({...form,title:'Single payment',intent:'finalize',installments:[]});
+  const full=await prepareCapture(single.requestId,'300000');
+  assert.equal(await full(),'received');
+  assert.deepEqual(await captureSummary(single.requestId),{receipts:1,emails:1,gross:'300000',allocated:'300000'});
+  const concurrent=await act({...form,title:'Late capture',intent:'finalize',amount:'1200',installments:[]});
+  const late=await prepareCapture(concurrent.requestId,'50000');
+  assert.equal(await late(true),'canceled');
+  assert.equal((await captureSummary(concurrent.requestId)).receipts,0);
+  const retry=await prepareCapture(concurrent.requestId,'100000');
+  // A previously closed order can still receive a verified late callback.
+  assert.deepEqual(await Promise.all([late(),retry()]),['received','received']);
+  assert.deepEqual(await captureSummary(concurrent.requestId),{receipts:2,emails:2,gross:'150000',allocated:'120000'});
+  assert.equal(await late(),'received');
+  assert.equal((await captureSummary(concurrent.requestId)).receipts,2);
+  console.log('PASS simulated full payment, canceled attempt, two distinct captures, capped allocation and duplicate notification');
+
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }

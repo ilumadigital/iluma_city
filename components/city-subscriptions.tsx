@@ -31,6 +31,8 @@ function statusLabel(s:Subscription) {
   if (awaitingRenewal(s)) return 'Εξοφλημένη · αναμένει ανανέωση';
   if (s.kind!=='recurring'&&s.expires_on&&s.expires_on<localDate()) return 'Έληξε';
   if (s.last_renewed_at) return 'Ανανεώθηκε';
+  if (s.kind==='recurring'&&s.expires_on&&s.expires_on<localDate()&&
+      BigInt(s.last_paid_cents??'0')>=BigInt(s.total_cents)) return 'Ολοκληρώθηκε';
   if (!s.last_due_on) return 'Προγραμματισμένη';
   if (BigInt(s.last_paid_cents??'0')>=BigInt(s.total_cents)) return 'Εξοφλήθηκε';
   return BigInt(s.last_paid_cents??'0')>BigInt(0)?'Μερική εξόφληση':'Αναμένει πληρωμή';
@@ -165,7 +167,7 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
             {(s.domain||s.provider)&&<small>{[s.domain,s.provider].filter(Boolean).join(' · ')}</small>}</td>
           <td>{money(s.total_cents,s.currency)} / {s.billing_months} μ.
             {s.cost_cents!==null&&<small>Κόστος {money(s.cost_cents,s.currency)}</small>}</td>
-          <td>{dateLabel(s.next_due_on)}</td><td>{dateLabel(s.expires_on)}</td><td>{statusLabel(s)}</td>
+          <td>{s.kind==='recurring'&&s.expires_on&&s.next_due_on>s.expires_on?'—':dateLabel(s.next_due_on)}</td><td>{dateLabel(s.expires_on)}</td><td>{statusLabel(s)}</td>
           <td><div className="city-client-actions">
             {s.last_document_id&&<a href={'/api/city/financial/documents/'+s.last_document_id} className={outline}>Προτιμολόγιο PDF</a>}
             {awaitingRenewal(s)&&<button type="button" className={outline} onClick={()=>{setCreate(false);setRenew(s);}}>Καταχώριση ανανέωσης</button>}
