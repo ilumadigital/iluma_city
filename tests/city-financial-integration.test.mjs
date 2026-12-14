@@ -242,6 +242,25 @@ try {
   const admin='integration-owner';
   await owner.query("INSERT INTO city_crm.members (organization_id,auth_user_id,role) VALUES ($1,$2,'owner')",[org,admin]);
   process.env.CITY_SETTINGS_ENCRYPTION_KEY='d'.repeat(64);
+  const {controlAutomation,controlState}=await import('../lib/city-automation.ts');
+  assert.equal((await inContext(db=>controlState(db,org,true))).paused,false);
+  await assert.rejects(inContext(db=>controlAutomation(db,org,'finance',{action:'pause',version:'0'})));
+  await inContext(db=>controlAutomation(db,org,'owner',{action:'pause',version:'0'}),admin);
+  const stopped=await inContext(db=>controlState(db,org));
+  assert.ok(stopped.paused&&stopped.last_tick);
+  await assert.rejects(inContext(db=>controlAutomation(db,org,'owner',{action:'resume',version:'0'}),admin));
+  await inContext(db=>controlAutomation(db,org,'owner',{action:'resume',version:stopped.version}),admin);
+  const attempts=await inContext(db=>db.query('SELECT event FROM city_crm.automation_events WHERE job_id=$1 ORDER BY id',[job.jobId]));
+  assert.deepEqual(attempts.rows.map(r=>r.event),['start','waiting','start','sent']);
+  await assert.rejects(inContext(db=>controlAutomation(db,org,'owner',{action:'retry',id:job.jobId,attempts:2}),admin));
+  await inContext(async db=>{
+    await db.query('SAVEPOINT retry_check');
+    await db.query("UPDATE city_crm.financial_email_queue SET sent_at=NULL,provider_id=NULL,finished_as='failed',last_error='provider_http_403' WHERE id=$1",[job.jobId]);
+    await controlAutomation(db,org,'admin',{action:'retry',id:job.jobId,attempts:2});
+    await assert.rejects(controlAutomation(db,org,'admin',{action:'retry',id:job.jobId,attempts:2}));
+    await db.query('ROLLBACK TO SAVEPOINT retry_check');
+  },admin);
+  console.log('PASS automation pause, stale updates, heartbeat, immutable attempts and single requeue');
   const { encryptMydataCredentials } = await import('../lib/city-settings-crypto.ts');
   const { availableInvoicePayments,recordInvoiceAllocation,unlinkInvoiceAllocation } = await import('../lib/city-invoice-reconciliation.ts');
   const { readInvoiceReceipts } = await import('../lib/city-invoice-receipts.ts');

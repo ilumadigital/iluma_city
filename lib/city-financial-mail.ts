@@ -9,7 +9,7 @@ import { renderBrandedFinancialEmail } from './city-financial-email-template';
 import { statementMoney } from './city-client-statement';
 
 type Envelope = { from: string; to: string[]; subject: string; html: string; text: string };
-type Job = { id: string; document_id: string; recipient: string; schedule_key:string; envelope: Envelope | null; attempts: number };
+type Job = { service?:string; id: string; document_id: string; recipient: string; schedule_key:string; envelope: Envelope | null; attempts: number };
 type Delivery = {
   status:'send'; jobId:string; lease:string; attempts:number; envelope:Envelope; kind:FinancialDocument['kind']; pdf:Buffer;
 } | {status:'empty'|'skipped'};
@@ -45,7 +45,8 @@ function buildEnvelope(job:Job,document:FinancialDocument,from:string,paymentLin
       })};
   }
   const cfg=s.settings;
-  const intro=(reminder?cfg.mailReminder:document.kind==='proforma'?cfg.mailRequest:cfg.mailReceipt)||'';
+  const specific=job.service==='domain'?cfg.mailDomain:job.service==='hosting'?cfg.mailHosting:job.service==='recurring'?cfg.mailMonthly:'';
+  const intro=specific||(reminder?cfg.mailReminder:document.kind==='proforma'?cfg.mailRequest:cfg.mailReceipt)||'';
   const action=cfg.mailAction||'Προχωρήστε στην πληρωμή';
   const lines = [
     cfg.mailGreeting||'Καλησπέρα σας,',
@@ -73,8 +74,8 @@ function buildEnvelope(job:Job,document:FinancialDocument,from:string,paymentLin
   return {from,to:[job.recipient],subject,html,text};
 }
 
-export function previewFinancialEmail(document:FinancialDocument,recipient:string|null,reminder=false) {
-  const envelope=buildEnvelope({id:'',document_id:'',recipient:recipient??'',schedule_key:reminder?'reminder':'initial',envelope:null,attempts:0},
+export function previewFinancialEmail(document:FinancialDocument,recipient:string|null,reminder=false,service?:string) {
+  const envelope=buildEnvelope({service,id:'',document_id:'',recipient:recipient??'',schedule_key:reminder?'reminder':'initial',envelope:null,attempts:0},
     document,'',null,null);
   return {recipient,subject:envelope.subject,text:envelope.text,html:envelope.html};
 }
@@ -103,8 +104,8 @@ export async function claimFinancialEmail(db:PoolClient,org:string,from:string,t
   let link: string|null = null;
   let remainingCents: string|null = null;
   if (doc.kind==='proforma' && !testRecipient) {
-    const {rows:[state]} = await db.query<{nonce:string;remaining:string;expired:boolean;paused:boolean;cancelled:boolean;late:boolean}>(`
-      SELECT link.nonce, link.revoked_at IS NOT NULL OR link.expires_at<=now() AS expired,
+    const {rows:[state]} = await db.query<{service:string;nonce:string;remaining:string;expired:boolean;paused:boolean;cancelled:boolean;late:boolean}>(`
+      SELECT s.kind AS service,link.nonce, link.revoked_at IS NOT NULL OR link.expires_at<=now() AS expired,
         COALESCE(s.state='paused' OR s.pause_pending AND EXISTS (SELECT 1 FROM city_crm.financial_bank_submissions proof
           WHERE proof.organization_id=rq.organization_id AND proof.request_id=rq.id AND proof.state='pending'),false) AS paused,
         COALESCE(s.state='cancelled',false) AS cancelled,
@@ -127,6 +128,7 @@ export async function claimFinancialEmail(db:PoolClient,org:string,from:string,t
         [org,job.id,reason]);
       return {status:'skipped'};
     }
+    job.service=state.service;
     if (state.paused) {
       await db.query("UPDATE city_crm.financial_email_queue SET next_attempt_at=now()+interval '1 hour',last_error='delivery_paused' WHERE organization_id=$1 AND id=$2",
         [org,job.id]);
@@ -177,6 +179,7 @@ export async function claimFinancialEmail(db:PoolClient,org:string,from:string,t
     return {status:'skipped'};
   }
 
+  await db.query("INSERT INTO city_crm.automation_events(organization_id,job_id,event,attempt) VALUES($1,$2,'start',$3)",[org,job.id,job.attempts+1]);
   try {
     const pdf = testRecipient ? Buffer.alloc(0) : await persistDocumentPdf(db,org,doc);
     return {status:'send',jobId:job.id,lease,attempts:job.attempts+1,envelope,kind:doc.kind,pdf};
@@ -273,10 +276,12 @@ export async function sendFinancialPreviewToMailpit(claim:Claim):Promise<SendRes
 export async function finishFinancialEmail(db:PoolClient,org:string,claim:Pick<Claim,'jobId'|'lease'|'attempts'>,result:SendResult) {
   const disposition = result.ok?'sent':result.retry&&claim.attempts<7?null:'failed';
   const delaySeconds = Math.min(900,30 * 2**(claim.attempts-1));
-  await db.query(`
+  const finished=await db.query(`
     UPDATE city_crm.financial_email_queue SET finished_as=$4::text,
       sent_at=CASE WHEN $4='sent' THEN now() END,provider_id=$5,last_error=$6,
       next_attempt_at=now()+make_interval(secs=>$7),lease_until=NULL,claim_id=NULL
     WHERE organization_id=$1 AND id=$2 AND claim_id=$3 AND finished_as IS NULL
   `, [org,claim.jobId,claim.lease,disposition,result.ok?result.providerId:null,result.ok?null:result.error,delaySeconds]);
+  if(finished.rowCount)await db.query('INSERT INTO city_crm.automation_events(organization_id,job_id,event,attempt) VALUES($1,$2,$3,$4)',
+    [org,claim.jobId,disposition??'waiting',claim.attempts]);
 }
