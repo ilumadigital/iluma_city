@@ -1,4 +1,5 @@
 'use client';
+import {CityProposals} from './city-proposals';
 import { CityReport } from './city-report';
 import { CityFrame } from './city-frame';
 import { CityAuthGate } from '@/components/city-auth-gate';
@@ -26,6 +27,7 @@ function WorkspaceContent({active,clientId,clientView}:{active:ModuleSlug;client
    {active==='quick-log'&&<CityQuickLog/>}
    {active==='leads'&&<CityLeads/>}
    {active==='clients'&&(clientId?<CityClientPage id={clientId} initialView={clientView}/>:<CityClients/>)}
+   {active==='projects'&&<CityProposals/>}
    {active==='projects'&&<Panel title="Οικονομικές συμφωνίες"><CityFinancial/></Panel>}
    {active==='bank-transfers'&&<Panel title="Έλεγχος τραπεζικών καταθέσεων"><CityBankSubmissions/></Panel>}
    {active==='invoices'&&<CityMydataInvoices/>}

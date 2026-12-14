@@ -857,5 +857,43 @@ try {
   assert.equal((await captureSummary(concurrent.requestId)).receipts,2);
   console.log('PASS simulated full payment, canceled attempt, two distinct captures, capped allocation and duplicate notification');
 
+  const {listProposals,addProposal,respondProposal,proposalId}=await import('../lib/city-proposals.ts');
+  const spec={client_id:created,key:randomUUID(),title:'Website',description:'Example',items:[{label:'Build',amount:'100.10'}],vat:'24.02',expires_on:'2099-12-31'};
+  const initialProposal=await inContext(db=>addProposal(db,org,spec));
+  const revised=await inContext(db=>addProposal(db,org,{...spec,previous:initialProposal.id}));
+  await assert.rejects(inContext(db=>respondProposal(db,org,user,initialProposal.id,'accepted','Alice')));
+  const offers=await inContext(db=>listProposals(db,org));
+  assert.equal(offers[0].amount_cents,'12412');
+  const proof=offers[0].link.split('/').pop();
+  assert.equal(proposalId(proof,config),revised.id);
+  assert.equal(verifyPaymentLink(proof,config),null);
+  assert.equal(proposalId(token,config),null);
+  const accept=()=>inContext(db=>respondProposal(db,org,user,revised.id,'accepted','Alice'));
+  const answered=await Promise.allSettled([accept(),accept()]);
+  assert.equal(answered.filter(x=>x.status==='fulfilled').length,1,JSON.stringify(answered));
+  assert.equal((await inContext(db=>listWork(db,org,user,'finance','board',false))).items.length,1);
+  assert.equal((await inContext(db=>db.query("SELECT id FROM city_crm.financial_agreements WHERE title='Website' AND finalized_at IS NULL AND total_cents=12412"))).rowCount,1);
+  console.log('PASS proposal revisions, distinct signatures, single acceptance, draft agreement and board card');
+  const {signedReference,backstageSummary}=await import('../lib/city-backstage.ts');
+  const {readBackstageSummary,submitWebsiteLead}=await import('../integrations/city-server.mjs');
+  process.env.CITY_BACKSTAGE_SECRET='b'.repeat(64);
+  process.env.CITY_WEBSITE_LEAD_SECRET=leadSecret;
+  await readBackstageSummary({backstage_reference:'example'},async(url,r)=>{
+    const stamp=r.headers['x-city-timestamp'],sig=r.headers['x-city-signature'];
+    assert.equal(signedReference(r.body,stamp,sig,process.env.CITY_BACKSTAGE_SECRET),'example');
+    assert.equal(signedReference(r.body+' ',stamp,sig,process.env.CITY_BACKSTAGE_SECRET),null);
+    assert.equal(signedReference(r.body,stamp,sig,process.env.CITY_BACKSTAGE_SECRET,Date.now()+100000),null);
+    return Response.json({totals:[]});
+  });
+  await submitWebsiteLead({submissionId:'synthetic-01',fullName:'Example',phone:'123'},async(url,r)=>{
+   assert.ok(verifyWebsiteLeadSignature(leadSecret,r.headers['x-city-timestamp'],r.headers['x-city-signature'],Buffer.from(r.body)));
+   return Response.json({created:true});
+  });
+  assert.equal(await inContext(db=>backstageSummary(db,org,'example')),null);
+  await owner.query("UPDATE city_crm.clients SET backstage_reference='example' WHERE organization_id=$1 AND id=$2",[org,created]);
+  const summary=await inContext(db=>backstageSummary(db,org,'example'));
+  assert.ok(summary.totals.length>0);
+  assert.deepEqual(Object.keys(summary.totals[0]).sort(),['credit_cents','currency','future_cents','open_cents']);
+  console.log('PASS signed website and Backstage adapters, expiry, tamper rejection and limited summary');
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }
