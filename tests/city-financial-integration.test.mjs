@@ -47,7 +47,7 @@ try {
     } catch (issue) {await conn.query('ROLLBACK');throw issue;}
     finally {conn.release();}
   };
-  const {listWork,saveWork}=await import('../lib/city-work.ts');
+  const {listWork,saveWork,meetingCard,orderWork}=await import('../lib/city-work.ts');
   const {leadRows}=await import('../lib/city-lead-import.ts');
   assert.equal(leadRows('Επιχείρηση;Πόλη;Τηλέφωνο;Πηγή\n'+Array.from({length:100},(_,i)=>'"Business;'+i+'";Athens;;CSV').join('\n')).length,100);
   assert.throws(()=>leadRows('company_name;city;phone;source\n;;;'));
@@ -899,6 +899,19 @@ try {
   assert.equal(answered.filter(x=>x.status==='fulfilled').length,1,JSON.stringify(answered));
   assert.equal((await inContext(db=>listWork(db,org,user,'finance','board',false))).items.length,1);
   assert.equal((await inContext(db=>db.query("SELECT id FROM city_crm.financial_agreements WHERE title='Website' AND finalized_at IS NULL AND total_cents=12412"))).rowCount,1);
+  {
+  const meeting={...item,id:randomUUID(),kind:'calendar',stage:'Κερδήθηκε'};
+  await work(meeting);
+  const transfer=version=>inContext(db=>meetingCard(db,org,{id:meeting.id,version}),salesperson);
+  await assert.rejects(transfer(2));
+  const [firstCard,secondCard]=await Promise.all([transfer(1),transfer(1)]);
+  assert.equal(firstCard.id,secondCard.id);
+  const cal=(await inContext(db=>listWork(db,org,salesperson,'sales','calendar',false),salesperson));
+  const linked=cal.items.find(row=>row.id===meeting.id);
+  assert.equal(linked.card_stage,'Κλεισμένο');
+  assert.equal(linked.card_id,firstCard.id);
+  console.log('PASS one Board card for concurrent meeting transfers');
+  }
   console.log('PASS proposal revisions, distinct signatures, single acceptance, draft agreement and board card');
   const {signedReference,backstageSummary}=await import('../lib/city-backstage.ts');
   const {readBackstageSummary,submitWebsiteLead}=await import('../integrations/city-server.mjs');
@@ -921,5 +934,26 @@ try {
   assert.ok(summary.totals.length>0);
   assert.deepEqual(Object.keys(summary.totals[0]).sort(),['credit_cents','currency','future_cents','open_cents']);
   console.log('PASS signed website and Backstage adapters, expiry, tamper rejection and limited summary');
+  {
+  const {insertLeadBatch}=await import('../lib/city-lead-batch.ts');
+  const batch=leadRows('company_name;city;phone;source\n'+Array.from({length:100},(_,i)=>'Example'+i+';Athens;210 555 '+i+';CSV').join('\n'));
+  const loadBatch=rows=>inContext(db=>insertLeadBatch(db,org,salesperson,rows),salesperson);
+  assert.deepEqual(await loadBatch(batch),{added:100,skipped:0});
+  assert.deepEqual(await loadBatch(batch.map(row=>({...row,phone:row.phone.replaceAll(' ','')}))),{added:0,skipped:100});
+  const other={...item,id:randomUUID(),title:'Another task'};
+  await work(other);
+  const reorder=order=>inContext(db=>orderWork(db,org,{kind:item.kind,stage:item.stage,order}),salesperson);
+  const order=[{id:item.id,version:4},{id:other.id,version:1}];
+  await assert.rejects(reorder([order[0],order[0]]));
+  const results=await Promise.allSettled([reorder(order),reorder([...order].reverse())]);
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  const expected=results[0].status==='fulfilled'?order:[...order].reverse();
+  assert.deepEqual((await todo()).items.map(x=>x.id),expected.map(x=>x.id));
+  await assert.rejects(reorder(order));
+  const {workPeriod}=await import('../lib/city-work-fields.ts');
+  assert.deepEqual(workPeriod('2027-01-01','week'),['2026-12-28','2027-01-03']);
+  assert.deepEqual(workPeriod('2028-02-20','month'),['2028-02-01','2028-02-29']);
+  console.log('PASS 100 lead imports, repeat detection, work order conflict and period boundaries');
+  }
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }
