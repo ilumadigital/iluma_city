@@ -1,4 +1,5 @@
 'use client';
+import { CityReport } from './city-report';
 import { CityFrame } from './city-frame';
 import { CityAuthGate } from '@/components/city-auth-gate';
 import { CityLeads } from '@/components/city-leads';
@@ -13,9 +14,9 @@ import { CitySettings } from '@/components/city-settings';
 import { CityQuickLog } from '@/components/city-quick-log';
 import {useMemo,useState,type ReactNode} from 'react';
 import {type ModuleSlug} from '@/lib/modules';
-import {initialCards,stageOrder,months,monthSeries,initialTasks,type Stage} from '@/lib/fixtures';
+import {initialCards,stageOrder,initialTasks,type Stage} from '@/lib/fixtures';
 
-const liveModules: ModuleSlug[]=['home','calendar','leads','quick-log','projects','bank-transfers','monthly','renewals','clients','invoices','settings'];
+const liveModules: ModuleSlug[]=['home','calendar','leads','quick-log','projects','bank-transfers','monthly','renewals','clients','invoices','settings','remaining','year'];
 const euro=(value:number)=>new Intl.NumberFormat('el-GR',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(value);
 function Badge({children,tone='neutral'}:{children:ReactNode;tone?:string}){return <span className={'badge badge-'+tone}>{children}</span>}
 function Metric({label,value,detail,tone}:{label:string;value:string;detail?:string;tone?:string}){return <div className="metric"><span className="eyebrow">{label}</span><strong className={tone?'tone-'+tone:''}>{value}</strong>{detail&&<small>{detail}</small>}</div>}
@@ -44,7 +45,6 @@ function WorkspaceContent({active,clientId,clientView}:{active:ModuleSlug;client
    {active==='ideas'&&<Panel title="Idea board" subtitle="Someday → Next up → Doing → Done"><div className="task-columns">{[['Someday','Νέα landing page υπηρεσιών'],['Next up','Referral program'],['Doing','Template προσφορών'],['Done','Design component library']].map(([stage,idea])=><div className="task-column" key={stage}><h3>{stage}</h3><div className="idea">{idea}</div></div>)}</div></Panel>}
    {active==='callbacks'&&<><div className="metrics four"><Metric label="CALL FIRST" value="2"/><Metric label="WARM LEADS" value="4" tone="amber"/><Metric label="OVERDUE" value="1" tone="red"/><Metric label="SCHEDULED" value="7"/></div><div className="split"><Panel title="Warm leads" subtitle="People to contact soon"><div className="activity">Urban Lab <Badge tone="amber">Today</Badge></div><div className="activity">Origin Café <Badge>Next week</Badge></div></Panel><Panel title="Scheduled callbacks" subtitle="Ordered by due date"><div className="activity">North Studio <Badge tone="red">Overdue</Badge></div><div className="activity">Mosaic Works <Badge>26 Nov</Badge></div></Panel></div></>}
    {(active==='monthly'||active==='renewals')&&<CitySubscriptions key={active} mode={active}/>}
-   {active==='remaining'&&<><div className="metrics four"><Metric label="TO COLLECT" value={euro(1810)} tone="red"/><Metric label="FOLLOW UP" value={euro(1230)}/><Metric label="OVERDUE" value={euro(580)} tone="red"/><Metric label="CLOSED" value={euro(810)} tone="green"/></div><Panel title="Remaining balances" subtitle="Partial payments, risk flags, payment events and write-offs are Phase 5"><div className="activity">Forma Architecture <Badge tone="red">320 € overdue</Badge></div><div className="activity">Urban Lab <Badge tone="amber">490 € partial</Badge></div><div className="activity">Atlas Clinic <Badge>1,000 € expected</Badge></div></Panel></>}
-   {active==='year'&&<><div className="metrics four"><Metric label="2026 REVENUE" value={euro(76500)}/><Metric label="COLLECTED" value={euro(64300)} tone="green"/><Metric label="TO COLLECT" value={euro(12200)} tone="red"/><Metric label="EXPENSES" value={euro(20800)}/></div><Panel title="Year overview" subtitle="Fictional revenue series, not real financial information"><div className="bars">{monthSeries.map((v,i)=><div className="bar" key={i}><strong>{v?euro(v):'—'}</strong><div className="bar-track"><div style={{height:String(Math.max(2,v/10000*100))+'%'}}/></div><span>{months[i]}</span></div>)}</div></Panel></>}
+   {(active==='year'||active==='remaining')&&<CityReport key={active} mode={active}/>}
  </CityFrame>;
 }

@@ -72,3 +72,19 @@ export function readProformaRequest(db: PoolClient,org: string,documentId: strin
 export const escapeHtml = (value:string) => value.replace(/[&<>"']/g,char=>({
   '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
 })[char]!);
+
+// Both payment methods reserve the same request in a tenant transaction.
+// Re-read state after acquiring the lock, so a stale browser tab cannot race a submission.
+export async function lockPaymentChoice(db:PoolClient,org:string,requestId:string) {
+  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[org+':payment-choice:'+requestId]);
+  return paymentChoice(db,org,requestId);
+}
+export async function paymentChoice(db:PoolClient,org:string,requestId:string){
+  const {rows:[choice]}=await db.query<{bank:boolean;card:boolean}>(`
+    SELECT EXISTS (SELECT 1 FROM city_crm.financial_bank_submissions
+      WHERE organization_id=$1 AND request_id=$2 AND state='pending') AS bank,
+      EXISTS (SELECT 1 FROM city_crm.nexi_live_attempts
+      WHERE organization_id=$1 AND request_id=$2 AND closed_at IS NULL) AS card
+  `,[org,requestId]);
+  return choice;
+}

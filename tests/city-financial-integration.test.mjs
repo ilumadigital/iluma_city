@@ -165,6 +165,8 @@ try {
   assert.equal((await inContext(db=>submitBankTransfer(db,org,nonce,fields,pdf))).created,false);
   assert.equal((await workspace()).totals[0].collected_cents,'50000');
   const [pending]=(await inContext(db=>listBankSubmissions(db,org,0))).submissions;
+  const {lockPaymentChoice}=await import('../lib/city-payment-links.ts');
+  assert.deepEqual(await inContext(db=>lockPaymentChoice(db,org,linkData.request_id)),{bank:true,card:false});
   assert.equal(pending.state,'pending');
   assert.equal(pending.declared_cents,'12505');
   assert.equal((await inContext(db=>getBankPdf(db,org,user,pending.id))).status,200);
@@ -176,6 +178,13 @@ try {
   assert.equal(confirmations.filter(result=>result.status==='fulfilled').length,1);
   assert.equal(confirmations.filter(result=>result.status==='rejected'&&result.reason.status===409).length,1);
   assert.equal((await workspace()).totals[0].collected_cents,'61500');
+  const {readReport}=await import('../lib/city-financial-reports.ts');
+  const openReport=await inContext(db=>readReport(db,org,'remaining',2026,0,false));
+  assert.equal(openReport.balances.find(row=>row.id===first.id).remaining,'58500');
+  const annualReport=await inContext(db=>readReport(db,org,'year',2026,0,false));
+  const {rows:[asOf]}=await inContext(db=>db.query("SELECT (now() AT TIME ZONE 'Europe/Athens')::date::text AS today"));
+  if(asOf.today>='2026-12-07')assert.equal(annualReport.months.find(row=>row.month===12).collections,'61500');
+  assert.equal((await inContext(db=>readReport(db,org,'remaining',2026,0,false),salesperson)).balances.length,0);
   const reviewed=(await inContext(db=>listBankSubmissions(db,org,0))).submissions.find(row=>row.id===pending.id);
   assert.ok(reviewed.receipt_id);
   assert.equal(reviewed.receipt_email_status,'queued');
@@ -621,6 +630,7 @@ try {
   `,[org,liveOrder,request.requestId,'b'.repeat(32),liveUrl,createHash('sha256').update(liveToken).digest()]);
   await assert.rejects(inContext(insertLive,salesperson),{code:'42501'});
   await inContext(insertLive);
+  assert.deepEqual(await inContext(db=>lockPaymentChoice(db,org,request.requestId)),{bank:false,card:true});
   assert.equal(await inContext(db=>settleNexiPayment(db,org,user,liveOrder,
     ()=>assert.fail('Unverified callback attempted a provider lookup'),{token:'invalid-token'})),'unknown');
   const lookup=(capturedAmount)=>lookupNexiOrder(liveConfig,liveOrder,async()=>

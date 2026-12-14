@@ -6,7 +6,7 @@ import { centsInput, financialAmount, FinancialInputError } from '@/lib/city-fin
 import { getFinancialDocument, pdfResponse, persistDocumentPdf } from '@/lib/city-financial-documents';
 import { nexiCheckoutConfig, nexiCheckoutIncludes, nexiLiveMaxCents, nexiResultPath, trustedCheckoutUrl } from '@/lib/city-nexi-live';
 import { beginNexiPayment } from '@/lib/city-nexi-live-payments';
-import { escapeHtml, paymentPortalConfig, readPublicRequest, verifyPaymentLink } from '@/lib/city-payment-links';
+import { paymentChoice, escapeHtml, paymentPortalConfig, readPublicRequest, verifyPaymentLink } from '@/lib/city-payment-links';
 import { paymentHtml as html } from '@/lib/city-payment-page';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 
@@ -54,6 +54,11 @@ export async function GET(req:NextRequest,{params}:{params:Promise<{token:string
       const pendingNotice = pending?'<div class="notice" role="status"><strong>Καταθετήριο σε αναμονή επιβεβαίωσης</strong><p>Η ILUMA θα ελέγξει την τραπεζική μεταφορά σας. Το υπόλοιπο ενημερώνεται μόνο μετά την επιβεβαίωση.</p>'+
         (pending.declared_cents?'<p>Δηλωθέν ποσό: '+money(pending.declared_cents)+'</p>':'')+'<p>Μην υποβάλετε το ίδιο καταθετήριο ξανά.</p></div>':'';
 
+      const choice=await paymentChoice(db,org,request.requestId);
+      const waitingBank=Boolean(pending)||choice.bank;
+      const waitingNotice=choice.card?'<div class="notice" role="status">Υπάρχει συναλλαγή με κάρτα σε εξέλιξη. Ελέγξτε την κατάστασή της πριν επιλέξετε άλλο τρόπο πληρωμής.</div>':'';
+      if (step!=='overview'&&(waitingBank||choice.card&&step!=='card'))
+        return html('Αναμονή επιβεβαίωσης',banner+context+pendingNotice+waitingNotice+back,409);
       const checkout = s.currency==='EUR' && !staging ? nexiCheckoutConfig() : null;
       const card = checkout && nexiCheckoutIncludes(checkout,request.id) ? checkout : null;
       if (step==='card') {
@@ -129,12 +134,12 @@ export async function GET(req:NextRequest,{params}:{params:Promise<{token:string
         (s.dueOn?'<p class="muted">Ημερομηνία πληρωμής: '+e(s.dueOn.split('-').reverse().join('/'))+'</p>':'')+
         '<div class="amount-panel"><span class="muted">ΠΛΗΡΩΤΕΟ ΥΠΟΛΟΙΠΟ</span><strong class="amount-large">'+remaining+'</strong>'+
         '<dl><div><dt>Αρχικό ποσό</dt><dd>'+money(s.amountCents)+'</dd></div><div><dt>Εισπράχθηκε</dt><dd>'+money(request.paidCents)+'</dd></div></dl></div>'+
-        '<p><a class="secondary" href="'+base+'/pdf">Λήψη προτιμολογίου PDF</a></p>'+pendingNotice+
+        '<p><a class="secondary" href="'+base+'/pdf">Λήψη προτιμολογίου PDF</a></p>'+pendingNotice+waitingNotice+
         (balance<=BigInt(0)?'<div class="notice"><strong>Το αίτημα έχει εξοφληθεί.</strong></div>':
-          '<h2>Τρόποι πληρωμής</h2>'+
+          waitingBank?'':'<h2>Τρόποι πληρωμής</h2>'+
           (card?'<a class="method" href="'+base+'?step=card"><span><strong>Πληρωμή με κάρτα</strong><small>Ασφαλής πληρωμή στη Nexi.</small></span><span aria-hidden="true">→</span></a>':
             '<div class="method unavailable"><span><strong>Πληρωμή με κάρτα</strong><small>Προς το παρόν μη διαθέσιμη σε δημόσια αιτήματα.</small></span></div>')+
-          (accounts.length&&!pending?'<a class="method" href="'+bankList+'"><span><strong>Τραπεζική μεταφορά</strong><small>Επιλέξτε τράπεζα και υποβάλετε καταθετήριο.</small></span><span aria-hidden="true">→</span></a>':
+          (accounts.length&&!waitingBank&&!choice.card?'<a class="method" href="'+bankList+'"><span><strong>Τραπεζική μεταφορά</strong><small>Επιλέξτε τράπεζα και υποβάλετε καταθετήριο.</small></span><span aria-hidden="true">→</span></a>':
             !pending&&!card?'<p>Για την εξόφληση, επικοινωνήστε με την ILUMA.</p>':'')));
 
     });
@@ -198,7 +203,14 @@ async function postCard(req:NextRequest,nonce:string,token:string) {
         '<p><a class="primary" href="'+escapeHtml(url)+'">Μετάβαση στη Nexi</a></p>'+back);
     }
 
-    const active=await withCityTenant(config.actor,config.org,'finance',(db,org)=>readPublicRequest(db,org,nonce));
+    const active=await withCityTenant(config.actor,config.org,'finance',async(db,org)=>{
+      const item=await readPublicRequest(db,org,nonce);
+      if (item) {
+        const choice=await paymentChoice(db,org,item.requestId);
+        if(choice.bank||choice.card)throw new CityAccessError(409,'Υπάρχει ήδη πληρωμή σε αναμονή. Επιστρέψτε στο αίτημα.');
+      }
+      return item;
+    });
     if (!active || active.kind!=='proforma' || active.snapshot.currency!=='EUR' ||
         !nexiCheckoutIncludes(config,active.id))
       return html('Το αίτημα δεν είναι διαθέσιμο','',404);
