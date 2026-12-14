@@ -9,6 +9,13 @@ const issuerLabels = {
   issuerPhone:'Τηλέφωνο',issuerEmail:'Email εταιρείας',issuerAccountingEmail:'Email λογιστηρίου',
   issuerDetails:'Πρόσθετα στοιχεία εκδότη'
 } as const;
+const mailLabels={
+  mailGreeting:'Χαιρετισμός',mailClosing:'Κλείσιμο',mailAction:'Κουμπί πληρωμής',
+  mailRequestSubject:'Θέμα αιτήματος',mailRequest:'Κείμενο αιτήματος',
+  mailReminderSubject:'Θέμα υπενθύμισης',mailReminder:'Κείμενο υπενθύμισης',
+  mailReceiptSubject:'Θέμα απόδειξης',mailReceipt:'Κείμενο απόδειξης'
+};
+const scheduleLabels={reminderTime:'Ώρα ειδοποίησης στην Αθήνα',monthlySchedule:'Ημέρες πριν την πληρωμή συνδρομής',renewalSchedule:'Ημέρες πριν την ανανέωση'};
 const templateLabels = {
   footer:'Υποσέλιδο',legal:'Νομική επισήμανση',
   proformaTitle:'Τίτλος προτιμολογίου',proformaPrefix:'Πρόθεμα προτιμολογίου',
@@ -20,6 +27,7 @@ type Settings = {
 const path = '/api/city/financial/settings';
 
 export function CityFinancialSettings({section,onCompany}:{section:'company'|'templates';onCompany?:()=>void}) {
+  const [sample,setSample]=useState<{subject:string;text:string}|null>(null);
   const [settings,setSettings] = useState<Settings|null>(null);
   const [error,setError] = useState('');
   const [message,setMessage] = useState('');
@@ -41,13 +49,15 @@ export function CityFinancialSettings({section,onCompany}:{section:'company'|'te
     const button = (event.nativeEvent as SubmitEvent).submitter;
     const kind = button instanceof HTMLButtonElement ? button.value : 'save';
     const preview = kind!=='save';
-    const tab = preview ? window.open('', '_blank') : null;
+    setSample(null);
+    const tab = preview&&!kind.startsWith('mail') ? window.open('', '_blank') : null;
     if (tab) tab.opener=null;
     setError('');setMessage('');setBusy(true);
     try {
       const response = await fetch(path,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({...settings.configuration,version:settings.version,intent:preview?'preview':'save',kind})});
       if (!response.ok) throw new Error((await response.json()).error);
+      if(kind.startsWith('mail')){setSample(await response.json());return}
       if (preview) {
         const url = URL.createObjectURL(await response.blob());
         if (tab) tab.location.href=url;
@@ -72,11 +82,11 @@ export function CityFinancialSettings({section,onCompany}:{section:'company'|'te
     return Object.entries(labels).map(([field,label])=>{
       const key=field as keyof DocumentConfiguration;
       const value=settings?.configuration[key]??'';
-      const onChange=(changed:string)=>setSettings(current=>current?
-        {...current,configuration:{...current.configuration,[key]:changed}}:current);
-      return <label key={field}>{label}{key==='issuerDetails'
+      const onChange=(changed:string)=>{setSample(null);setSettings(current=>current?
+        {...current,configuration:{...current.configuration,[key]:changed}}:current)};
+      return <label key={field}>{label}{['issuerDetails','mailRequest','mailReminder','mailReceipt','mailClosing'].includes(key)
         ?<textarea rows={3} maxLength={600} value={value} onChange={event=>onChange(event.target.value)}/>
-        :<input type={key==='issuerEmail'||key==='issuerAccountingEmail'?'email':key==='issuerPhone'?'tel':'text'}
+        :<input type={key==='reminderTime'?'time':key==='issuerEmail'||key==='issuerAccountingEmail'?'email':key==='issuerPhone'?'tel':'text'}
           inputMode={key==='issuerRegistry'?'numeric':undefined} value={value}
           required={key==='issuer'} onChange={event=>onChange(event.target.value)}/>}</label>;
     });
@@ -97,6 +107,22 @@ export function CityFinancialSettings({section,onCompany}:{section:'company'|'te
         </fieldset>:<fieldset disabled={busy}><legend>Πρότυπο {settings.version||'προεπιλογής'}</legend>
           <div className="city-financial-form">{fields(templateLabels)}</div>
         </fieldset>}
+        {section==='templates'&&<>
+          <fieldset disabled={busy}><legend>Κείμενα email</legend>
+            <p>Ο αριθμός εγγράφου προστίθεται στο θέμα. Κενά πεδία χρησιμοποιούν το αρχικό κείμενο. Οι αλλαγές αφορούν νέα έγγραφα.</p>
+            <div className="city-financial-form">{fields(mailLabels)}</div>
+            <div className="city-client-actions">
+              <button className="button button-outline" value="mailRequest">Δείγμα αιτήματος</button>
+              <button className="button button-outline" value="mailReminder">Δείγμα υπενθύμισης</button>
+              <button className="button button-outline" value="mailReceipt">Δείγμα απόδειξης</button>
+            </div>
+            {sample&&<div role="status"><h4>{sample.subject}</h4><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{sample.text}</p></div>}
+          </fieldset>
+          <fieldset disabled={busy}><legend>Προγραμματισμός ειδοποιήσεων</legend>
+            <p>Οι ημέρες προτείνονται σε νέες υπηρεσίες. Η ώρα εφαρμόζεται σε νέους κύκλους. Δώσε έως 10 τιμές από 0 έως 90, χωρισμένες με κόμμα.</p>
+            <div className="city-financial-form">{fields(scheduleLabels)}</div>
+          </fieldset>
+        </>}
         <div className="city-client-actions">
           <button type="submit" className="button button-green" disabled={busy} value="save">Αποθήκευση</button>
           <button type="submit" className="button button-outline" disabled={busy} value="proforma">Δείγμα προτιμολογίου</button>

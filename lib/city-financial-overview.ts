@@ -85,7 +85,7 @@ export async function readFinancialOverview(db:PoolClient,org:string,days:number
     scheduled AS (
       SELECT s.id,s.client_id,s.client_name,s.title,'renewal' AS kind,s.next_due_on AS due_on,
         s.currency,s.total_cents AS balance,NULL::uuid AS document_id,s.kind AS service_kind
-      FROM services s WHERE NOT EXISTS (
+      FROM services s WHERE (s.kind<>'recurring' OR s.expires_on IS NULL OR s.next_due_on<=s.expires_on) AND NOT EXISTS (
         SELECT 1 FROM city_crm.financial_billing_cycles y
         WHERE y.organization_id=s.organization_id AND y.subscription_id=s.id AND y.due_on=s.next_due_on
       )

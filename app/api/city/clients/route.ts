@@ -1,3 +1,4 @@
+import {convertLead} from '@/lib/city-lead-conversion';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
@@ -67,6 +68,15 @@ export async function POST(req: NextRequest) {
     const raw: unknown = await req.json();
     if (!raw || typeof raw !== 'object' || Array.isArray(raw))
       return json({ error: 'Invalid JSON body' },400);
+    if('fromLead' in raw){
+      const {fromLead,version}=raw as Record<string,unknown>;
+      if(typeof fromLead!=='string'||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(fromLead)||
+         typeof version!=='number'||!Number.isSafeInteger(version)||Object.keys(raw).length!==2)
+        return json({error:'Μη έγκυρο lead.'},400);
+      const result=await withCityTenant(userId,req.headers.get('x-city-organization-id'),'write',
+        (db,org)=>convertLead(db,org,userId,fromLead,version));
+      return json(result,result.created?201:200);
+    }
     const details = validateClientDetails(raw as Record<string,unknown>);
     const saved = await withCityTenant(userId,req.headers.get('x-city-organization-id'),'write',
       async (db,org) => {

@@ -121,6 +121,13 @@ try {
   const issuer=documentSettingsInput({...defaults,issuerVat:'GR 123456789',issuerRegistry:' 001234 56789 ',
     issuerAddress:'Synthetic Street 1',issuerPhone:'+30 210 000 0000',issuerEmail:'office@example.test',
     issuerAccountingEmail:'accounts@example.test'});
+  const customized=documentSettingsInput({...issuer,mailRequest:'<em>Sample</em>',mailReminderSubject:'Reminder',renewalSchedule:'0,10,10',reminderTime:'10:15'});
+  assert.equal(customized.renewalSchedule,'10,0');
+  assert.throws(()=>documentSettingsInput({...issuer,reminderTime:'24:61'}));
+  assert.throws(()=>documentSettingsInput({...issuer,mailRequestSubject:'Title\nBcc: other'}));
+  const mailFixture={...proformaForPreview,snapshot:{...proformaForPreview.snapshot,settings:customized}};
+  assert.ok(previewFinancialEmail(mailFixture,null).html.includes('&lt;em&gt;Sample&lt;/em&gt;'));
+  assert.ok(previewFinancialEmail(mailFixture,null,true).subject.startsWith('Reminder '));
   assert.equal(issuer.issuerVat,'123456789');
   assert.equal(issuer.issuerRegistry,'00123456789');
   assert.throws(()=>documentSettingsInput({...issuer,issuerEmail:'wrong'}));
@@ -279,6 +286,12 @@ try {
   assert.equal(lead.landingPage,'https://example.test/landing');
   await assert.rejects(sendLead({...lead,utmSource:'changed'}),{status:409});
   assert.notEqual((await sendLead({...lead,submissionId:'synthetic_'+randomUUID()})).id,leads[0].id);
+  const {convertLead}=await import('../lib/city-lead-conversion.ts');
+  const leadVersion=(await owner.query('SELECT version FROM city_crm.leads WHERE id=$1 AND organization_id=$2',[leads[0].id,org])).rows[0].version;
+  const convert=()=>inContext(db=>convertLead(db,org,salesperson,leads[0].id,leadVersion),salesperson);
+  const clients=await Promise.all([convert(),convert()]);
+  assert.equal(clients[0].id,clients[1].id);
+  assert.equal(clients.filter(c=>c.created).length,1);
   const count=await inContext(db=>db.query('SELECT count(*)::int AS num FROM city_crm.website_lead_submissions WHERE organization_id=$1',[org]),user);
   assert.equal(count.rows[0].num,0);
   const {dueSubscriptions,generateBillingCycle,listSubscriptions,writeSubscription}=await import('../lib/city-recurring-billing.ts');

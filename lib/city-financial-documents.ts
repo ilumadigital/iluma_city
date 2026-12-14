@@ -1,3 +1,4 @@
+import {reminderOffsets} from './city-recurring-fields';
 import 'server-only';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -9,7 +10,7 @@ import { normalizeVat } from './city-vat-fields';
 import { FinancialInputError, financialText, type FinancialCurrency } from './city-financial-fields';
 
 const defaults = {
-  issuer: 'ILUMA Digital',
+  issuer: 'ILUMA Digital Agency',
   issuerDetails: '',
   issuerAddress: '',
   issuerCity: '',
@@ -26,7 +27,10 @@ const defaults = {
   proformaTitle: 'Προτιμολόγιο',
   receiptTitle: 'Απόδειξη είσπραξης',
   proformaPrefix: 'PI',
-  receiptPrefix: 'REC'
+  receiptPrefix: 'REC',
+  mailRequest:'',mailReceipt:'',mailReminder:'',mailGreeting:'',mailClosing:'',mailAction:'',
+  mailRequestSubject:'',mailReceiptSubject:'',mailReminderSubject:'',
+  reminderTime:'09:00',monthlySchedule:'10,5,3,0',renewalSchedule:'30,15,7,3,1,0'
 };
 
 export type DocumentConfiguration = typeof defaults;
@@ -96,7 +100,26 @@ export function documentSettingsInput(value:Record<string,unknown>,current:Confi
   if (vat&&!normalizedVat) throw new FinancialInputError('Το ΑΦΜ εκδότη πρέπει να έχει 9 ψηφία.');
   const registry=optional('issuerRegistry',24,'Αριθμός ΓΕΜΗ').replace(/\s/g,'');
   if (registry&&!/^\d+$/.test(registry)) throw new FinancialInputError('Ο αριθμός ΓΕΜΗ πρέπει να περιέχει μόνο ψηφία.');
+  const singleLine=(key:keyof Configuration,limit:number)=>{
+    const text=optional(key,limit,'Κείμενο email');
+    if(/[\r\n]/.test(text))throw new FinancialInputError('Το θέμα πρέπει να είναι σε μία γραμμή.');
+    return text;
+  };
+  const time=optional('reminderTime',5,'Ώρα ειδοποίησης');
+  if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw new FinancialInputError('Χρησιμοποίησε ώρα σε μορφή ΩΩ:ΛΛ.');
+  const schedule=(key:'monthlySchedule'|'renewalSchedule')=>{
+    const value=optional(key,39,'Πρόγραμμα υπενθυμίσεων');
+    if(!value)throw new FinancialInputError('Συμπλήρωσε ημέρες ειδοποίησης.');
+    return reminderOffsets(value).join(',');
+  };
   const fields: Configuration = {
+    reminderTime:time,monthlySchedule:schedule('monthlySchedule'),renewalSchedule:schedule('renewalSchedule'),
+    mailGreeting:singleLine('mailGreeting',120),mailAction:singleLine('mailAction',80),
+    mailClosing:optional('mailClosing',250,'Κλείσιμο'),
+    mailRequest:optional('mailRequest',600,'Αίτημα'),mailReminder:optional('mailReminder',600,'Υπενθύμιση'),
+    mailReceipt:optional('mailReceipt',600,'Είσπραξη'),
+    mailRequestSubject:singleLine('mailRequestSubject',100),mailReceiptSubject:singleLine('mailReceiptSubject',100),
+    mailReminderSubject:singleLine('mailReminderSubject',100),
     issuer:financialText(value.issuer,160,'Επωνυμία',true),
     issuerDetails:financialText(value.issuerDetails,600,'Στοιχεία εκδότη'),
     issuerAddress:optional('issuerAddress',180,'Διεύθυνση'),
@@ -178,7 +201,7 @@ export async function renderFinancialPdf(document: FinancialDocument) {
     readFile(join(process.cwd(),'node_modules/dejavu-fonts-ttf/ttf',name))));
   return new Promise<Buffer>((resolve,reject)=>{
     const doc=new PDFDocument({size:'A4',margin:48,
-      info:{Title:title+' '+document.number,Creator:'ILUMA City',CreationDate:new Date(s.issuedAt)}});
+      info:{Title:title+' '+document.number,Creator:'ILUMA Digital Agency',CreationDate:new Date(s.issuedAt)}});
     const chunks:Buffer[]=[];
     doc.on('data',chunk=>chunks.push(chunk));
     doc.once('error',reject);

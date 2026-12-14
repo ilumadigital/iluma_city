@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, Fragment, type FormEvent } from 'react';
 
 type Lead = {
@@ -7,6 +8,7 @@ type Lead = {
   phone: string | null; source: string | null;
   status: 'to_call' | 'retry' | 'booked' | 'qualified' | 'lost';
   created_at: string; version: number;
+  client_id?:string|null;
   website_details?: Record<string,unknown> | null;
 };
 type Payload = { organization_id: string; leads: Lead[] };
@@ -170,6 +172,21 @@ export function CityLeads() {
     } finally { setSavingDetails(null); }
   }
 
+  async function convert(lead:Lead){
+    if(savingDetails||changing||!window.confirm('Να δημιουργηθεί καρτέλα για '+lead.company_name+' και να συνδεθεί με αυτό το lead;'))return;
+    setSavingDetails(lead.id);setError('');setSaved('');
+    try{
+      const response=await fetch('/api/city/clients',{method:'POST',
+        headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},
+        body:JSON.stringify({fromLead:lead.id,version:lead.version})});
+      const data=await response.json();
+      if(!response.ok)throw Error(response.status===403?'Δεν έχεις πρόσβαση στη μετατροπή.':data.error);
+      await load();
+      setSaved('Η καρτέλα πελάτη είναι διαθέσιμη. Άνοιξε τα έργα για να καταχωρίσεις τη συμφωνία.');
+    }catch(error){setError(error instanceof Error?error.message:'Η μετατροπή δεν ολοκληρώθηκε.')}
+    finally{setSavingDetails(null)}
+  }
+
   async function removeLead(lead: Lead) {
     if (saving || changing || savingDetails) return;
     if (!window.confirm('Να διαγραφεί το Lead από τη λίστα; Το ιστορικό επικοινωνίας θα διατηρηθεί.')) return;
@@ -201,7 +218,7 @@ export function CityLeads() {
       <div className="metric"><span className="eyebrow">BOOKED</span><strong>{items.filter(x => x.status === 'booked').length}</strong></div>
     </div>
     <section className="panel">
-      <header><h2>Πραγματικά Leads</h2><p>Δημιουργία, επεξεργασία και διαγραφή Leads, με ασφαλές ιστορικό αλλαγών.</p></header>
+      <header><h2>Επαφές πωλήσεων</h2><p>Για υπάρχοντα πελάτη, επίλεξε σύνδεση του lead από το πελατολόγιο.</p></header>
       <div className="panel-body">
         <button className="button button-green" type="button" onClick={() => setEditing(v => !v)}>{editing ? 'Ακύρωση' : '+ Νέο Lead'}</button>
         {editing && <form onSubmit={submit} style={{ display:'grid',gap:12,marginTop:18,maxWidth:520 }}>
@@ -216,7 +233,7 @@ export function CityLeads() {
         {loading ? <p>Φόρτωση…</p> : <div className="scroll-x" style={{marginTop:18}}>
           <table><thead><tr><th>Επιχείρηση</th><th>Πόλη</th><th>Τηλέφωνο</th><th>Πηγή</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
           <tbody>{items.length ? items.map(lead => <Fragment key={lead.id}><tr>
-            <td><b>{lead.company_name}</b>{lead.website_details&&<WebsiteLeadDetails details={lead.website_details}/>}</td><td>{lead.city||'—'}</td><td>{lead.phone||'—'}</td>
+            <td><b>{lead.company_name}</b><small>{new Date(lead.created_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</small>{lead.website_details&&<WebsiteLeadDetails details={lead.website_details}/>}</td><td>{lead.city||'—'}</td><td>{lead.phone||'—'}</td>
             <td>{lead.source||'—'}</td><td>
               <select aria-label={'Κατάσταση για ' + lead.company_name}
                 value={lead.status} disabled={changing !== null || savingDetails !== null}
@@ -228,7 +245,9 @@ export function CityLeads() {
               </select>
             </td>
             <td>
-              <div style={{display:'flex',gap:6}}>
+              <div className="city-client-actions">
+                {lead.client_id?<Link className="button button-outline" href={'/clients/'+lead.client_id+'?view=projects'}>Καρτέλα και έργα</Link>:
+                  <button type="button" className="button button-outline" disabled={savingDetails!==null||changing!==null} onClick={()=>void convert(lead)}>Μετατροπή σε πελάτη</button>}
                 <button className="button button-outline" type="button"
                   disabled={savingDetails !== null || changing !== null}
                   onClick={() => startLeadEdit(lead)}>Επεξεργασία</button>

@@ -1,3 +1,4 @@
+import {readDocumentSettings} from './city-financial-documents';
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -46,7 +47,10 @@ export async function listSubscriptions(db:PoolClient,org:string,mode:string,off
     AND ($4::uuid IS NULL OR s.client_id=$4)
     ORDER BY (s.state='active') DESC,s.next_due_on,s.id LIMIT 31 OFFSET $3
   `,[org,mode,offset,clientId]);
-  return {subscriptions:rows.slice(0,30),more:rows.length>30};
+  const {configuration}=await readDocumentSettings(db,org);
+  return {subscriptions:rows.slice(0,30),more:rows.length>30,
+    schedule:mode==='renewals'?configuration.renewalSchedule:configuration.monthlySchedule,
+    reminderTime:configuration.reminderTime};
 }
 
 async function subscription(db:PoolClient,org:string,id:string) {
@@ -128,6 +132,7 @@ export async function dueSubscriptions(db:PoolClient,org:string) {
     SELECT s.id FROM city_crm.financial_subscriptions s
     JOIN city_crm.clients c ON c.organization_id=s.organization_id AND c.id=s.client_id AND c.deleted_at IS NULL
     WHERE s.organization_id=$1 AND s.state='active'
+      AND (s.kind<>'recurring' OR s.expires_on IS NULL OR s.next_due_on<=s.expires_on)
       AND s.next_due_on-s.reminder_days[1]<=(now() AT TIME ZONE 'Europe/Athens')::date
       AND NOT EXISTS (SELECT 1 FROM city_crm.financial_billing_cycles y
         WHERE y.organization_id=s.organization_id AND y.subscription_id=s.id AND y.due_on=s.next_due_on)
@@ -145,7 +150,9 @@ export async function generateBillingCycle(db:PoolClient,org:string,user:string,
     SELECT ((now() AT TIME ZONE 'Europe/Athens')::date)::text AS date,
       $1::date-$2::integer<=(now() AT TIME ZONE 'Europe/Athens')::date AS due
   `,[s.next_due_on,s.reminder_days[0]]);
+  if (s.kind==='recurring'&&s.expires_on&&s.next_due_on>s.expires_on)return false;
   if (!clock.due||s.kind!=='recurring'&&s.last_due_on===s.next_due_on) return false;
+  const {configuration:{reminderTime}}=await readDocumentSettings(db,org);
   const result=await applyFinancialAction(db,org,user,randomUUID(),financialAction({
     action:'save',intent:'finalize',clientId:s.client_id,title:s.title+' · '+s.next_due_on,
     category:s.category,description:s.description,agreedOn:clock.date,recipientEmail:s.recipient_email,
@@ -159,19 +166,19 @@ export async function generateBillingCycle(db:PoolClient,org:string,user:string,
   `,[org,id,advanceBillingDate(s.next_due_on,s.billing_months,s.billing_day)]);
   await db.query(`
     UPDATE city_crm.financial_email_queue q SET scheduled_on=$3::date-$4::integer,
-      next_attempt_at=($3::date-$4::integer+time '09:00') AT TIME ZONE 'Europe/Athens'
+      next_attempt_at=($3::date-$4::integer+$5::time) AT TIME ZONE 'Europe/Athens'
     FROM city_crm.financial_documents d
     WHERE d.organization_id=$1 AND d.request_id=$2 AND q.organization_id=d.organization_id AND q.document_id=d.id
       AND q.schedule_key='initial'
-  `,[org,result.requestId,s.next_due_on,s.reminder_days[0]]);
+  `,[org,result.requestId,s.next_due_on,s.reminder_days[0],reminderTime]);
   await db.query(`
     INSERT INTO city_crm.financial_email_queue (organization_id,document_id,recipient,schedule_key,scheduled_on,next_attempt_at)
     SELECT q.organization_id,q.document_id,q.recipient,'reminder-'||days,$3::date-days,
-      ($3::date-days+time '09:00') AT TIME ZONE 'Europe/Athens'
+      ($3::date-days+$5::time) AT TIME ZONE 'Europe/Athens'
     FROM city_crm.financial_email_queue q JOIN city_crm.financial_documents d
       ON d.organization_id=q.organization_id AND d.id=q.document_id
     CROSS JOIN unnest($4::integer[]) days
     WHERE d.organization_id=$1 AND d.request_id=$2 AND q.schedule_key='initial'
-  `,[org,result.requestId,s.next_due_on,s.reminder_days.slice(1)]);
+  `,[org,result.requestId,s.next_due_on,s.reminder_days.slice(1),reminderTime]);
   return true;
 }

@@ -44,33 +44,37 @@ function buildEnvelope(job:Job,document:FinancialDocument,from:string,paymentLin
         message:'Η δοκιμαστική αποστολή ολοκληρώθηκε.',closing_note:'Ευχαριστούμε για τη συνεργασία.'
       })};
   }
+  const cfg=s.settings;
+  const intro=(reminder?cfg.mailReminder:document.kind==='proforma'?cfg.mailRequest:cfg.mailReceipt)||'';
+  const action=cfg.mailAction||'Προχωρήστε στην πληρωμή';
   const lines = [
-    'Καλησπέρα σας,',
+    cfg.mailGreeting||'Καλησπέρα σας,',
     title+' '+document.number+(s.projectTitle?' για το έργο «'+s.projectTitle+'»':'')+'.',
     (document.kind==='proforma'?'Πληρωτέο υπόλοιπο ':'Εισπράχθηκε ')+money+'.',
-    'Το έγγραφο επισυνάπτεται σε PDF.'
+    (intro?intro+' ':'')+'Το έγγραφο επισυνάπτεται σε PDF.'
   ];
   if (s.dueOn) lines.push('Ημερομηνία λήξης '+s.dueOn.split('-').reverse().join('/')+'.');
-  const subject=title+' '+document.number;
+  const prefix=reminder?cfg.mailReminderSubject:document.kind==='proforma'?cfg.mailRequestSubject:cfg.mailReceiptSubject;
+  const subject=(prefix||title).replace(/[\r\n]/g,' ')+' '+document.number;
   const actionUrl=paymentLink ? new URL(paymentLink) : null;
   const html=renderBrandedFinancialEmail({
-    subject,preheader:lines[2],headline:title,greeting:lines[0],message:lines[1]+'. '+lines[3],
+    subject,preheader:lines[2],headline:title,greeting:lines[0],message:lines[1]+' '+lines[3],
     amount_label:document.kind==='proforma'?'Πληρωτέο υπόλοιπο':'Ποσό που εισπράχθηκε',amount:money,
     project:s.projectTitle||s.itemLabel||'—',detail_label:'Αριθμός εγγράφου',detail_value:document.number,
     date_label:s.dueOn?'Προθεσμία πληρωμής':s.receivedOn?'Ημερομηνία είσπραξης':'Ημερομηνία έκδοσης',
     date_value:(s.dueOn??s.receivedOn??s.issuedAt.slice(0,10)).split('-').reverse().join('/'),
     action_url:actionUrl&&(actionUrl.protocol==='https:'||
       (actionUrl.origin===stagingOrigin&&cityStagingMailpitEnabled()))?actionUrl.href:undefined,
-    action_label:'Προχωρήστε στην πληρωμή',closing_note:'Ευχαριστούμε για τη συνεργασία.',
+    action_label:action,closing_note:cfg.mailClosing||'Ευχαριστούμε για τη συνεργασία.',
     issuer_name:s.settings.issuer,issuer_contact:issuerContactEmail(s.settings)
   });
-  const text = [...lines,...(paymentLink?['Προχωρήστε στην πληρωμή '+paymentLink]:[]),
+  const text = [...lines,...(paymentLink?[action+' '+paymentLink]:[]),cfg.mailClosing||'Ευχαριστούμε για τη συνεργασία.',
     s.settings.issuer,'Για διευκρινίσεις: '+issuerContactEmail(s.settings)].join('\n\n');
   return {from,to:[job.recipient],subject,html,text};
 }
 
-export function previewFinancialEmail(document:FinancialDocument,recipient:string|null) {
-  const envelope=buildEnvelope({id:'',document_id:'',recipient:recipient??'',schedule_key:'initial',envelope:null,attempts:0},
+export function previewFinancialEmail(document:FinancialDocument,recipient:string|null,reminder=false) {
+  const envelope=buildEnvelope({id:'',document_id:'',recipient:recipient??'',schedule_key:reminder?'reminder':'initial',envelope:null,attempts:0},
     document,'',null,null);
   return {recipient,subject:envelope.subject,text:envelope.text,html:envelope.html};
 }
