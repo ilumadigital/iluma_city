@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 type LeadOption = { id: string; company_name: string };
-type Outcome = 'Booked' | 'SMS / Email' | 'No';
+type Outcome = 'Booked' | 'SMS / Email' | 'No'|'No Answer';
 type Activity = {
   id: string; lead_id: string | null; company_name: string | null;
   kind: 'call' | 'message' | 'status_change';
@@ -12,7 +12,7 @@ type Activity = {
 };
 type ResponseData = { leads: LeadOption[]; activities: Activity[] };
 
-const outcomes: Outcome[] = ['Booked', 'SMS / Email', 'No'];
+const outcomes: Outcome[] = ['Booked', 'SMS / Email', 'No','No Answer'];
 const statusNames: Record<string, string> = {
   to_call: 'Για κλήση', retry: 'Επανάκληση', booked: 'Ραντεβού',
   qualified: 'Qualified', lost: 'Χαμένο'
@@ -22,6 +22,7 @@ export function CityQuickLog() {
   const [leads, setLeads] = useState<LeadOption[]>([]);
   const [entries, setEntries] = useState<Activity[]>([]);
   const [selectedLead, setSelectedLead] = useState('');
+  const [due,dueAt]=useState('');
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -62,14 +63,14 @@ export function CityQuickLog() {
       const response = await fetch('/api/city/activities', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
-        body: JSON.stringify({ lead_id: selectedLead, outcome, note: note.trim() || null })
+        body: JSON.stringify({ lead_id: selectedLead, outcome,due_at:due, note: note.trim() || null })
       });
       if (!response.ok) {
         if (response.status === 403) throw new Error('Δεν έχεις δικαίωμα καταχώρισης.');
         throw new Error('Η ενέργεια δεν αποθηκεύτηκε.');
       }
       retryKey.current = null;
-      setNote('');
+      setNote('');dueAt('');
       await load();
       setMessage('Η ενέργεια αποθηκεύτηκε στη βάση.');
     } catch (caught) {
@@ -166,6 +167,9 @@ export function CityQuickLog() {
           </select>
           <button type="button" className="button button-green" disabled={!selectedLead || saving || busyId !== null}
             onClick={() => void record('Booked')}>✓ Booked</button>
+          <button type="button" className="button button-outline" disabled={!selectedLead||saving||!!busyId} onClick={()=>void record('No Answer')}>Δεν απάντησε</button>
+          <label>Ραντεβού ή επανάκληση, ώρα Αθήνας<input type="datetime-local" value={due} onChange={e=>{retryKey.current=null;dueAt(e.target.value)}}/></label>
+          <small>Με ημερομηνία το Booked δημιουργεί ραντεβού και το «Δεν απάντησε» επανάκληση. Οι επόμενες αλλαγές γίνονται στο ημερολόγιο.</small>
           <button type="button" className="button button-amber" disabled={!selectedLead || saving || busyId !== null}
             onClick={() => void record('SMS / Email')}>✉ SMS / Email</button>
           <button type="button" className="button button-red" disabled={!selectedLead || saving || busyId !== null}
