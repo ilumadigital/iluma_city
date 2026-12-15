@@ -1,0 +1,12 @@
+# Added only on disposable CI runners by city-staging.sh.
+services:
+  app:
+    environment:
+      CITY_WEBSITE_LEAD_ENABLED: "true"
+      CITY_WEBSITE_LEAD_ORG: 8184cda9-bf44-4000-8507-7bd5365e3b58
+      CITY_WEBSITE_LEAD_ACTOR: city-staging-leads
+      CITY_WEBSITE_LEAD_SECRET: ${CITY_CI_LEAD_KEY:?CI signing key missing}
+      CITY_BACKSTAGE_ENABLED: "true"
+      CITY_BACKSTAGE_ORG: 8184cda9-bf44-4000-8507-7bd5365e3b58
+      CITY_BACKSTAGE_ACTOR: city-staging-mailer
+      CITY_BACKSTAGE_SECRET: ${CITY_CI_SUMMARY_KEY:?CI signing key missing}

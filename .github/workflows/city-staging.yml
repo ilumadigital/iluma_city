@@ -4,6 +4,16 @@ on:
     paths:
       - '.github/workflows/city-staging.yml'
       - 'compose.city-staging.yaml'
+      - 'compose.city-ci-integrations.yaml'
+      - 'app/api/v1/backstage/**'
+      - 'app/api/v1/integrations/website/**'
+      - 'lib/city-backstage.ts'
+      - 'lib/city-website-leads.ts'
+      - 'app/offers/**'
+      - 'components/city-team.tsx'
+      - 'components/workspace.tsx'
+      - 'app/api/city/team/**'
+      - 'app/api/city/mydata/sync/**'
       - 'deploy/city-staging-clamav/**'
       - 'scripts/city-staging*.sh'
       - 'scripts/check-city-staging.mjs'
@@ -44,7 +54,11 @@ jobs:
           set -Eeuo pipefail
           CITY_STAGE_CI_PASSWORD="$(openssl rand -hex 18)"
           echo "::add-mask::$CITY_STAGE_CI_PASSWORD"
-          export CITY_STAGE_CI_PASSWORD
+          CITY_CI_LEAD_KEY="$(openssl rand -hex 32)"
+          CITY_CI_SUMMARY_KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$CITY_CI_LEAD_KEY"
+          echo "::add-mask::$CITY_CI_SUMMARY_KEY"
+          export CITY_STAGE_CI_PASSWORD CITY_CI_LEAD_KEY CITY_CI_SUMMARY_KEY
           bash scripts/city-staging.sh start
           node scripts/check-city-staging.mjs
       - name: Container status on failure

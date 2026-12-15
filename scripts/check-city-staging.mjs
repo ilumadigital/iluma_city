@@ -301,6 +301,35 @@ if(process.env.GITHUB_ACTIONS==='true'){
  await call(teamPath+'?inbox=all',{status:403});
  restoreCookies(originalCookies);
  console.log('PASS invitation, 2FA enrollment, scoped inbox and immediate revocation');
+ const signedPost=(path,key,payload,age=0)=>{
+   const stamp=String(Math.floor(Date.now()/1000)-age),body=JSON.stringify(payload);
+   const mac=createHmac('sha256',Buffer.from(key,'hex')).update(['POST',path,stamp,body].join('\n')).digest('hex');
+   return fetch(origin+path,{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),
+     headers:{'content-type':'application/json','x-city-timestamp':stamp,'x-city-signature':'v1='+mac},body});
+ };
+ const website='/api/v1/integrations/website/leads',summary='/api/v1/backstage/summary';
+ const webKey=process.env.CITY_CI_LEAD_KEY,bsKey=process.env.CITY_CI_SUMMARY_KEY;
+ assert.notEqual(webKey,bsKey);
+ const submission={submissionId:randomUUID(),fullName:'Δοκιμή CITY',projectDescription:'Ραδιοφωνική διαφήμιση',
+   source:'iluma.gr',email:'lead@example.test',phone:'100',city:'Αθήνα',submittedAt:new Date().toISOString()};
+ assert.equal((await signedPost(website,bsKey,submission)).status,401);
+ const leadResult=await signedPost(website,webKey,submission);
+ assert.equal(leadResult.status,201);
+ const saved=await leadResult.json();
+ assert.equal(saved.created,true);
+ const replay=await signedPost(website,webKey,submission);
+ assert.equal(replay.status,200);
+ assert.deepEqual(await replay.json(),{id:saved.id,created:false});
+ assert.equal((await signedPost(website,webKey,{...submission,phone:'200'})).status,409);
+ const account={reference:'bs:'+'a'.repeat(24)+':'+clientId};
+ assert.equal((await signedPost(summary,webKey,account)).status,404);
+ assert.equal((await signedPost(summary,bsKey,account,120)).status,404);
+ assert.equal((await signedPost(summary,bsKey,{reference:'unknown'})).status,404);
+ const customerSummary=await signedPost(summary,bsKey,account);
+ assert.equal(customerSummary.status,200);
+ assert.match(customerSummary.headers.get('cache-control')||'',/no-store/);
+ assert.deepEqual(await customerSummary.json(),{totals:[{currency:'EUR',open_cents:'30000',future_cents:'60000',credit_cents:'0'}]});
+ console.log('PASS signed website HTTP ingestion, retry identity, Backstage scope and confirmed payment totals');
  const plan=await (await call('/api/city/mydata/sync')).json();
  assert.equal(plan.plan,null);
  await call('/api/city/mydata/sync',{body:{enabled:true,version:0},status:409});
