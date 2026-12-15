@@ -3,6 +3,13 @@ on:
   pull_request:
     paths:
       - "db/migrations/**"
+      - "scripts/city-recovery-check.sh"
+      - ".github/workflows/city-recovery.yml"
+      - "lib/city-project-money.ts"
+      - "lib/city-work*.ts"
+      - "lib/city-proposals.ts"
+      - "lib/city-automation.ts"
+      - "lib/city-lead-batch.ts"
       - "tests/crm_rls.sql"
       - "tests/city-financial-integration.test.mjs"
       - "lib/city-financial-*.ts"
@@ -54,3 +61,7 @@ jobs:
         run: psql -X -v ON_ERROR_STOP=1 -f tests/crm_rls.sql
       - name: Test financial workflows with synthetic records
         run: node --test tests/city-financial-integration.test.mjs
+      - name: Verify snapshot restore in a separate PostgreSQL container
+        env:
+          SOURCE_ID: ${{ job.services.postgres.id }}
+        run: bash scripts/city-recovery-check.sh ci "$SOURCE_ID" "$RUNNER_TEMP"
