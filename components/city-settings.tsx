@@ -20,7 +20,7 @@ const sections:{id:Section;icon:string;label:string;description:string;active:bo
   {id:'gateway',icon:'↔',label:'ILUMA Gateway',description:'Staging API Key και έλεγχος σύνδεσης',active:true},
   {id:'bank',icon:'▣',label:'Τραπεζικοί λογαριασμοί',description:'Οδηγίες τραπεζικής μεταφοράς',active:true},
   {id:'company',icon:'▣',label:'Εταιρεία',description:'Στοιχεία εκδότη, έδρα και επικοινωνία',active:true},
-  {id:'team',icon:'◉',label:'Ομάδα εργασιών',description:'Προφίλ ανάθεσης και στόχοι',active:true},
+  {id:'team',icon:'◉',label:'Ομάδα και πρόσβαση',description:'Μέλη, προσκλήσεις, ρόλοι και ενημερώσεις',active:true},
   {id:'security',icon:'◇',label:'Ασφάλεια',description:'2FA, πρόσβαση, συνεδρίες',active:true},
   {id:'integrations',icon:'↔',label:'Διασυνδέσεις',description:'BackStage, API και υπηρεσίες',active:true},
   {id:'notifications',icon:'◎',label:'Ειδοποιήσεις',description:'Πρότυπα και χρονισμός email',active:true},
@@ -89,7 +89,7 @@ export function CitySettings() {
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,290px),1fr))',gap:24}}>
         <div style={{display:'grid',gap:8,alignContent:'start'}}>
           {sections.map(section=><button
-            key={section.id} type="button" onClick={()=>{setActive(section.id);setError('');setNotice('');}}
+            key={section.id} data-section={section.id} type="button" onClick={()=>{setActive(section.id);setError('');setNotice('');}}
             aria-current={active===section.id?'page':undefined}
             style={{
               textAlign:'left',display:'flex',gap:14,alignItems:'flex-start',
@@ -113,7 +113,7 @@ export function CitySettings() {
             <div style={{display:'flex',gap:8,flexWrap:'wrap',margin:'16px 0'}}>
               <span className="badge badge-green">Μόνο ανάγνωση από ΑΑΔΕ</span>
               <span className="badge">Καμία αποστολή / ακύρωση</span>
-              <span className="badge">Αυτόματη εισαγωγή: ανενεργή</span>
+              <Link href="/invoices" className="badge">Πρόγραμμα αυτόματης ανάγνωσης</Link>
             </div>
 
             <div style={{

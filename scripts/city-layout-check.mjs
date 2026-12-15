@@ -52,6 +52,9 @@ export async function checkLayouts({origin,clientId,cookies,payment}){
    ['bank',origin+'/bank-transfers','.city-financial .mobile-rows'],
    ['quick-log',origin+'/quick-log','select[aria-label="Επιλογή Lead"] option[value]:not([value=""])'],
    ['board',origin+'/board','.work-lanes .work-card'],
+   ['invoices',origin+'/invoices','.city-sync-panel'],
+   ['team',origin+'/settings','button[data-section="team"]'],
+   ['join',origin+'/join','.city-auth-card'],
    ['payment',payment,'.amount-panel']
   ];
   for(const [name,url,selector] of pages){
@@ -63,12 +66,28 @@ export async function checkLayouts({origin,clientId,cookies,payment}){
     if(ready)break;
    }
    assert.ok(ready,name+' did not render');
+   if(name==='invoices') await evaluate("document.querySelector('.city-sync-panel').open=true");
+   if(name==='team'){
+     await evaluate("document.querySelector('button[data-section=team]').click()");
+     for(let i=0;i<60;i++){
+       if(await evaluate("!!document.querySelector('.city-team-box form')"))break;
+       await delay(150);
+     }
+     assert.ok(await evaluate("!!document.querySelector('.city-team-box form')"),'Team panel unavailable');
+   }
+   if(name==='home'){
+     await evaluate("document.querySelector('.city-alert-trigger').click()");
+     assert.ok(await evaluate("!!document.querySelector('.city-alert-panel[open]')"));
+   }
    for(const width of [360,390,768,1024,1440]){
     await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
     const result=await evaluate("(async()=>{await document.fonts.ready;await new Promise(r=>setTimeout(r,90));return [innerWidth,document.documentElement.scrollWidth,document.querySelectorAll('.city-dash .city-kpi').length]})()");
     assert.equal(result[0],width);
     assert.ok(result[1]<=width+1,name+' overflow at '+width+'px, rendered '+result[1]+'px');
-    if(name==='home')assert.equal(result[2],3);
+    if(name==='home'){
+      assert.equal(result[2],3);
+      assert.ok(await evaluate("((d)=>d.scrollWidth<=d.clientWidth+1)(document.querySelector('.city-alert-panel'))"));
+    }
    }
    console.log('PASS Chrome layout',name,'360/390/768/1024/1440');
   }

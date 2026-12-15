@@ -1,21 +1,27 @@
 'use client';
-import {CityProposals} from './city-proposals';
-import { CityReport } from './city-report';
 import { CityFrame } from './city-frame';
 import { CityAuthGate } from '@/components/city-auth-gate';
-import { CityLeads } from '@/components/city-leads';
-import { CityClients } from '@/components/city-clients';
-import { CityFinanceOverview } from '@/components/city-financial-overview';
-import { CitySubscriptions } from '@/components/city-subscriptions';
-import { CityBankSubmissions } from '@/components/city-bank';
-import { CityFinancial } from '@/components/city-financial';
-import { CityClientPage } from '@/components/city-client-page';
-import { CityMydataInvoices } from '@/components/city-mydata-invoices';
-import { CitySettings } from '@/components/city-settings';
-import { CityQuickLog } from '@/components/city-quick-log';
-import {CityWork} from './city-work';
 import type {ReactNode} from 'react';
 import {type ModuleSlug} from '@/lib/modules';
+import dynamic from 'next/dynamic';
+
+function LoadingPanel() {
+  return <section className="panel" role="status"><div className="panel-body">Φόρτωση…</div></section>;
+}
+const CityProposals = dynamic(() => import('./city-proposals').then(m => m.CityProposals), { loading: LoadingPanel });
+const CityReport = dynamic(() => import('./city-report').then(m => m.CityReport), { loading: LoadingPanel });
+const CityLeads = dynamic(() => import('@/components/city-leads').then(m => m.CityLeads), { loading: LoadingPanel });
+const CityClients = dynamic(() => import('@/components/city-clients').then(m => m.CityClients), { loading: LoadingPanel });
+const CityFinanceOverview = dynamic(() => import('@/components/city-financial-overview').then(m => m.CityFinanceOverview), { loading: LoadingPanel });
+const CitySubscriptions = dynamic(() => import('@/components/city-subscriptions').then(m => m.CitySubscriptions), { loading: LoadingPanel });
+const CityBankSubmissions = dynamic(() => import('@/components/city-bank').then(m => m.CityBankSubmissions), { loading: LoadingPanel });
+const CityFinancial = dynamic(() => import('@/components/city-financial').then(m => m.CityFinancial), { loading: LoadingPanel });
+const CityClientPage = dynamic(() => import('@/components/city-client-page').then(m => m.CityClientPage), { loading: LoadingPanel });
+const CityMydataInvoices = dynamic(() => import('@/components/city-mydata-invoices').then(m => m.CityMydataInvoices), { loading: LoadingPanel });
+const CitySettings = dynamic(() => import('@/components/city-settings').then(m => m.CitySettings), { loading: LoadingPanel });
+const CityQuickLog = dynamic(() => import('@/components/city-quick-log').then(m => m.CityQuickLog), { loading: LoadingPanel });
+const CityWork = dynamic(() => import('./city-work').then(m => m.CityWork), { loading: LoadingPanel });
+
 const liveModules: ModuleSlug[]=['board','ideas','callbacks','to-do','home','calendar','leads','quick-log','projects','bank-transfers','monthly','renewals','clients','invoices','settings','remaining','year'];
 function Panel({title,subtitle,children}:{title:string;subtitle?:string;children:ReactNode}){return <section className="panel"><header><h2>{title}</h2>{subtitle&&<p>{subtitle}</p>}</header><div className="panel-body">{children}</div></section>}
 export function Workspace({active,clientId,clientView}:{active:ModuleSlug;clientId?:string;clientView?:string}){

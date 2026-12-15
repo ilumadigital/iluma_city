@@ -22,7 +22,7 @@ const blank:ClientForm={name:'',email:'',phone:'',city:'',notes:'',backstage_ref
 const fields:(keyof ClientForm)[]=['name','email','phone','city','notes','backstage_reference'];
 const labels:Record<keyof ClientForm,string>={
   name:'Επωνυμία *', email:'Email',phone:'Τηλέφωνο',city:'Πόλη',
-  notes:'Σημειώσεις',backstage_reference:'BackStage reference (χωρίς αυτόματο συγχρονισμό)'
+  notes:'Σημειώσεις',backstage_reference:'BackStage reference (αντιστοίχιση υπολοίπου)'
 };
 const limits:Record<keyof ClientForm,number>={
   name:200,email:254,phone:60,city:120,notes:2000,backstage_reference:180

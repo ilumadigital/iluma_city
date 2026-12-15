@@ -225,7 +225,7 @@ function InvoiceList({clientId}:{clientId:string}) {
     <header><h2>ΑΑΔΕ myDATA</h2></header>
     <div className="panel-body">
       {!clientId&&<MydataSync/>}
-      <div role="group" aria-label="Προβολή myDATA" style={{display:'flex',gap:6,marginBottom:12}}>
+      <div role="group" aria-label="Προβολή myDATA" style={{display:'flex',flexWrap:'wrap',gap:6,marginBottom:12}}>
         <button type="button" className={view==='invoices'?'button button-green':'button button-outline'}
           aria-pressed={view==='invoices'} onClick={()=>setView('invoices')}>Παραστατικά</button>
         <button type="button" className={view==='receivables'?'button button-green':'button button-outline'}
@@ -245,7 +245,7 @@ function InvoiceList({clientId}:{clientId:string}) {
             {Object.entries(presets).map(([id,label])=><option key={id} value={id}>{label}</option>)}
           </select>
         </label>
-        <div style={{position:'relative',minWidth:'min(300px,100%)'}}>
+        <div style={{position:'relative',width:'min(300px,100%)',minWidth:0}}>
           <label htmlFor="invoice-client-search" style={{display:'block'}}>Πελάτης</label>
           <div style={{display:'flex',gap:6}}>
             <input id="invoice-client-search" role="combobox" aria-autocomplete="list"

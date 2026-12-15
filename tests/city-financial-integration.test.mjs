@@ -967,7 +967,13 @@ try {
   const summary=await inContext(db=>backstageSummary(db,org,'example'));
   assert.ok(summary.totals.length>0);
   assert.deepEqual(Object.keys(summary.totals[0]).sort(),['credit_cents','currency','future_cents','open_cents']);
-  console.log('PASS signed website and Backstage adapters, expiry, tamper rejection and limited summary');
+  const binding='bs:'+'a'.repeat(24)+':'+created;
+  for(const reference of ['bs:invalid', 'bs:'+'a'.repeat(24)+':'+randomUUID(), binding]){
+    await owner.query('UPDATE city_crm.clients SET backstage_reference=$3 WHERE organization_id=$1 AND id=$2',[org,created,reference]);
+    const result=await inContext(db=>backstageSummary(db,org,reference));
+    assert.deepEqual(result,reference===binding?summary:null);
+  }
+  console.log('PASS signed website and Backstage adapters, client binding, expiry, tamper rejection and limited summary');
   {
   const {insertLeadBatch}=await import('../lib/city-lead-batch.ts');
   const batch=leadRows('company_name;city;phone;source\n'+Array.from({length:100},(_,i)=>'Example'+i+';Athens;210 555 '+i+';CSV').join('\n'));

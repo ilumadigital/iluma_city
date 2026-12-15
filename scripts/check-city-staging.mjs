@@ -151,6 +151,12 @@ assert.ok(proformaMail.HTML.includes(first.payment_url));
 const publicPage = await fetch(first.payment_url,{signal:AbortSignal.timeout(5000)});
 assert.equal(publicPage.status,200);
 assert.equal(publicPage.headers.get('referrer-policy'),'no-referrer');
+assert.match(publicPage.headers.get('cache-control')||'',/no-store/);
+assert.match(publicPage.headers.get('x-robots-tag')||'',/noindex/);
+const tamper = url => url.slice(0,-1)+(url.endsWith('A')?'B':'A');
+assert.equal((await fetch(tamper(first.payment_url))).status,404);
+assert.equal((await fetch(tamper(first.payment_url)+'/pdf')).status,404);
+assert.equal((await fetch(first.payment_url+'/card',{method:'POST',headers:{origin:'https://example.test'}})).status,404);
 const paymentPage = await publicPage.text();
 assert.ok(paymentPage.includes('Staging agreement'));
 assert.ok(paymentPage.includes('Τραπεζική μεταφορά'));
@@ -277,6 +283,7 @@ if(process.env.GITHUB_ACTIONS==='true'){
  await call(teamPath,{body:{action:'accept',token:invite.token},status:409});
  await call(teamPath,{status:403});
  await call('/api/city/financial',{status:403});
+ await call('/api/city/mydata/sync',{status:403});
  const viewerCookies=new Map(cookies);
  function restoreCookies(values){cookies.clear();for(const [k,v] of values)cookies.set(k,v)}
  restoreCookies(originalCookies);
@@ -294,6 +301,35 @@ if(process.env.GITHUB_ACTIONS==='true'){
  await call(teamPath+'?inbox=all',{status:403});
  restoreCookies(originalCookies);
  console.log('PASS invitation, 2FA enrollment, scoped inbox and immediate revocation');
+ const plan=await (await call('/api/city/mydata/sync')).json();
+ assert.equal(plan.plan,null);
+ await call('/api/city/mydata/sync',{body:{enabled:true,version:0},status:409});
+ const createOffer=async()=>{
+   const p='/api/city/proposals';
+   const created=await (await call(p,{body:{key:randomUUID(),client_id:clientId,title:'Staging offer',
+    expires_on:'2032-01-30',description:'<b>Test</b>',vat:'2.40',items:[{label:'Demo',amount:'10.00'}]}})).json();
+   const list=await (await call(p)).json();
+   assert.equal(list.canSend,false);
+   const offer=list.offers.find(row=>row.id===created.id);
+   assert.equal(new URL(offer.link).origin,origin);
+   return offer.link;
+ };
+ for(const decision of ['accepted','rejected']){
+   const url=await createOffer();
+   const view=await fetch(url);
+   assert.equal(view.status,200);
+   assert.match(view.headers.get('cache-control')||'',/no-store/);
+   assert.ok((await view.text()).includes('&lt;b&gt;Test&lt;/b&gt;'));
+   assert.equal((await fetch(tamper(url))).status,404);
+   const respond=(source,confirm)=>fetch(url,{method:'POST',headers:{origin:source,'content-type':'application/x-www-form-urlencoded'},
+     body:new URLSearchParams({decision,confirm,name:'Staging Customer'}).toString()});
+   assert.equal((await respond('https://example.test','yes')).status,404);
+   assert.equal((await respond(origin,'no')).status,400);
+   assert.equal((await respond(origin,'yes')).status,200);
+   assert.equal((await respond(origin,'yes')).status,404);
+   assert.equal((await fetch(url)).status,404);
+ }
+ console.log('PASS payment link and PDF integrity, signed offer acceptance, rejection and replay protection');
  const {checkLayouts}=await import('./city-layout-check.mjs');
  await checkLayouts({origin,clientId,cookies,payment:first.payment_url});
 }

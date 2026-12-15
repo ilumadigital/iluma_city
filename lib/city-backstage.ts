@@ -44,6 +44,12 @@ export async function backstageSummary(db: PoolClient, org: string, reference: s
     [org, reference],
   );
   if (rows.length !== 1) return null;
+  // Versioned Backstage bindings pin both sides of the relationship. A moved
+  // reference must never reveal the balance of a different CITY client.
+  if (reference.startsWith('bs:')) {
+    const binding = /^bs:[a-f0-9]{24}:([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(reference);
+    if (!binding || rows[0].id !== binding[1]) return null;
+  }
   const { totals } = await readFinancialWorkspace(db, org, rows[0].id, 0);
   return {
     totals: totals.map(({ currency, open_cents, future_cents, credit_cents }) => ({
