@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 import { financialText, financialId, FinancialInputError } from '@/lib/city-financial-fields';
+import { projectOptions, projectAction } from '@/lib/city-project-money';
 import { listWork, saveWork, orderWork, meetingCard } from '@/lib/city-work';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,6 +31,12 @@ async function handle(req: NextRequest, write: boolean) {
         req.headers.get('x-city-organization-id'),
         'read',
         async (db, org, role) => {
+          const options = params.get('project');
+          if ((!write && options) || (write && ['link', 'unlink'].includes(input.action))) {
+            if (!['owner', 'admin', 'finance'].includes(role))
+              throw new CityAccessError(403, 'Απαιτείται πρόσβαση στα οικονομικά.');
+            return write ? projectAction(db, org, input) : projectOptions(db, org, financialId(options));
+          }
           if (!write) {
             const history = params.get('history');
             if (history)
@@ -86,6 +93,8 @@ async function handle(req: NextRequest, write: boolean) {
       ),
     );
   } catch (e) {
+    if (e && typeof e === 'object' && 'constraint' in e && e.constraint === 'project_bound_client')
+      return json({ error: 'Η κάρτα συνδέεται με συμφωνία. Ζήτησε αποσύνδεση πριν αλλάξεις πελάτη.' }, 409);
     if (e instanceof CityAccessError) return json({ error: e.message }, e.status);
     if (e instanceof FinancialInputError || e instanceof SyntaxError)
       return json({ error: 'Έλεγξε τα στοιχεία της εγγραφής.' }, 400);
