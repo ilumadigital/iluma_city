@@ -238,6 +238,31 @@ console.log('PASS private automation status, local sample n=10 median ms',Math.r
 console.log('PASS staging 2FA, Mailpit, scanned proof, pending balance, confirmation and receipt');
 
 if(process.env.GITHUB_ACTIONS==='true'){
+ // Exercise the HTTP handlers, including the shared identity and transaction boundaries.
+ const company_name='Staging Quick Log',source='stage-'+randomUUID();
+ const lead=await (await call('/api/city/leads',{body:{company_name,source},key:randomUUID(),status:201})).json();
+ const log={lead_id:lead.id,outcome:'Booked',due_at:'2032-05-04T14:30',sync:true,previous:'to_call'};
+ const key=randomUUID();
+ const entry=await (await call('/api/city/activities',{body:log,key,status:201})).json();
+ const retry=await (await call('/api/city/activities',{body:log,key})).json();
+ assert.equal(retry.id,entry.id);
+ await call('/api/city/activities',{body:{...log,due_at:'2032-05-05T14:30'},key,status:409});
+ const history=async()=> (await call('/api/city/activities?mine=1&source='+source+'&lead='+lead.id)).json();
+ const beforeUndo=await history();
+ assert.deepEqual([beforeUndo.calls,beforeUndo.booked,beforeUndo.leads[0].status],[1,1,'booked']);
+ const getMeetings=async()=> (await (await call('/api/city/work?mode=calendar')).json()).items.filter(item=>item.id===entry.id);
+ assert.equal((await getMeetings()).length,1);
+ await call('/api/city/activities',{body:{action:'undo',id:entry.id},key:randomUUID()});
+ assert.equal((await history()).calls,0);
+ assert.equal((await getMeetings()).length,0);
+ const updated=await (await call('/api/city/leads?q='+source)).json();
+ assert.equal(updated.total,1);
+ assert.equal(updated.leads[0].status,'to_call');
+ const card={kind:'board',id:randomUUID(),version:0,title:'Staging project',priority:2,client_id:clientId,stage:'Κλεισμένο'};
+ await call('/api/city/work',{body:card});
+ const work=await (await call('/api/city/work?mode=board')).json();
+ assert.ok(work.items.some(item=>item.id===card.id));
+ console.log('PASS authenticated Quick Log, idempotency, history, undo, lead status, calendar and Board');
  const {checkLayouts}=await import('./city-layout-check.mjs');
  await checkLayouts({origin,clientId,cookies,payment:first.payment_url});
 }

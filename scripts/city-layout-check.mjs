@@ -50,6 +50,8 @@ export async function checkLayouts({origin,clientId,cookies,payment}){
    ['home',origin+'/home','.city-dash .city-ring'],
    ['client',origin+'/clients/'+clientId,'.city-client-screen .city-tabs'],
    ['bank',origin+'/bank-transfers','.city-financial .mobile-rows'],
+   ['quick-log',origin+'/quick-log','select[aria-label="Επιλογή Lead"] option[value]:not([value=""])'],
+   ['board',origin+'/board','.work-lanes .work-card'],
    ['payment',payment,'.amount-panel']
   ];
   for(const [name,url,selector] of pages){
