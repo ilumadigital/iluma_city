@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import {TeamPanel} from './city-team';
 import { authClient } from '@/lib/auth-client';
 type Status = {
   role: string;
@@ -40,25 +41,7 @@ export function CityAdmin({ mode }: { mode: string }) {
         </a>
       </>
     );
-  if (mode === 'team')
-    return (
-      <>
-        <h3>Ομάδα εργασιών</h3>
-        <p>Ο ρόλος σου · {status.role}</p>
-        <p>
-          Εμφανίζονται όσοι έχουν δηλώσει όνομα στις αναθέσεις. Οι λογαριασμοί και οι ρόλοι διαχειρίζονται
-          χωριστά.
-        </p>
-        {status.profiles.map((p, i) => (
-          <p key={i}>
-            {p.display_name} · Στόχος κλήσεων {p.call_target || '—'}
-          </p>
-        ))}
-        <a className="button button-outline" href="/to-do">
-          Ρύθμιση προφίλ ανάθεσης
-        </a>
-      </>
-    );
+  if(mode==='team')return <TeamPanel/>;
   return (
     <>
       <h3>Ρύθμιση διασυνδέσεων</h3>

@@ -1043,5 +1043,41 @@ try {
     assert.equal((await read()).length,2);
     console.log('PASS project links, concurrent extras, draft exclusion, deposit, reversal, separate currencies, RLS and stale unlink');
   }
+  {
+    const {teamOperation,notices,markRead,inviteHash}=await import('../lib/city-team.ts');
+    const adminId='team-owner',member='team-synthetic-user',address='member@example.test';
+    await owner.query("INSERT INTO city_crm.members(organization_id,auth_user_id,role) VALUES($1,$2,'owner')",[org,adminId]);
+    const manage=input=>inContext(db=>teamOperation(db,org,'owner',input),adminId);
+    const redeem=(token,email=address,actor=member)=>inContext(async db=>(await db.query('SELECT city_crm.team_redeem($1,$2,true) AS ok',[inviteHash(token),email])).rows[0].ok,actor);
+    const invite=()=>manage({action:'invite',email:address,role:'operations'});
+    await assert.rejects(inContext(db=>teamOperation(db,org,'owner',{action:'list'}),salesperson),{code:'42501'});
+    await assert.rejects(manage({action:'invite',email:address,role:'owner'}));
+    const a=await invite();
+    await manage({action:'revoke',target:a.id});
+    assert.equal(await redeem(a.token),false);
+    const b=await invite();
+    assert.equal(await redeem(b.token,'other@example.test'),false);
+    assert.deepEqual((await Promise.all([redeem(b.token),redeem(b.token)])).sort(),[false,true]);
+    const list=()=>manage({action:'list'});
+    assert.equal((await list()).members.find(m=>m.user===member).role,'operations');
+    await assert.rejects(manage({action:'role',target:adminId,role:'viewer',previous:'owner'}));
+    await assert.rejects(manage({action:'role',target:member,role:'finance',previous:'sales'}));
+    await manage({action:'role',target:member,role:'sales',previous:'operations'});
+    await manage({action:'notice',target:member,body:'Private notice'});
+    const inbox=actor=>inContext(db=>notices(db,org,actor,true),actor);
+    assert.equal((await inbox(salesperson)).items.some(x=>x.title==='Private notice'),false);
+    const notice=(await inbox(member)).items.find(x=>x.title==='Private notice');
+    assert.ok(notice);
+    await inContext(db=>markRead(db,org,[notice.id]),member);
+    assert.equal((await inbox(member)).unread,0);
+    await inContext(db=>db.query("INSERT INTO city_crm.work_profiles(organization_id,display_name) VALUES($1,'New')",[org]),member);
+    await work({...item,id:randomUUID(),assignee:member});
+    assert.ok((await inbox(member)).items.some(x=>x.id.startsWith('work:')));
+    assert.ok(!(await inbox(member)).items.some(x=>x.id.startsWith('proposal:')));
+    await manage({action:'remove',target:member,previous:'sales'});
+    assert.equal((await list()).members.some(m=>m.user===member),false);
+    assert.equal(await redeem(b.token),false);
+    console.log('PASS invitation binding, single redemption, role changes, revocation, inbox privacy and per-user read state');
+  }
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }
