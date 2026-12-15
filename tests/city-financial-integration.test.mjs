@@ -953,6 +953,43 @@ try {
   const {workPeriod}=await import('../lib/city-work-fields.ts');
   assert.deepEqual(workPeriod('2027-01-01','week'),['2026-12-28','2027-01-03']);
   assert.deepEqual(workPeriod('2028-02-20','month'),['2028-02-01','2028-02-29']);
+  {
+    const {quickLog,logContact,undoContact}=await import('../lib/city-quick-log.ts');
+    const leadId=(await inContext(db=>db.query("SELECT id FROM city_crm.leads WHERE organization_id=$1 AND company_name='Example1'",[org]))).rows[0].id;
+    const retryKey=randomUUID(),due_at='2027-01-03T10:15';
+    const record=(key,previous,due)=>inContext(db=>logContact(db,org,salesperson,key,leadId,'Booked','Example',{sync:true,previous,due_at:due}),salesperson);
+    const logs=filters=>inContext(db=>quickLog(db,org,salesperson,new URLSearchParams(filters)),salesperson);
+    const [a,b]=await Promise.all([record(retryKey,'to_call',due_at),record(retryKey,'to_call',due_at)]);
+    assert.equal(a.entry.id,b.entry.id);
+    assert.notEqual(a.created,b.created);
+    await assert.rejects(record(retryKey,'to_call','2027-01-04T10:15'),{status:409});
+    await assert.rejects(record(randomUUID(),'to_call',due_at),{status:409});
+    const {today}=await logs({});
+    const page=await logs({mine:'1',day:today,source:'CSV'});
+    assert.deepEqual([page.calls,page.booked,page.total],[1,1,2]);
+    assert.equal(page.activities.find(r=>r.kind==='call').due_at,due_at);
+    assert.equal(page.leads.find(l=>l.id===leadId).status,'booked');
+    assert.equal((await logs({source:'CSV',day:'2001-01-01'})).total,0);
+    assert.equal((await logs({source:'CSV',offset:'100'})).activities.length,0);
+    const undo=id=>inContext(db=>undoContact(db,org,salesperson,id),salesperson);
+    await assert.rejects(inContext(db=>undoContact(db,org,user,a.entry.id)));
+    await undo(a.entry.id);
+    await assert.rejects(undo(a.entry.id),{status:409});
+    const after=await logs({mine:'1',source:'CSV'});
+    assert.equal(after.calls,0);
+    assert.equal(after.leads.find(l=>l.id===leadId).status,'to_call');
+    const scheduled=await record(randomUUID(),'to_call',due_at);
+    const appointments=await inContext(db=>listWork(db,org,salesperson,'sales','calendar',false),salesperson);
+    assert.ok(!appointments.items.some(x=>x.id===a.entry.id));
+    await work({...appointments.items.find(x=>x.id===scheduled.entry.id),title:'Changed meeting'});
+    await assert.rejects(undo(scheduled.entry.id),{status:409});
+    await owner.query("INSERT INTO city_crm.activities(organization_id,lead_id,actor_user_id,kind,outcome,idempotency_key) SELECT $1,$2,$3,'call','No Answer',gen_random_uuid()::text FROM generate_series(1,101)",[org,leadId,salesperson]);
+    const second=await logs({source:'CSV',offset:'100'});
+    assert.equal(second.missed,101);
+    assert.equal(second.calls,102);
+    assert.equal(second.activities.length,second.total-100);
+    console.log('PASS Quick Log filtered totals, atomic status update, stale state rollback and single meeting on retries');
+  }
   console.log('PASS 100 lead imports, repeat detection, work order conflict and period boundaries');
   }
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
