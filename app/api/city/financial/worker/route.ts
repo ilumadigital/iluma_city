@@ -1,3 +1,4 @@
+import {runSync} from '@/lib/city-mydata-sync';
 import { controlState } from '@/lib/city-automation';
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
@@ -65,6 +66,9 @@ export async function POST(req:NextRequest) {
           if (!(issue instanceof CityAccessError) || issue.status!==409) throw issue;
         }
       }
+    }
+    if(!paused&&testJobId===null){
+      try{await runSync(actor,orgId)}catch{console.warn("CITY_MYDATA_REFRESH_UNAVAILABLE")}
     }
     if (!delivery) return json({activated,cycles,delivery:'disabled'});
     const job = await withCityTenant(actor,orgId,'finance',(db,org)=>

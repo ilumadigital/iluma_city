@@ -6,7 +6,7 @@ import { fetchMydataPage } from '@/lib/city-mydata';
 import { decryptMydataCredentials } from '@/lib/city-settings-crypto';
 import { MydataReadError, safeMydataError } from '@/lib/mydata-read-errors';
 import { calculateMydataCollectibles, collectMydataPages, matchMydataInvoices, mergeMydataPeriod,
-  billingVatKey, isBillableInvoice, isIssuedBy, type BillingClient, type MydataSource } from '@/lib/mydata-client-matches';
+  uniqueBillingClients, billingVatKey, isBillableInvoice, isIssuedBy, type BillingClient, type MydataSource } from '@/lib/mydata-client-matches';
 import { readInvoiceReceipts, receiptToken } from '@/lib/city-invoice-receipts';
 import type { InvoiceReceipts } from '@/lib/city-receipt-amounts';
 
@@ -96,7 +96,7 @@ export async function GET(req:NextRequest) {
         },fromIso,toIso);
       const sources={transmitted:status(transmitted),received:status(received)};
       const clients=await readClients();
-      const byVat=new Map(clients.map(client=>[billingVatKey(client.vat_country,client.vat_number),client]));
+      const byVat=uniqueBillingClients(clients);
       const issuer=credentials.issuerVat;
       const receipts:Record<string,InvoiceReceipts>={};
       const asOf = athensDate.format(new Date());
