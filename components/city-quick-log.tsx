@@ -361,7 +361,7 @@ export function CityQuickLog() {
           <strong>{stats?.declined ?? '—'}</strong>
         </div>
       </div>
-      <div className="city-client-actions">
+      <div className="city-client-actions city-log-filters">
         <label>
           Ημέρα επικοινωνίας
           <input
@@ -423,7 +423,7 @@ export function CityQuickLog() {
           Όλο το ιστορικό
         </button>
       </div>
-      <section className="panel">
+      <section className="panel city-quick-log">
         <header>
           <h2>Quick Log</h2>
           <p>
