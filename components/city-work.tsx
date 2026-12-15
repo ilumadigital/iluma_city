@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect, type FormEvent } from 'react';
 import Link from 'next/link';
+import { ProjectMoney } from './city-project-money';
 import {
   closed,
   names,
@@ -245,6 +246,7 @@ export function CityWork({ mode }: { mode: string }) {
           </div>
         )}
         {r.client_id && <Link href={'/clients/' + r.client_id}>{r.client_name || 'Πελάτης'}</Link>}
+        {r.money && r.client_id && <ProjectMoney card={r} save={save} disabled={busy || !!draft} />}
         {r.lead_id && (
           <div>
             {r.company_name} {r.phone && <a href={'tel:' + r.phone.replace(/[^+0-9]/g, '')}>{r.phone}</a>}

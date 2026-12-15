@@ -11,6 +11,7 @@ import {
 } from './city-financial-fields';
 import { financialAction } from './city-financial-actions';
 import { applyFinancialAction } from './city-financial-db';
+import { projectAction } from './city-project-money';
 import { saveWork } from './city-work';
 import { CityAccessError } from './city-tenant';
 
@@ -146,9 +147,9 @@ export async function respondProposal(
         vat: centsInput(offer.vat_cents),
         installments: [],
       }),
-    )) as { id: string };
+    )) as { id: string; version: number };
     agreement = draft.id;
-    await saveWork(db, org, {
+    const card = await saveWork(db, org, {
       kind: 'board',
       id: randomUUID(),
       version: 0,
@@ -158,6 +159,15 @@ export async function respondProposal(
       category: 'Προσφορά',
       client_id: offer.client_id,
       notes: offer.items.map((i) => i.label).join('\n'),
+    });
+    await projectAction(db, org, {
+      action: 'link',
+      id: card.id,
+      version: card.version,
+      agreement: draft.id,
+      agreementVersion: draft.version,
+      kind: 'base',
+      deposit: false,
     });
   }
   await db.query(

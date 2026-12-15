@@ -955,5 +955,47 @@ try {
   assert.deepEqual(workPeriod('2028-02-20','month'),['2028-02-01','2028-02-29']);
   console.log('PASS 100 lead imports, repeat detection, work order conflict and period boundaries');
   }
+  {
+    const {projectAction,projectOptions,projectLines}=await import('../lib/city-project-money.ts');
+    const {projectTotals}=await import('../lib/city-work-fields.ts');
+    const board=async (actor=user)=>inContext(db=>listWork(db,org,actor,actor===user?'finance':'sales','board',false),actor);
+    const card=(await board()).items.find(i=>i.category==='Προσφορά');
+    assert.equal(card.money.length,1);
+    assert.equal(card.money[0].draft,true);
+    assert.deepEqual(projectTotals(card.money),[]);
+    assert.equal((await board(salesperson)).items[0].money,undefined);
+    assert.deepEqual(await inContext(db=>projectLines(db,org,[card.id]),salesperson),[]);
+    await assert.rejects(work({...card,client_id:null}),{code:'23503'});
+    const extra=await act({...form,title:'Extra work',intent:'finalize'});
+    const read=async()=> (await board()).items.find(i=>i.id===card.id).money;
+    const available=async()=> (await inContext(db=>projectOptions(db,org,card.id))).options;
+    const choice=(await available()).find(a=>a.id===extra.id);
+    const add={id:card.id,version:card.version,action:'link',agreement:choice.id,agreementVersion:choice.version,kind:'extra',deposit:true};
+    const link=(input,actor=user)=>inContext(db=>projectAction(db,org,input),actor);
+    await assert.rejects(link(add,salesperson));
+    await assert.rejects(link({...add,kind:'base'}),{status:409});
+    await assert.rejects(link({...add,agreementVersion:0}),{status:409});
+    const competing=await Promise.allSettled([link(add),link(add)]);
+    assert.equal(competing.filter(x=>x.status==='fulfilled').length,1,JSON.stringify(competing));
+    assert.ok(!(await available()).some(a=>a.id===choice.id));
+    const payable=(await workspace()).receivables.find(r=>r.agreement_id===extra.id&&r.ordinal===1);
+    const receipt=await act({...collect,receivableId:payable.id,amount:'500'});
+    const money=await read();
+    const line=money.find(l=>l.kind==='extra');
+    assert.deepEqual([line.upfront,line.upfront_paid,line.paid,line.due,line.future],['120000','50000','50000','70000','180000']);
+    assert.deepEqual(projectTotals(money),[['EUR',{total:300000n,paid:50000n,due:70000n,held:0n,future:180000n,extras:300000n}]]);
+    assert.equal(projectTotals([...money,{...line,currency:'USD'}]).length,2);
+    await act({action:'reverse',paymentId:receipt.paymentId,reason:'Project reversal',receivedOn:'2026-12-07'});
+    assert.equal(projectTotals(await read())[0][1].paid,0n);
+    const detach={action:'unlink',id:card.id,version:card.version,link:line.link};
+    await link(detach);
+    await assert.rejects(link(detach),{status:409});
+    assert.ok((await available()).some(a=>a.id===choice.id));
+    assert.equal((await read()).length,1);
+    await link(add);
+    await assert.rejects(link(detach),{status:409});
+    assert.equal((await read()).length,2);
+    console.log('PASS project links, concurrent extras, draft exclusion, deposit, reversal, separate currencies, RLS and stale unlink');
+  }
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }

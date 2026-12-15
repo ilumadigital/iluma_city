@@ -24,6 +24,7 @@ export const names: Record<string, string> = {
   calendar: 'Ραντεβού',
 };
 export type WorkItem = {
+  money?: ProjectLine[];
   card_id?: string;
   card_title?: string;
   card_archived?: boolean;
@@ -80,4 +81,44 @@ export function workPeriod(day: string, period: string) {
   if (period === 'week') date.setUTCDate(date.getUTCDate() + 6);
   else date.setUTCMonth(date.getUTCMonth() + 1, 0);
   return [first, date.toISOString().slice(0, 10)];
+}
+
+export type ProjectLine = {
+  link: string;
+  agreement: string;
+  card_id: string;
+  kind: 'base' | 'extra';
+  deposit: boolean;
+  title: string;
+  currency: string;
+  draft: boolean;
+  total: string;
+  paid: string;
+  held: string;
+  due: string;
+  future: string;
+  upfront: string;
+  upfront_paid: string;
+};
+export function projectTotals(lines: ProjectLine[]) {
+  const byCurrency = new Map<
+    string,
+    { total: bigint; paid: bigint; due: bigint; held: bigint; future: bigint; extras: bigint }
+  >();
+  for (const line of lines) {
+    if (line.draft) continue;
+    const sum = byCurrency.get(line.currency) ?? {
+      total: BigInt(0),
+      paid: BigInt(0),
+      due: BigInt(0),
+      held: BigInt(0),
+      future: BigInt(0),
+      extras: BigInt(0),
+    };
+    for (const field of ['total', 'paid', 'due', 'held', 'future'] as const)
+      sum[field] += BigInt(line[field]);
+    if (line.kind === 'extra') sum.extras += BigInt(line.total);
+    byCurrency.set(line.currency, sum);
+  }
+  return [...byCurrency.entries()];
 }

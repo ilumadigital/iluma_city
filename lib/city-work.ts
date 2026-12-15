@@ -1,7 +1,8 @@
 import 'server-only';
+import { projectLines } from './city-project-money';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { stages, meetingStage, type WorkItem } from './city-work-fields';
+import { stages, meetingStage, type ProjectLine, type WorkItem } from './city-work-fields';
 import { financialText, financialId, financialDate } from './city-financial-fields';
 import { CityAccessError } from './city-tenant';
 
@@ -43,6 +44,15 @@ export async function listWork(
   ORDER BY w.lane_position NULLS LAST,w.due_at NULLS LAST,w.priority,w.changed_at DESC,w.id`,
     [org, mode, archive],
   );
+  if (mode === 'board' && ['owner', 'admin', 'finance'].includes(role)) {
+    const grouped = new Map<string, ProjectLine[]>();
+    for (const item of items) {
+      item.money = [];
+      grouped.set(item.id, item.money);
+    }
+    for (const line of await projectLines(db, org, [...grouped.keys()]))
+      grouped.get(line.card_id)?.push(line);
+  }
   return { items, profiles, ...stats, actor, editable: role !== 'viewer' };
 }
 
