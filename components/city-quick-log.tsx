@@ -52,6 +52,7 @@ export function CityQuickLog() {
     [query, search] = useState(''),
     [matches, setMatches] = useState<LeadOption[]>([]);
   const requestId = useRef(0);
+  const preset = useRef(true);
   const [last, setLast] = useState<string>();
   const [leads, setLeads] = useState<LeadOption[]>([]);
   const [entries, setEntries] = useState<Activity[]>([]);
@@ -101,6 +102,9 @@ export function CityQuickLog() {
     setLoading(true);
     const params = new URLSearchParams({ day, source, mine: mine ? '1' : '0', offset: String(offset) });
     try {
+      const lead = new URLSearchParams(location.search).get('lead');
+      if (lead && /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(lead))
+        params.set('lead', lead);
       const response = await fetch('/api/city/activities?' + params, {
         cache: 'no-store',
         credentials: 'same-origin',
@@ -117,6 +121,8 @@ export function CityQuickLog() {
         page(Math.floor(Math.max(0, data.total - 1) / 100) * 100);
         return;
       }
+      if (preset.current && lead && data.leads.some((item) => item.id === lead)) setSelectedLead(lead);
+      preset.current = false;
       setLeads(data.leads);
       setStats(data);
       setEntries(data.activities);

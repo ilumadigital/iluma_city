@@ -2,7 +2,7 @@ import 'server-only';
 import type { PoolClient } from 'pg';
 import { CityAccessError } from './city-tenant';
 import { saveWork } from './city-work';
-import { financialDate, financialText } from './city-financial-fields';
+import { financialDate, financialText, financialId } from './city-financial-fields';
 
 export async function quickLog(db: PoolClient, org: string, actor: string, params: URLSearchParams) {
   const day = financialDate(params.get('day'), 'Ημερομηνία');
@@ -34,9 +34,10 @@ export async function quickLog(db: PoolClient, org: string, actor: string, param
  count(*) FILTER(WHERE kind='call' AND outcome='No')::int AS declined FROM logs`,
     [org, day, mine ? actor : null, source, Number(offset)],
   );
+  const target = params.get('lead');
   const leads = await db.query(
-    'SELECT id,company_name,source,status FROM city_crm.leads WHERE organization_id=$1 AND deleted_at IS NULL ORDER BY company_name,id LIMIT 500',
-    [org],
+    'SELECT id,company_name,source,status FROM city_crm.leads WHERE organization_id=$1 AND deleted_at IS NULL ORDER BY (id=$2::uuid) DESC,company_name,id LIMIT 500',
+    [org, target ? financialId(target) : null],
   );
   const sources = await db.query(
     "SELECT DISTINCT source FROM city_crm.leads WHERE organization_id=$1 AND coalesce(source,'')<>'' ORDER BY source",

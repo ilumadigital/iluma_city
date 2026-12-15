@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, Fragment, type FormEvent } from 'react';
 
 type Lead = {
+  last_contact:string|null;next_callback:string|null;
   id: string; company_name: string; city: string | null;
   phone: string | null; source: string | null;
   status: 'to_call' | 'retry' | 'booked' | 'qualified' | 'lost';
@@ -12,7 +13,7 @@ type Lead = {
   client_id?:string|null;
   website_details?: Record<string,unknown> | null;
 };
-type Payload = { organization_id: string; more:boolean;leads: Lead[] };
+type Payload = { total:number;to_call:number;retry:number;booked:number; organization_id: string; more:boolean;leads: Lead[] };
 type FormState = { company_name: string; city: string; phone: string; source: string };
 const initial: FormState = { company_name: '', city: '', phone: '', source: 'manual' };
 const names: Record<Lead['status'], string> = {
@@ -41,6 +42,7 @@ function WebsiteLeadDetails({details}:{details:Record<string,unknown>}) {
 
 export function CityLeads() {
   const [query,filter]=useState(''),[status,select]=useState(''),[offset,page]=useState(0),[more,setMore]=useState(false);
+  const [counts,setCounts]=useState<Payload>();
   const request=useRef(0);
   useEffect(()=>{filter(new URLSearchParams(location.search).get('find')||'')},[]);
   const [items, setItems] = useState<Lead[]>([]);
@@ -65,9 +67,15 @@ export function CityLeads() {
         ? 'Το CRM δεν έχει ενεργοποιηθεί ακόμη.' : response.status === 403
         ? 'Δεν έχεις πρόσβαση στο πελατολόγιο.' : 'Δεν ήταν δυνατή η φόρτωση των Leads.');
       const data = await response.json() as Payload;
-      if(current===request.current){setItems(data.leads);setMore(data.more)}
+      if(current===request.current){
+       if(offset&&offset>=data.total){page(Math.floor(Math.max(0,data.total-1)/100)*100);return}
+       setCounts(data);setItems(data.leads);setMore(data.more)
+      }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Σφάλμα φόρτωσης');
+      if(current===request.current){
+       setCounts(undefined);setItems([]);setMore(false);
+       setError(caught instanceof Error ? caught.message : 'Σφάλμα φόρτωσης');
+      }
     } finally { if(current===request.current)setLoading(false); }
   }, [query,status,offset]);
 
@@ -217,10 +225,10 @@ export function CityLeads() {
 
   return <>
     <div className="metrics four">
-      <div className="metric"><span className="eyebrow">LEADS</span><strong>{items.length}</strong><small>Στην τρέχουσα σελίδα</small></div>
-      <div className="metric"><span className="eyebrow">TO CALL</span><strong>{items.filter(x => x.status === 'to_call').length}</strong></div>
-      <div className="metric"><span className="eyebrow">RETRY</span><strong>{items.filter(x => x.status === 'retry').length}</strong></div>
-      <div className="metric"><span className="eyebrow">BOOKED</span><strong>{items.filter(x => x.status === 'booked').length}</strong></div>
+      <div className="metric"><span className="eyebrow">LEADS</span><strong>{counts?.total??"—"}</strong><small>Σε όλες τις σελίδες της επιλογής</small></div>
+      <div className="metric"><span className="eyebrow">TO CALL</span><strong>{counts?.to_call??"—"}</strong></div>
+      <div className="metric"><span className="eyebrow">RETRY</span><strong>{counts?.retry??"—"}</strong></div>
+      <div className="metric"><span className="eyebrow">BOOKED</span><strong>{counts?.booked??"—"}</strong></div>
     </div>
     <section className="panel">
       <header><h2>Επαφές πωλήσεων</h2><p>Για υπάρχοντα πελάτη, επίλεξε σύνδεση του lead από το πελατολόγιο.</p></header>
@@ -229,7 +237,7 @@ export function CityLeads() {
         <input aria-label="Αναζήτηση lead" placeholder="Όνομα, πόλη, πηγή, τηλέφωνο" value={query} onChange={e=>{filter(e.target.value);page(0)}}/>
         <select aria-label="Φίλτρο κατάστασης" value={status} onChange={e=>{select(e.target.value);page(0)}}><option value="">Όλες οι καταστάσεις</option>{Object.entries(names).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>
         <button className="button button-outline" disabled={!offset||loading} onClick={()=>page(offset-100)}>Προηγούμενα</button>
-        <span>Σελίδα {offset/100+1}</span><button className="button button-outline" disabled={!more||loading} onClick={()=>page(offset+100)}>Επόμενα</button></div>
+        <span>Σελίδα {offset/100+1} από {Math.max(1,Math.ceil((counts?.total||0)/100))}</span><button className="button button-outline" disabled={!more||loading} onClick={()=>page(offset+100)}>Επόμενα</button></div>
         <LeadCsv reload={load}/>
         <button className="button button-green" type="button" onClick={() => setEditing(v => !v)}>{editing ? 'Ακύρωση' : '+ Νέο Lead'}</button>
         {editing && <form onSubmit={submit} style={{ display:'grid',gap:12,marginTop:18,maxWidth:520 }}>
@@ -244,7 +252,9 @@ export function CityLeads() {
         {loading ? <p>Φόρτωση…</p> : <div className="scroll-x" style={{marginTop:18}}>
           <table><thead><tr><th>Επιχείρηση</th><th>Πόλη</th><th>Τηλέφωνο</th><th>Πηγή</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
           <tbody>{items.length ? items.map(lead => <Fragment key={lead.id}><tr>
-            <td><b>{lead.company_name}</b><small>{new Date(lead.created_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</small>{lead.website_details&&<WebsiteLeadDetails details={lead.website_details}/>}</td><td>{lead.city||'—'}</td><td>{lead.phone||'—'}</td>
+            <td><b>{lead.company_name}</b><small>{new Date(lead.created_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</small> {lead.last_contact&&<small>Τελευταία επικοινωνία · {new Date(lead.last_contact).toLocaleString('el-GR',{timeZone:'Europe/Athens'})}</small>}
+            {lead.next_callback&&<small>Επανάκληση · {lead.next_callback.slice(0,10).split('-').reverse().join('/')} {lead.next_callback.slice(11)}</small>}
+            {lead.website_details&&<WebsiteLeadDetails details={lead.website_details}/>}</td><td>{lead.city||'—'}</td><td>{lead.phone||'—'}</td>
             <td>{lead.source||'—'}</td><td>
               <select aria-label={'Κατάσταση για ' + lead.company_name}
                 value={lead.status} disabled={changing !== null || savingDetails !== null}
@@ -257,6 +267,7 @@ export function CityLeads() {
             </td>
             <td>
               <div className="city-client-actions">
+                <Link className="button button-outline" href={'/quick-log?lead='+lead.id}>Quick Log</Link>
                 {lead.client_id?<Link className="button button-outline" href={'/clients/'+lead.client_id+'?view=projects'}>Καρτέλα και έργα</Link>:
                   <button type="button" className="button button-outline" disabled={savingDetails!==null||changing!==null} onClick={()=>void convert(lead)}>Μετατροπή σε πελάτη</button>}
                 <button className="button button-outline" type="button"

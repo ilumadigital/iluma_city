@@ -988,6 +988,15 @@ try {
     assert.equal(second.missed,101);
     assert.equal(second.calls,102);
     assert.equal(second.activities.length,second.total-100);
+    const {leadPage}=await import('../lib/city-lead-page.ts');
+    const pageOfLeads=await inContext(db=>leadPage(db,org,'','',100),salesperson);
+    assert.ok(pageOfLeads.total>100);
+    assert.equal(pageOfLeads.total,pageOfLeads.leads.length+100);
+    const single=await inContext(db=>leadPage(db,org,'Example1','booked',0),salesperson);
+    assert.equal(single.total,1);
+    assert.equal(single.booked,1);
+    assert.ok(single.leads[0].last_contact);
+    assert.equal((await logs({lead:leadId})).leads[0].id,leadId);
     console.log('PASS Quick Log filtered totals, atomic status update, stale state rollback and single meeting on retries');
   }
   console.log('PASS 100 lead imports, repeat detection, work order conflict and period boundaries');
