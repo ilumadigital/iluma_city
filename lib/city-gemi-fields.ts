@@ -15,6 +15,8 @@ function first(value: unknown) { return Array.isArray(value) ? field(value[0]) :
 export function selectCompany(data: unknown, afm: string): { registration: string } | { status: 'not_found' | 'needs_review' } {
   const list = record(data).searchResults;
   if (!Array.isArray(list)) return {status:'needs_review'};
+  const total=record(record(data).searchMetadata).totalCount;
+  if ((typeof total==='number' && total>list.length) || list.length>=10) return {status:'needs_review'};
   if (!list.length) return {status:'not_found'};
   const matches = list.map(record).filter(x=>x.afm===afm && x.isBranch!==true);
   const number = matches.length===1 ? registration(matches[0].arGemi) : null;
