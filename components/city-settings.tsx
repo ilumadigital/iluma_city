@@ -7,6 +7,7 @@ import { CityGatewaySettings } from './city-gateway-settings';
 import { CityBankAccounts } from './city-bank';
 import { CityFinancialSettings } from './city-financial-settings';
 import { CityFinancialHealth } from './city-financial-health';
+import { CityGemiSettings } from './city-gemi-settings';
 import { CityMydataIssuerSetting } from './city-mydata-issuer-setting';
 
 type Section = 'gateway'|'bank'|'documents'|'mydata'|'company'|'team'|'security'|'integrations'|'notifications'|'automation'|'data';
@@ -182,6 +183,7 @@ export function CitySettings() {
             <CitySessions/>
           </>}
           {['data','team','integrations'].includes(active)&&<CityAdmin mode={active} key={active}/>}
+          {active==='integrations'&&<CityGemiSettings/>}
           {active==='notifications'&&<CityFinancialSettings section="templates" onCompany={()=>setActive('company')}/>}
           {(active==='documents'||active==='company')&&<CityFinancialSettings key={active}
             section={active==='company'?'company':'templates'} onCompany={()=>setActive('company')}/>}
