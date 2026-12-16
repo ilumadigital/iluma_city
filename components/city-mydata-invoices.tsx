@@ -1,4 +1,5 @@
 'use client';
+import { MydataSync } from './city-mydata-sync';
 
 import { Suspense, useEffect, useState, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -10,7 +11,7 @@ import { CityReceiptImport } from './city-receipt-import';
 import { CityMydataReceivables } from './city-mydata-receivables';
 import { CityMydataReminder } from './city-mydata-reminder';
 import { receivedCents, type InvoiceReceipt, type InvoiceReceipts } from '@/lib/city-receipt-amounts';
-import { billingVatKey, customerVatOptions, isBillableInvoice, isIssuedBy, mydataReceivableBalance, relateMydataCredits, selectIssuedInvoices, summarizeBilledInvoices, type BillingClient,
+import { uniqueBillingClients, billingVatKey, customerVatOptions, isBillableInvoice, isIssuedBy, mydataReceivableBalance, relateMydataCredits, selectIssuedInvoices, summarizeBilledInvoices, type BillingClient,
   type MydataSource, type PeriodInvoice } from '@/lib/mydata-client-matches';
 
 type ReadStatus = { complete: boolean; pages: number; skipped: number; error: string | null };
@@ -106,7 +107,7 @@ function InvoiceList({clientId}:{clientId:string}) {
   const shownRows = filtering&&openOnly ? rows.filter(row=>isBillableInvoice(row)&&row.issue_date<=(data?.asOf??'')&&
     mydataReceivableBalance(row,data?.receipts?.[row.mark],data?.asOf??'')!==BigInt(0)) : rows;
   const visiblePage = Math.min(page,Math.max(0,Math.ceil(shownRows.length/rowsPerPage)-1));
-  const clientsByVat = new Map((data?.clients??[]).map(client=>[billingVatKey(client.vat_country,client.vat_number),client]));
+  const clientsByVat = uniqueBillingClients(data?.clients??[]);
   const importBuyers=new Map((data?.invoices??[]).flatMap(invoice=>{
     if (!data?.receipts?.[invoice.mark] || !invoice.counterpart_country || !invoice.counterpart_vat) return [];
     const client=clientsByVat.get(billingVatKey(invoice.counterpart_country,invoice.counterpart_vat));
@@ -223,6 +224,7 @@ function InvoiceList({clientId}:{clientId:string}) {
   return <section className="panel">
     <header><h2>ΑΑΔΕ myDATA</h2></header>
     <div className="panel-body">
+      {!clientId&&<MydataSync/>}
       <div role="group" aria-label="Προβολή myDATA" style={{display:'flex',gap:6,marginBottom:12}}>
         <button type="button" className={view==='invoices'?'button button-green':'button button-outline'}
           aria-pressed={view==='invoices'} onClick={()=>setView('invoices')}>Παραστατικά</button>

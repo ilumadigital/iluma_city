@@ -305,6 +305,40 @@ try {
     VALUES ($1,'mydata',$2,$3)`,[org,encryptMydataCredentials(org,{username:'test',subscriptionKey:'test',issuerVat:'100000009'}),admin]);
   await owner.query(`INSERT INTO city_crm.client_billing_profiles (organization_id,client_id,timologio_customer_code,vat_country,vat_number,created_by)
     VALUES ($1,$2,'TEST','GR','100000001',$3)`,[org,created,admin]);
+  {
+   const {scheduleSync,claimSync,finishSync,syncDownload,syncStatus}=await import('../lib/city-mydata-sync.ts');
+   const {uniqueBillingClients}=await import('../lib/mydata-client-matches.ts');
+   const run=fn=>inContext(fn,admin);
+   const one={id:'a',vat_country:'GR',vat_number:'100000001'};
+   assert.equal(uniqueBillingClients([one,{...one,id:'b',vat_country:'EL'}]).size,0);
+   await run(db=>scheduleSync(db,org,admin,true,0));
+   await assert.rejects(run(db=>scheduleSync(db,org,admin,true,0)));
+   const claim=()=>run(db=>claimSync(db,org,admin));
+   const jobs=(await Promise.all([claim(),claim()])).filter(Boolean);
+   assert.equal(jobs.length,1);
+   const job=jobs[0];
+   const synthetic={mark:'101',issuer_country:'GR',issuer_vat:'100000009',counterpart_country:'GR',counterpart_vat:'100000001',issue_date:job.finish,gross:'25.00',invoice_type:'1.1'};
+   const page={invoices:[synthetic,{...synthetic,mark:'111',issuer_vat:'999999999'}],cancellations:[],continuation:null,skipped_invoice_elements:0};
+   const snapshot=await syncDownload(job,async()=>page);
+   assert.equal(snapshot.outcome,'complete');
+   assert.equal(snapshot.documents.length,1);
+   assert.ok(await run(db=>finishSync(db,job,snapshot)));
+   const status=()=>run(db=>syncStatus(db,org));
+   assert.equal((await status()).snapshot.documents[0].clientId,created);
+   assert.equal((await inContext(db=>syncStatus(db,org))).snapshot,null);
+   assert.equal(await claim(),null);
+   await owner.query("UPDATE city_crm.mydata_schedule SET next_run=now() WHERE organization_id=$1",[org]);
+   const again=await claim();
+   const partial=await syncDownload(again,async()=>({...page,skipped_invoice_elements:1}));
+   assert.equal(partial.outcome,'partial');
+   await run(db=>finishSync(db,again,partial));
+   assert.equal((await status()).snapshot.documents[0].mark,'101');
+   await owner.query("UPDATE city_crm.mydata_schedule SET next_run=now() WHERE organization_id=$1",[org]);
+   const stale=await claim();
+   await run(db=>scheduleSync(db,org,admin,false,1));
+   assert.equal(await run(db=>finishSync(db,stale,snapshot)),false);
+   console.log('PASS scheduled read-only myDATA, duplicate VAT, unique lease, pause, RLS and retention of last complete snapshot');
+  }
   const claim={clientId:created,mark:'1000990',country:'GR',vat:'100000001',issuer:'100000009',grossCents:'50000'};
   const beforeLink=await inContext(db=>availableInvoicePayments(db,org,claim),admin);
   assert.ok(beforeLink.some(payment=>payment.id===partial.paymentId&&payment.available_cents==='50000'));

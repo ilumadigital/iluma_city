@@ -98,7 +98,7 @@ jobs:
           scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             db/migrations/0012_city_receipt_batches.sql \
             "root@$DEPLOY_HOST:/opt/iluma-city-private/0012_city_receipt_batches.sql"
-          for financial in 0013_city_financial_core.sql 0014_city_financial_documents.sql 0015_city_bank_transfers.sql 0016_city_invoice_reconciliation.sql 0017_city_website_leads.sql 0018_city_recurring_billing.sql 0019_city_gateway_settings.sql 0020_city_nexi_sandbox_receipts.sql 0021_city_nexi_sandbox_attempts.sql 0022_city_nexi_live_attempts.sql 0023_city_automation.sql 0024_city_costs.sql 0025_city_work.sql 0026_city_proposals.sql 0027_city_recoveries.sql 0028_city_work_order.sql 0029_city_project_agreements.sql 0030_city_team.sql; do
+          for financial in 0013_city_financial_core.sql 0014_city_financial_documents.sql 0015_city_bank_transfers.sql 0016_city_invoice_reconciliation.sql 0017_city_website_leads.sql 0018_city_recurring_billing.sql 0019_city_gateway_settings.sql 0020_city_nexi_sandbox_receipts.sql 0021_city_nexi_sandbox_attempts.sql 0022_city_nexi_live_attempts.sql 0023_city_automation.sql 0024_city_costs.sql 0025_city_work.sql 0026_city_proposals.sql 0027_city_recoveries.sql 0028_city_work_order.sql 0029_city_project_agreements.sql 0030_city_team.sql 0031_city_mydata_sync.sql; do
             scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
               "db/migrations/$financial" "root@$DEPLOY_HOST:/opt/iluma-city-private/$financial"
             ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
@@ -209,7 +209,7 @@ jobs:
                   raise SystemExit('STOP: required restricted DB role missing')
           if str(env.get('CITY_CRM_ENABLED')).lower() != 'true':
               raise SystemExit('STOP: CRM not enabled in Compose')
-          if env.get('CITY_MYDATA_READ_ENABLED') != 'true' or env.get('CITY_MYDATA_SYNC_ENABLED') != 'false':
+          if env.get('CITY_MYDATA_READ_ENABLED') != 'true' or env.get('CITY_MYDATA_SYNC_ENABLED') not in ('true','false'):
               raise SystemExit('STOP: read-only myDATA connector flags missing')
           if not re.fullmatch(r'[0-9a-fA-F]{64}', env.get('CITY_SETTINGS_ENCRYPTION_KEY','')):
               raise SystemExit('STOP: root-only settings encryption key missing')
@@ -489,7 +489,8 @@ jobs:
             0027_city_recoveries:collection_holds \
             0028_city_work_order:meeting_cards \
             0029_city_project_agreements:project_agreements \
-            0030_city_team:team_invitations; do
+            0030_city_team:team_invitations \
+            0031_city_mydata_sync:mydata_schedule; do
             migration_file="/opt/iluma-city-private/${mapping%%:*}.sql"
             schema_marker="${mapping#*:}"
             test -s "$migration_file"
@@ -509,7 +510,7 @@ jobs:
             fi
           done
           financial_ok="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc "
-            SELECT count(*)=34 AND bool_and(relrowsecurity AND relforcerowsecurity
+            SELECT count(*)=36 AND bool_and(relrowsecurity AND relforcerowsecurity
               AND has_table_privilege('city_crm_app',oid,'SELECT')
               AND NOT has_table_privilege('city_crm_app',oid,'DELETE'))
             FROM pg_class WHERE relnamespace='city_crm'::regnamespace AND relkind='r' AND relname IN (
@@ -517,7 +518,7 @@ jobs:
               'financial_allocations','financial_changes','financial_document_settings','financial_documents',
               'financial_public_links','financial_email_queue','financial_bank_accounts',
               'financial_bank_submissions','financial_bank_file_views','financial_invoice_allocations','website_lead_submissions',
-              'financial_subscriptions','financial_billing_cycles','nexi_sandbox_receipts','nexi_sandbox_attempts','nexi_live_attempts','automation_events','worker_ticks','financial_costs','work_items','work_history','work_profiles','proposals','collection_holds','meeting_cards','project_agreements','team_invitations','team_history','team_notices','notice_reads')")"
+              'financial_subscriptions','financial_billing_cycles','nexi_sandbox_receipts','nexi_sandbox_attempts','nexi_live_attempts','automation_events','worker_ticks','financial_costs','work_items','work_history','work_profiles','proposals','collection_holds','meeting_cards','project_agreements','team_invitations','team_history','team_notices','notice_reads','mydata_schedule','mydata_snapshot')")"
           [ "$financial_ok" = t ] || { echo 'STOP: financial DB security check failed'; exit 1; }
           deploy_started=0
           rollback() {

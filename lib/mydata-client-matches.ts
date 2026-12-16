@@ -152,7 +152,20 @@ export function isIssuedBy(row: MydataInvoice, issuer: string) {
 }
 
 export function billingVatKey(country: string, vat: string) {
-  return country + ':' + vat;
+  const iso=country.trim().toUpperCase();
+  return (iso==='EL'?'GR':iso)+':'+vat.trim().toUpperCase().replace(/\s/g,'');
+}
+
+// Multiple clients with the same tax identity require manual review.
+export function uniqueBillingClients(clients:BillingClient[]){
+ const distinct=new Map<string,BillingClient>(),conflicts=new Set<string>();
+ for(const client of clients){
+  const key=billingVatKey(client.vat_country,client.vat_number);
+  if(!client.vat_country.trim()||!client.vat_number.trim()||conflicts.has(key))continue;
+  if(distinct.has(key)&&distinct.get(key)?.id!==client.id){distinct.delete(key);conflicts.add(key)}
+  else distinct.set(key,client);
+ }
+ return distinct;
 }
 
 export function mydataReceivableBalance(invoice: PeriodInvoice, ledger: InvoiceReceipts | undefined, asOf:string) {
@@ -253,7 +266,7 @@ export function matchMydataInvoices(
   batch: MydataBatch, issuer: string, from: string, to: string,
   clients: BillingClient[]
 ) {
-  const byVat = new Map(clients.map(client => [client.vat_country + ':' + client.vat_number, client]));
+  const byVat = uniqueBillingClients(clients);
   const rows: MatchedInvoice[] = [];
   let filtered = 0;
   for (const invoice of batch.invoices) {
@@ -265,7 +278,7 @@ export function matchMydataInvoices(
       continue;
     }
     const client = invoice.counterpart_country && invoice.counterpart_vat
-      ? byVat.get(invoice.counterpart_country + ':' + invoice.counterpart_vat) : undefined;
+      ? byVat.get(billingVatKey(invoice.counterpart_country,invoice.counterpart_vat)) : undefined;
     rows.push({
       ...invoice,
       cancelled_by_mark: batch.cancellations.get(invoice.mark) ?? null,

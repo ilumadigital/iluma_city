@@ -834,3 +834,8 @@
 .city-alert-panel p {white-space:pre-wrap;margin-block:9px}
 .city-alert-panel a {text-decoration:underline;margin-right:12px}
 @media(max-width:480px){.city-ui .toolbar-actions{gap:4px}.city-ui .toolbar-actions .button-icon{width:34px}}
+
+.city-sync-panel {margin-bottom:20px;border:1px solid var(--line);border-radius:14px;padding:14px;overflow-wrap:anywhere}
+.city-sync-panel summary {cursor:pointer;font-weight:650}
+.city-sync-panel p,.city-sync-panel h3 {margin-block:14px}
+.city-sync-row {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;padding-block:12px;border-bottom:1px solid var(--line)}
