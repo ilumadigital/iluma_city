@@ -10,6 +10,8 @@
 - Το [API για leads](docs/CITY_WEBSITE_LEADS_API_GR.md) απαιτεί υπογεγραμμένες υποβολές από τον server του website. Η [διασύνδεση Backstage](docs/CITY_BACKSTAGE_INTEGRATION_PLAN_GR.md) παραμένει σχέδιο διασύνδεσης.
 - Η εφαρμογή χρησιμοποιεί Next.js App Router, Better Auth με TOTP και ξεχωριστή PostgreSQL με περιορισμούς ανά οργανισμό και ρόλο. Η ροή τιμολογίων myDATA είναι μόνο για ανάγνωση. Η κατανομή μιας είσπραξης σε τιμολόγιο καταγράφεται στο City.
 
+- Για τη σύνδεση του ΓΕΜΗ, δες τις [οδηγίες ενεργοποίησης](docs/CITY_GEMI_GR.md).
+
 ## Local development
 ```bash
 npm install

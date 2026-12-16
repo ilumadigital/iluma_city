@@ -10,9 +10,12 @@ const resultLabel = {
   invalid: 'Δεν βρέθηκε ενεργή εγγραφή VIES για ενδοκοινοτικές συναλλαγές',
   found: 'Βρέθηκαν εταιρικά στοιχεία',
   not_found: 'Η υπηρεσία δεν βρήκε επιχείρηση με αυτό το ΑΦΜ',
-  needs_review: 'Η απάντηση του VIES χρειάζεται έλεγχο. Δοκίμασε ξανά σε λίγο.',
-  unavailable: 'Το VIES δεν ολοκλήρωσε τον έλεγχο. Δοκίμασε ξανά σε λίγο.',
-  pending: 'Υπάρχει ήδη έλεγχος σε εξέλιξη. Δοκίμασε ξανά σε λίγο.'
+  needs_review: 'Η απάντηση του μητρώου χρειάζεται έλεγχο. Δοκίμασε ξανά σε λίγο.',
+  unavailable: 'Το μητρώο δεν ολοκλήρωσε τον έλεγχο. Δοκίμασε ξανά σε λίγο.',
+  pending: 'Υπάρχει ήδη έλεγχος σε εξέλιξη. Δοκίμασε ξανά σε λίγο.',
+  not_configured: 'Καταχώρισε το API Key ΓΕΜΗ στις Ρυθμίσεις → Διασυνδέσεις.',
+  unauthorized: 'Το ΓΕΜΗ απέρριψε το API Key. Έλεγξε τις Ρυθμίσεις.',
+  rate_limited: 'Όριο αιτημάτων ΓΕΜΗ. Δοκίμασε ξανά σε ένα λεπτό.'
 };
 
 export function CityRegistryDetails({ result }: { result: VatLookupResult }) {
@@ -25,7 +28,7 @@ export function CityRegistryDetails({ result }: { result: VatLookupResult }) {
   ].filter(([, value]) => value);
   return <><dl>{fields.map(([label, value]) => <div key={label}>
     <dt><b>{label}</b></dt><dd>{value}</dd>
-  </div>)}</dl>{result.verification === 'publicity_copy' && result.sourceUrl &&
+  </div>)}</dl>{result.verification==='official_api'&&<p><small>Πηγή: <a href="https://opendata.businessportal.gr/" target="_blank" rel="noreferrer">ΓΕΜΗ Open Data</a> (ODC-BY-1.0)</small></p>}{result.verification === 'publicity_copy' && result.sourceUrl &&
     <p><a href={result.sourceUrl} rel="noreferrer" target="_blank">Καρτέλα στη Δημοσιότητα ΓΕΜΗ</a>
       {' · Στοιχεία που επικόλλησε ο χρήστης'}</p>}</>;
 }
@@ -35,6 +38,8 @@ export function CityVatLookup({ initialCountry, initialVat, onClose, onImported 
   onClose: () => void; onImported: (message: string) => void;
 }) {
   const [country, setCountry] = useState(initialCountry === 'GR' ? 'EL' : initialCountry);
+  const [provider,setProvider]=useState<'gemi'|'vies'>('gemi');
+  const source=country==='EL'?provider:'vies';
   const [vat, setVat] = useState(initialVat);
   const [reply, setReply] = useState<Reply | null>(null);
   const [name, setName] = useState('');
@@ -56,10 +61,10 @@ export function CityVatLookup({ initialCountry, initialVat, onClose, onImported 
     try {
       const response = await fetch('/api/city/clients/vat-lookup', {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(identity)
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({...identity,action:source})
       });
       if (!response.ok) {
-        setError('Η αναζήτηση VIES δεν ολοκληρώθηκε.');
+        setError('Η αναζήτηση δεν ολοκληρώθηκε.');
         return;
       }
       setReply(await response.json() as Reply);
@@ -80,6 +85,7 @@ export function CityVatLookup({ initialCountry, initialVat, onClose, onImported 
       if (!response.ok) {
         setError(data.code === 'POSSIBLE_DUPLICATE' ? 'Υπάρχει πιθανή διπλοεγγραφή. Έλεγξε τον υπάρχοντα πελάτη στο CITY.'
           : data.code === 'CLIENT_ARCHIVED' ? 'Υπάρχει ήδη αρχειοθετημένος πελάτης με αυτό το ΑΦΜ.'
+          : data.code === 'GEMI_REGISTRATION_CONFLICT' ? 'Ο αριθμός ΓΕΜΗ διαφέρει από τον υπάρχοντα πελάτη. Απαιτείται χειροκίνητος έλεγχος.'
           : data.code === 'APPROVAL_EXPIRED' ? 'Η προεπισκόπηση έληξε. Κάνε νέα αναζήτηση.' : 'Η εισαγωγή δεν ολοκληρώθηκε.');
         return;
       }
@@ -106,13 +112,15 @@ export function CityVatLookup({ initialCountry, initialVat, onClose, onImported 
           inputMode={country === 'EL' ? 'numeric' : 'text'}
           maxLength={32} required style={{ display: 'block', padding: 9 }} />
       </label>
-      <button className="button button-green" disabled={busy || !identity}>Έλεγχος VIES</button>
+      {country==='EL'&&<label>Μητρώο<select value={provider} onChange={event=>{setProvider(event.target.value==='gemi'?'gemi':'vies');clearPreview();}} disabled={busy} style={{display:'block',padding:9}}><option value="gemi">ΓΕΜΗ</option><option value="vies">VIES</option></select></label>}
+      <button className="button button-green" disabled={busy || !identity}>Αναζήτηση {source==='gemi'?'ΓΕΜΗ':'VIES'}</button>
       <button className="button button-outline" type="button" disabled={busy} onClick={onClose}>Κλείσιμο</button>
     </form>
     {busy && <p role="status">Επεξεργασία…</p>}
     {error && <p role="alert">{error}</p>}
     {reply && <>
-      <h4>VIES</h4>
+      <h4>{reply.source==='gemi'?'ΓΕΜΗ Open Data':'VIES'}</h4>
+      {reply.cached&&<small>Αποθηκευμένο αποτέλεσμα · {new Date(reply.requestedAt).toLocaleString('el-GR')}</small>}
       <p role="status">{resultLabel[reply.result.status]}</p>
       <p>ΑΦΜ {reply.identity.country}{reply.identity.vat}</p>
       <CityRegistryDetails result={reply.result} />

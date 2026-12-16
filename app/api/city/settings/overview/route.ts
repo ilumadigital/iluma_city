@@ -62,6 +62,7 @@ export async function GET(req: NextRequest) {
                 /^[a-f0-9]{64}$/i.test(process.env.CITY_WEBSITE_LEAD_SECRET || ''),
               'Πύλη πληρωμών και προσφορές': paymentPortalConfig()?.org === org,
               'Nexi checkout': nexi?.org === org,
+              'ΓΕΜΗ Open Data': !!(await db.query("SELECT 1 FROM city_crm.integration_credentials WHERE organization_id=$1 AND provider='gemi'",[org])).rowCount,
               'Ανάγνωση myDATA':
                 process.env.CITY_MYDATA_READ_ENABLED === 'true' &&
                 !!(

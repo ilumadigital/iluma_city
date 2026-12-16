@@ -35,13 +35,13 @@ export async function POST(req: NextRequest) {
         );
         if (previous.rows.length) return { clientId: previous.rows[0].client_id, outcome: 'already_imported' };
         const cached = await db.query<{ result: RegistryLookup }>(
-          "SELECT result FROM city_crm.client_vat_checks WHERE organization_id=$1 AND request_id=$2 AND provider='vies' " +
+          "SELECT result FROM city_crm.client_vat_checks WHERE organization_id=$1 AND request_id=$2 AND provider IN ('vies','gemi') " +
           "AND requested_at > now() - interval '24 hours'",
           [org, approvalId]
         );
         const lookup = cached.rows[0]?.result;
         const identity = normalizeVat(lookup?.identity?.country, lookup?.identity?.vat);
-        if (!lookup?.result || !identity || !canImportRegistry(lookup))
+        if (!lookup?.result || !identity || !['gemi','vies'].includes(lookup.source) || (lookup.source==='gemi' && (identity.country!=='EL' || lookup.result.verification!=='official_api')) || !canImportRegistry(lookup))
           throw new CityAccessError(409, 'APPROVAL_EXPIRED');
         const entry = lookup.result;
         const name = entry.name || body.name;
@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
           "registry_source=CASE WHEN client_billing_profiles.registry_source='gemi' THEN 'gemi' ELSE EXCLUDED.registry_source END, " +
           "registry_data=CASE WHEN client_billing_profiles.registry_source='gemi' THEN " +
           "CASE WHEN EXCLUDED.registry_source='vies' THEN client_billing_profiles.registry_data " +
-          "ELSE COALESCE(client_billing_profiles.registry_data,'{}'::jsonb) || EXCLUDED.registry_data END " +
+          "ELSE COALESCE(client_billing_profiles.registry_data,'{}'::jsonb) || jsonb_strip_nulls(EXCLUDED.registry_data) END " +
           'ELSE EXCLUDED.registry_data END',
           [org, client.id, dbCountry, identity.vat, entry.address ?? null, userId, lookup.source, JSON.stringify(entry)]
         );
