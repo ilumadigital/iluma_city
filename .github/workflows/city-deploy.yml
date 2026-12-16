@@ -98,7 +98,7 @@ jobs:
           scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             db/migrations/0012_city_receipt_batches.sql \
             "root@$DEPLOY_HOST:/opt/iluma-city-private/0012_city_receipt_batches.sql"
-          for financial in 0013_city_financial_core.sql 0014_city_financial_documents.sql 0015_city_bank_transfers.sql 0016_city_invoice_reconciliation.sql 0017_city_website_leads.sql 0018_city_recurring_billing.sql 0019_city_gateway_settings.sql 0020_city_nexi_sandbox_receipts.sql 0021_city_nexi_sandbox_attempts.sql 0022_city_nexi_live_attempts.sql 0023_city_automation.sql 0024_city_costs.sql 0025_city_work.sql 0026_city_proposals.sql 0027_city_recoveries.sql 0028_city_work_order.sql 0029_city_project_agreements.sql 0030_city_team.sql 0031_city_mydata_sync.sql; do
+          for financial in 0013_city_financial_core.sql 0014_city_financial_documents.sql 0015_city_bank_transfers.sql 0016_city_invoice_reconciliation.sql 0017_city_website_leads.sql 0018_city_recurring_billing.sql 0019_city_gateway_settings.sql 0020_city_nexi_sandbox_receipts.sql 0021_city_nexi_sandbox_attempts.sql 0022_city_nexi_live_attempts.sql 0023_city_automation.sql 0024_city_costs.sql 0025_city_work.sql 0026_city_proposals.sql 0027_city_recoveries.sql 0028_city_work_order.sql 0029_city_project_agreements.sql 0030_city_team.sql 0031_city_mydata_sync.sql 0032_city_gemi.sql; do
             scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
               "db/migrations/$financial" "root@$DEPLOY_HOST:/opt/iluma-city-private/$financial"
             ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
@@ -490,7 +490,8 @@ jobs:
             0028_city_work_order:meeting_cards \
             0029_city_project_agreements:project_agreements \
             0030_city_team:team_invitations \
-            0031_city_mydata_sync:mydata_schedule; do
+            0031_city_mydata_sync:mydata_schedule \
+            0032_city_gemi:gemi_rate_limit; do
             migration_file="/opt/iluma-city-private/${mapping%%:*}.sql"
             schema_marker="${mapping#*:}"
             test -s "$migration_file"
