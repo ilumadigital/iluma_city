@@ -32,7 +32,7 @@ export type VatLookupResult = {
 export type RegistryLookup = { identity: VatIdentity; source: VatProvider; result: VatLookupResult };
 
 export function canImportRegistry(lookup: RegistryLookup): boolean {
-  return lookup.source === 'gemi' ? lookup.result.status === 'found' : lookup.result.status === 'valid';
+  return lookup.source === 'gemi' ? lookup.identity.country === 'EL' && lookup.result.verification === 'official_api' && lookup.result.status === 'found' : lookup.result.status === 'valid';
 }
 
 export function normalizeVat(countryInput: unknown, value: unknown): VatIdentity | null {
