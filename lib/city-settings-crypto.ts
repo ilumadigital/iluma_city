@@ -10,7 +10,7 @@ function encryptionKey(): Buffer {
     throw new Error('CITY_SETTINGS_KEY_MISSING');
   return Buffer.from(raw,'hex');
 }
-type IntegrationProvider = 'mydata' | 'gateway_staging';
+type IntegrationProvider = 'mydata' | 'gateway_staging' | 'gemi';
 
 function associatedData(organizationId: string, provider: IntegrationProvider): Buffer {
   if (!/^[0-9a-f]{8}-[0-9a-f-]{27,36}$/i.test(organizationId))
