@@ -7,7 +7,7 @@ type ViesCountry = typeof viesCountries[number];
 export type VatIdentity = { country: ViesCountry; vat: string };
 export type VatProvider = 'vies' | 'gemi';
 export type VatLookupStatus = 'valid' | 'invalid' | 'found' | 'not_found' | 'needs_review'
-  | 'unavailable' | 'pending';
+  | 'unavailable' | 'pending' | 'not_configured' | 'unauthorized' | 'rate_limited';
 export type VatLookupResult = {
   status: VatLookupStatus;
   name?: string | null;
@@ -27,7 +27,7 @@ export type VatLookupResult = {
   incorporatedAt?: string | null;
   registeredActivity?: string | null;
   sourceUrl?: string;
-  verification?: 'publicity_copy';
+  verification?: 'publicity_copy' | 'official_api';
 };
 export type RegistryLookup = { identity: VatIdentity; source: VatProvider; result: VatLookupResult };
 
