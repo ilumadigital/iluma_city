@@ -28,6 +28,8 @@ jobs:
         run: npm run test:timologio-clients
       - name: VIES response fixtures
         run: npm run test:city-vat
+      - name: GEMI identity, field mapping and credential security fixtures
+        run: node --experimental-strip-types tests/city-gemi.test.mjs
       - name: Financial agreement amount and installment tests
         run: node --disable-warning=ExperimentalWarning --test tests/city-financial-fields.test.mjs
       - name: TypeScript
