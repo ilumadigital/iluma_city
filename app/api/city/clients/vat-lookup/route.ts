@@ -3,7 +3,8 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
-import { canImportRegistry, normalizeVat, type RegistryLookup, type VatIdentity, type VatLookupResult } from '@/lib/city-vat-fields';
+import { canImportRegistry, normalizeVat, type RegistryLookup, type VatIdentity, type VatLookupResult, type VatProvider } from '@/lib/city-vat-fields';
+import { checkGemi } from '@/lib/city-gemi';
 import { checkVies } from '@/lib/city-vat-providers';
 
 export const runtime = 'nodejs';
@@ -38,9 +39,8 @@ async function readLookupRequest(req: NextRequest): Promise<Record<string, unkno
 
 type Stored = { result: RegistryLookup | VatLookupResult | null; request_id: string; requested_at: Date; pending: boolean };
 
-async function lookUpVies(userId: string, org: string, identity: VatIdentity) {
+async function lookUpRegistry(userId: string, org: string, identity: VatIdentity, source: VatProvider) {
   // Concurrent requests and restarts reuse the reservation before contacting VIES.
-  const source = 'vies' as const;
   const hash = createHash('sha256').update(identity.country + ':' + identity.vat).digest('hex');
   const requestId = randomUUID();
   const claim = await withCityTenant(userId, org, 'read', async (db, organizationId) => {
@@ -51,7 +51,7 @@ async function lookUpVies(userId: string, org: string, identity: VatIdentity) {
       "WHERE client_vat_checks.requested_at <= now() - interval '24 hours' " +
       "OR (client_vat_checks.requested_at <= now() - interval '30 seconds' AND " +
       "(client_vat_checks.result IS NULL OR NOT (client_vat_checks.result ? 'identity') " +
-      "OR client_vat_checks.result #>> '{result,status}' IN ('unavailable','needs_review'))) RETURNING requested_at",
+      "OR client_vat_checks.result #>> '{result,status}' IN ('unavailable','needs_review','not_configured','unauthorized','rate_limited'))) RETURNING requested_at",
       [organizationId, source, hash, requestId]
     );
     if (reserved.rows.length) return { requestedAt: reserved.rows[0].requested_at, existing: null };
@@ -71,7 +71,7 @@ async function lookUpVies(userId: string, org: string, identity: VatIdentity) {
     const approvalId = saved && 'identity' in saved && canImportRegistry(lookup) ? claim.existing.request_id : null;
     return { ...lookup, requestedAt: claim.requestedAt, approvalId, cached: true };
   }
-  const lookup = { identity, source, result: await checkVies(identity) };
+  const lookup = { identity, source, result: source==='gemi' ? await checkGemi({userId,org},identity) : await checkVies(identity) };
   await withCityTenant(userId, org, 'read', async (db, organizationId) => {
     await db.query('UPDATE city_crm.client_vat_checks SET result=$5::jsonb ' +
       'WHERE organization_id=$1 AND provider=$2 AND subject_key=$3 AND request_id=$4',
@@ -91,14 +91,14 @@ export async function POST(req: NextRequest) {
       return json({ code: 'JSON_REQUIRED' }, 415);
     const body = await readLookupRequest(req);
     const identity = normalizeVat(body?.country, body?.vat);
-    if (!body || !identity || (body.action !== undefined && body.action !== 'vies'))
+    if (!body || !identity || (body.action !== undefined && body.action !== 'vies' && body.action !== 'gemi') || (body.action==='gemi' && identity.country!=='EL'))
       return json({ code: 'INVALID_LOOKUP' }, 400);
     const org = await withCityTenant(userId, req.headers.get('x-city-organization-id'), 'read',
       async (_db, organizationId, role) => {
         if (role !== 'owner' && role !== 'admin') throw new CityAccessError(403, 'Requires CITY owner/admin');
         return organizationId;
       });
-    return json(await lookUpVies(userId, org, identity));
+    return json(await lookUpRegistry(userId, org, identity, body.action==='gemi'?'gemi':'vies'));
   } catch (error) {
     if (error instanceof CityAccessError && error.status < 500) return json({ code: 'CITY_ACCESS' }, error.status);
     return json({ code: 'LOOKUP_UNAVAILABLE' }, 503);
