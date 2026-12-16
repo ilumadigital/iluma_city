@@ -1,0 +1,30 @@
+name: CITY contact bridge
+on:
+  pull_request:
+    paths:
+      - 'integrations/iluma-contact/**'
+      - 'tests/contact-bridge.*'
+      - 'lib/city-website-leads.ts'
+      - '.github/workflows/city-contact.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: PHP to CITY with synthetic data and offline transport
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in integrations/iluma-contact/*.php tests/contact-bridge.php; do php -l "$f"; done
+          dir="$(mktemp -d)"
+          mkdir -p "$dir/public/contact"
+          cp -R integrations/iluma-contact "$dir/private"
+          php tests/contact-bridge.php "$dir" | node tests/contact-bridge.mjs "$dir"
