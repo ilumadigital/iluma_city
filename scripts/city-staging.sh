@@ -143,5 +143,17 @@ END $$;
 COMMIT;
 SQL
 
+if [[ "${GITHUB_ACTIONS:-}" == true && "${CITY_CI_LEAD_KEY:-}" =~ ^[0-9a-f]{64}$ && "${CITY_CI_SUMMARY_KEY:-}" =~ ^[0-9a-f]{64}$ ]]; then
+  stage_sql <<'SQL'
+BEGIN;
+INSERT INTO city_crm.members (organization_id,auth_user_id,role)
+ VALUES ('8184cda9-bf44-4000-8507-7bd5365e3b58','city-staging-leads','sales') ON CONFLICT DO NOTHING;
+UPDATE city_crm.clients SET backstage_reference='bs:aaaaaaaaaaaaaaaaaaaaaaaa:'||id::text
+ WHERE organization_id='8184cda9-bf44-4000-8507-7bd5365e3b58' AND id='54bab127-3b9b-4bbe-a37a-7aa076ae253a';
+COMMIT;
+SQL
+  compose+=(-f "$root/compose.city-ci-integrations.yaml")
+fi
+
 "${compose[@]}" up -d --wait --wait-timeout 120 app scanner mailpit mail-worker
 printf '\nCity staging: %s/login\nMailpit: http://127.0.0.1:8025\nΛογαριασμός: %s\nΜετά τη σύνδεση, ενεργοποίησε το 2FA από τη σελίδα Ασφάλεια.\n' "$stage_url" "$admin_email"

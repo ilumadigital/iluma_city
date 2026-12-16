@@ -151,6 +151,12 @@ assert.ok(proformaMail.HTML.includes(first.payment_url));
 const publicPage = await fetch(first.payment_url,{signal:AbortSignal.timeout(5000)});
 assert.equal(publicPage.status,200);
 assert.equal(publicPage.headers.get('referrer-policy'),'no-referrer');
+assert.match(publicPage.headers.get('cache-control')||'',/no-store/);
+assert.match(publicPage.headers.get('x-robots-tag')||'',/noindex/);
+const tamper = url => url.slice(0,-1)+(url.endsWith('A')?'B':'A');
+assert.equal((await fetch(tamper(first.payment_url))).status,404);
+assert.equal((await fetch(tamper(first.payment_url)+'/pdf')).status,404);
+assert.equal((await fetch(first.payment_url+'/card',{method:'POST',headers:{origin:'https://example.test'}})).status,404);
 const paymentPage = await publicPage.text();
 assert.ok(paymentPage.includes('Staging agreement'));
 assert.ok(paymentPage.includes('Τραπεζική μεταφορά'));
@@ -277,6 +283,7 @@ if(process.env.GITHUB_ACTIONS==='true'){
  await call(teamPath,{body:{action:'accept',token:invite.token},status:409});
  await call(teamPath,{status:403});
  await call('/api/city/financial',{status:403});
+ await call('/api/city/mydata/sync',{status:403});
  const viewerCookies=new Map(cookies);
  function restoreCookies(values){cookies.clear();for(const [k,v] of values)cookies.set(k,v)}
  restoreCookies(originalCookies);
@@ -294,6 +301,64 @@ if(process.env.GITHUB_ACTIONS==='true'){
  await call(teamPath+'?inbox=all',{status:403});
  restoreCookies(originalCookies);
  console.log('PASS invitation, 2FA enrollment, scoped inbox and immediate revocation');
+ const signedPost=(path,key,payload,age=0)=>{
+   const stamp=String(Math.floor(Date.now()/1000)-age),body=JSON.stringify(payload);
+   const mac=createHmac('sha256',Buffer.from(key,'hex')).update(['POST',path,stamp,body].join('\n')).digest('hex');
+   return fetch(origin+path,{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),
+     headers:{'content-type':'application/json','x-city-timestamp':stamp,'x-city-signature':'v1='+mac},body});
+ };
+ const website='/api/v1/integrations/website/leads',summary='/api/v1/backstage/summary';
+ const webKey=process.env.CITY_CI_LEAD_KEY,bsKey=process.env.CITY_CI_SUMMARY_KEY;
+ assert.notEqual(webKey,bsKey);
+ const submission={submissionId:randomUUID(),fullName:'Δοκιμή CITY',projectDescription:'Ραδιοφωνική διαφήμιση',
+   source:'iluma.gr',email:'lead@example.test',phone:'100',city:'Αθήνα',submittedAt:new Date().toISOString()};
+ assert.equal((await signedPost(website,bsKey,submission)).status,401);
+ const leadResult=await signedPost(website,webKey,submission);
+ assert.equal(leadResult.status,201);
+ const saved=await leadResult.json();
+ assert.equal(saved.created,true);
+ const replay=await signedPost(website,webKey,submission);
+ assert.equal(replay.status,200);
+ assert.deepEqual(await replay.json(),{id:saved.id,created:false});
+ assert.equal((await signedPost(website,webKey,{...submission,phone:'200'})).status,409);
+ const account={reference:'bs:'+'a'.repeat(24)+':'+clientId};
+ assert.equal((await signedPost(summary,webKey,account)).status,404);
+ assert.equal((await signedPost(summary,bsKey,account,120)).status,404);
+ assert.equal((await signedPost(summary,bsKey,{reference:'unknown'})).status,404);
+ const customerSummary=await signedPost(summary,bsKey,account);
+ assert.equal(customerSummary.status,200);
+ assert.match(customerSummary.headers.get('cache-control')||'',/no-store/);
+ assert.deepEqual(await customerSummary.json(),{totals:[{currency:'EUR',open_cents:'30000',future_cents:'60000',credit_cents:'0'}]});
+ console.log('PASS signed website HTTP ingestion, retry identity, Backstage scope and confirmed payment totals');
+ const plan=await (await call('/api/city/mydata/sync')).json();
+ assert.equal(plan.plan,null);
+ await call('/api/city/mydata/sync',{body:{enabled:true,version:0},status:409});
+ const createOffer=async()=>{
+   const p='/api/city/proposals';
+   const created=await (await call(p,{body:{key:randomUUID(),client_id:clientId,title:'Staging offer',
+    expires_on:'2032-01-30',description:'<b>Test</b>',vat:'2.40',items:[{label:'Demo',amount:'10.00'}]}})).json();
+   const list=await (await call(p)).json();
+   assert.equal(list.canSend,false);
+   const offer=list.offers.find(row=>row.id===created.id);
+   assert.equal(new URL(offer.link).origin,origin);
+   return offer.link;
+ };
+ for(const decision of ['accepted','rejected']){
+   const url=await createOffer();
+   const view=await fetch(url);
+   assert.equal(view.status,200);
+   assert.match(view.headers.get('cache-control')||'',/no-store/);
+   assert.ok((await view.text()).includes('&lt;b&gt;Test&lt;/b&gt;'));
+   assert.equal((await fetch(tamper(url))).status,404);
+   const respond=(source,confirm)=>fetch(url,{method:'POST',headers:{origin:source,'content-type':'application/x-www-form-urlencoded'},
+     body:new URLSearchParams({decision,confirm,name:'Staging Customer'}).toString()});
+   assert.equal((await respond('https://example.test','yes')).status,404);
+   assert.equal((await respond(origin,'no')).status,400);
+   assert.equal((await respond(origin,'yes')).status,200);
+   assert.equal((await respond(origin,'yes')).status,404);
+   assert.equal((await fetch(url)).status,404);
+ }
+ console.log('PASS payment link and PDF integrity, signed offer acceptance, rejection and replay protection');
  const {checkLayouts}=await import('./city-layout-check.mjs');
  await checkLayouts({origin,clientId,cookies,payment:first.payment_url});
 }
