@@ -1,4 +1,5 @@
 'use client';
+import {CityInbox} from './city-team';
 import Link from 'next/link';
 import { useState,useRef,useEffect,type ReactNode } from 'react';
 import { modules,type ModuleSlug } from '@/lib/modules';
@@ -75,6 +76,7 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
     <Finder/>
     <div className="toolbar-actions">
      <a className="city-backstage" href="https://backstage.iluma.gr" target="_blank" rel="noopener noreferrer">BackStage ↗</a>
+     <CityInbox/>
      <button className="button-icon" onClick={toggle} aria-pressed={dark} aria-label="Σκούρο θέμα">{dark?'☀':'☾'}</button>
      <details className="city-profile"><summary><span className="avatar">IL</span><span>ILUMA Digital Agency</span><CitySymbol name="chevron-down" size={16}/></summary>
       <div className="grid gap-2"><Link className="nav-link" href="/security">Ασφάλεια · 2FA</Link>

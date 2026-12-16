@@ -820,3 +820,17 @@
     display:block;width:100%
   }
 }
+
+.city-team-box {display:grid;gap:14px;min-width:0;overflow-wrap:anywhere}
+.city-team-box .city-client-actions {align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.city-ui .city-alert-trigger {position:relative;display:inline-grid;place-items:center}
+.city-alert-trigger b {position:absolute;inset:-3px -4px auto auto;min-width:18px;padding:3px;background:#ae213a;color:white;font-size:10px;border-radius:20px}
+.city-alert-panel {color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:20px;width:min(460px,94vw);max-height:80dvh;padding:20px;overflow:auto;white-space:normal;overflow-wrap:anywhere}
+.city-alert-panel::backdrop {background:#0b152d70}
+.city-alert-panel article {padding:14px 12px;border-radius:10px;margin-block:10px;border:1px solid var(--line)}
+.city-alert-panel .fresh {border-inline-start:4px solid #5479e5;background:var(--soft)}
+.city-alert-panel .city-client-actions {justify-content:space-between;align-items:center;margin-bottom:14px}
+.city-alert-panel button {margin:4px}
+.city-alert-panel p {white-space:pre-wrap;margin-block:9px}
+.city-alert-panel a {text-decoration:underline;margin-right:12px}
+@media(max-width:480px){.city-ui .toolbar-actions{gap:4px}.city-ui .toolbar-actions .button-icon{width:34px}}

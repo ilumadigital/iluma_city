@@ -263,6 +263,37 @@ if(process.env.GITHUB_ACTIONS==='true'){
  const work=await (await call('/api/city/work?mode=board')).json();
  assert.ok(work.items.some(item=>item.id===card.id));
  console.log('PASS authenticated Quick Log, idempotency, history, undo, lead status, calendar and Board');
+ const teamPath='/api/city/team';
+ const invitedEmail='teammate@example.test';
+ const invite=await (await call(teamPath,{body:{action:'invite',email:invitedEmail,role:'viewer'}})).json();
+ const originalCookies=new Map(cookies);
+ cookies.clear();
+ await call(teamPath,{body:{action:'register',token:invite.token,email:invitedEmail,name:'Staging teammate',password}});
+ await call('/api/auth/sign-in/email',{body:{email:invitedEmail,password}});
+ await call(teamPath,{body:{action:'accept',token:invite.token},status:403});
+ const setup=await (await call('/api/auth/two-factor/enable',{body:{password,method:'totp',issuer:'ILUMA CITY'}})).json();
+ await call('/api/auth/two-factor/verify-totp',{body:{code:authenticatorCode(setup.totpURI),trustDevice:false}});
+ await call(teamPath,{body:{action:'accept',token:invite.token}});
+ await call(teamPath,{body:{action:'accept',token:invite.token},status:409});
+ await call(teamPath,{status:403});
+ await call('/api/city/financial',{status:403});
+ const viewerCookies=new Map(cookies);
+ function restoreCookies(values){cookies.clear();for(const [k,v] of values)cookies.set(k,v)}
+ restoreCookies(originalCookies);
+ const teammate=(await (await call(teamPath)).json()).members.find(row=>row.email===invitedEmail);
+ assert.equal(teammate.role,'viewer');
+ await call(teamPath,{body:{action:'notice',target:teammate.user,body:'Welcome'}});
+ restoreCookies(viewerCookies);
+ const inbox=await (await call(teamPath+'?inbox=unread')).json();
+ assert.ok(inbox.items.some(i=>i.title==='Welcome'));
+ await call(teamPath,{body:{action:'seen',ids:inbox.items.map(i=>i.id)}});
+ assert.equal((await (await call(teamPath+'?inbox=unread')).json()).unread,0);
+ restoreCookies(originalCookies);
+ await call(teamPath,{body:{action:'remove',target:teammate.user,previous:'viewer'}});
+ restoreCookies(viewerCookies);
+ await call(teamPath+'?inbox=all',{status:403});
+ restoreCookies(originalCookies);
+ console.log('PASS invitation, 2FA enrollment, scoped inbox and immediate revocation');
  const {checkLayouts}=await import('./city-layout-check.mjs');
  await checkLayouts({origin,clientId,cookies,payment:first.payment_url});
 }

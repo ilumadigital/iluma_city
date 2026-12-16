@@ -58,7 +58,7 @@ for attempt in {1..90}; do
   sleep 1
 done
 [[ "$(query_restored "SELECT current_database()")" = city_restore_check ]]
-query_restored "CREATE ROLE city_user NOLOGIN;
+query_restored "CREATE ROLE city_user NOLOGIN; CREATE ROLE city_team_operator NOLOGIN;
   CREATE ROLE city_crm_runtime NOLOGIN; CREATE ROLE city_auth_runtime NOLOGIN;
   CREATE ROLE city_auth_app NOLOGIN; CREATE ROLE city_crm_app NOLOGIN;
   GRANT city_auth_runtime TO city_auth_app; GRANT city_crm_runtime TO city_crm_app;"
