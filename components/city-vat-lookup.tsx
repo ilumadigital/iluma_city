@@ -85,6 +85,7 @@ export function CityVatLookup({ initialCountry, initialVat, onClose, onImported 
       if (!response.ok) {
         setError(data.code === 'POSSIBLE_DUPLICATE' ? 'Υπάρχει πιθανή διπλοεγγραφή. Έλεγξε τον υπάρχοντα πελάτη στο CITY.'
           : data.code === 'CLIENT_ARCHIVED' ? 'Υπάρχει ήδη αρχειοθετημένος πελάτης με αυτό το ΑΦΜ.'
+          : data.code === 'GEMI_REGISTRATION_CONFLICT' ? 'Ο αριθμός ΓΕΜΗ διαφέρει από τον υπάρχοντα πελάτη. Απαιτείται χειροκίνητος έλεγχος.'
           : data.code === 'APPROVAL_EXPIRED' ? 'Η προεπισκόπηση έληξε. Κάνε νέα αναζήτηση.' : 'Η εισαγωγή δεν ολοκληρώθηκε.');
         return;
       }
@@ -119,6 +120,7 @@ export function CityVatLookup({ initialCountry, initialVat, onClose, onImported 
     {error && <p role="alert">{error}</p>}
     {reply && <>
       <h4>{reply.source==='gemi'?'ΓΕΜΗ Open Data':'VIES'}</h4>
+      {reply.cached&&<small>Αποθηκευμένο αποτέλεσμα · {new Date(reply.requestedAt).toLocaleString('el-GR')}</small>}
       <p role="status">{resultLabel[reply.result.status]}</p>
       <p>ΑΦΜ {reply.identity.country}{reply.identity.vat}</p>
       <CityRegistryDetails result={reply.result} />
