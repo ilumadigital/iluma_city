@@ -50,7 +50,7 @@ async function get(ctx:Context,path:string) {
 }
 export async function testGemi(ctx:Context) {
   const result=await get(ctx,'/metadata/legalTypes');
-  if (!result || typeof result!=='object') throw new CityAccessError(503,'GEMI_UNAVAILABLE');
+  if (!Array.isArray(result) || !result.length || !result.some(x=>x && typeof x==='object' && typeof x.descr==='string')) throw new CityAccessError(503,'GEMI_UNAVAILABLE');
 }
 export async function checkGemi(ctx:Context, identity:VatIdentity):Promise<VatLookupResult> {
   if(identity.country!=='EL' || !/^\d{9}$/.test(identity.vat)) return {status:'needs_review'};
