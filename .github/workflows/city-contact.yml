@@ -24,7 +24,36 @@ jobs:
         run: |
           set -euo pipefail
           for f in integrations/iluma-contact/*.php tests/contact-bridge.php; do php -l "$f"; done
-          dir="$(mktemp -d)"
-          mkdir -p "$dir/public/contact"
-          cp -R integrations/iluma-contact "$dir/private"
-          php tests/contact-bridge.php "$dir" | node tests/contact-bridge.mjs "$dir"
+          for mode in default openssl-only sodium-only no-cipher; do
+            dir="$(mktemp -d)"
+            mkdir -p "$dir/public/contact" "$dir/ini"
+            cp -R integrations/iluma-contact "$dir/private"
+            cipher=aes-256-gcm
+            case "$mode" in
+              openssl-only) disabled=sodium_crypto_secretbox,sodium_crypto_secretbox_open ;;
+              sodium-only) disabled=openssl_encrypt,openssl_decrypt; cipher=sodium ;;
+              no-cipher) disabled=openssl_encrypt,openssl_decrypt,sodium_crypto_secretbox,sodium_crypto_secretbox_open ;;
+              default) disabled="" ;;
+            esac
+            echo "disable_functions=$disabled" > "$dir/ini/test.ini"
+            export PHP_INI_SCAN_DIR=":$dir/ini"
+            echo "Testing $mode"
+            if [[ "$mode" == no-cipher ]]; then
+              echo '<?php // untouched' > "$dir/public/contact/index.php"
+              cp "$dir/public/contact/index.php" "$dir/original"
+              if php "$dir/private/install.php" "$dir/public/contact/index.php" > "$dir/log" 2>&1; then exit 1; fi
+              grep -q 'Enable OpenSSL AES-256-GCM or Sodium' "$dir/log"
+              cmp "$dir/original" "$dir/public/contact/index.php"
+              continue
+            fi
+            php tests/contact-bridge.php "$dir" "$cipher" | node tests/contact-bridge.mjs "$dir"
+          done
+      - name: Package the three website scripts without any keys or test files
+        uses: actions/upload-artifact@v4
+        with:
+          name: iluma-contact
+          if-no-files-found: error
+          path: |
+            integrations/iluma-contact/bridge.php
+            integrations/iluma-contact/install.php
+            integrations/iluma-contact/retry.php

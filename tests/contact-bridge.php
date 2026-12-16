@@ -60,6 +60,35 @@ check(count($boost_selected)===2 && $ml===1 && $mail->count===2 && $redirect_url
 $jobs=glob($private.'/queue/*.job');
 check(count($jobs)===1 && !str_contains(file_get_contents($jobs[0]),'client@example.test'));
 $first=$GLOBALS['body'];
+$key=secret('queue.key');
+$sealed=file_get_contents($jobs[0]);
+$expected=$argv[2] ?? 'aes-256-gcm';
+check(queueCipher()===$expected);
+if ($expected==='aes-256-gcm') {
+    check(str_starts_with($sealed,GCM_HEADER));
+    check(strlen($sealed)===strlen(GCM_HEADER)+28+strlen($first));
+}
+check(openJob($sealed,$key)===$first);
+check(sealJob($first,$key)!==$sealed);
+check(openJob($sealed,random_bytes(32))===false);
+foreach ([0,16,28,strlen($sealed)-1] as $at) {
+    $changed=$sealed;
+    $changed[$at]=chr(ord($changed[$at])^1);
+    check(openJob($changed,$key)===false);
+}
+foreach ([substr($sealed,0,25),substr($sealed,0,-1),$changed] as $invalid) {
+    file_put_contents($jobs[0],$invalid);
+    $called=false;
+    check(!attempt($jobs[0],function() use (&$called) { $called=true; return true; }));
+    check(!$called && is_file($jobs[0]));
+}
+file_put_contents($jobs[0],$sealed);
+if (function_exists('sodium_crypto_secretbox')) {
+    $nonce=random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+    $legacy=$nonce.sodium_crypto_secretbox($first,$nonce,$key);
+    check(openJob($legacy,$key)===$first);
+}
+fwrite(STDERR,"PASS $expected encryption, key isolation, integrity checks and retry preservation\n");
 check(!str_contains($first,'omit') && !str_contains($first,'<img>'));
 $GLOBALS['reply']='invalid';
 check(!attempt($jobs[0],__NAMESPACE__.'\deliver'));

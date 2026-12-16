@@ -96,11 +96,63 @@ function deliver(string $body): bool
         && is_string($data['id'] ?? null) && $data['id'] !== '';
 }
 
+// Original jobs contain a random 24-byte nonce followed by a Sodium secretbox.
+// New GCM jobs carry a fixed format marker, 12-byte IV, 16-byte tag and ciphertext.
+const GCM_HEADER = "ILUMA-CITY-GCM1\0";
+
+function queueCipher(): string
+{
+    if (function_exists('openssl_encrypt') && function_exists('openssl_decrypt')
+        && function_exists('openssl_get_cipher_methods')
+        && in_array('aes-256-gcm', openssl_get_cipher_methods(), true)) {
+        return 'aes-256-gcm';
+    }
+    if (function_exists('sodium_crypto_secretbox') && function_exists('sodium_crypto_secretbox_open')) {
+        return 'sodium';
+    }
+    throw new \RuntimeException('Enable OpenSSL AES-256-GCM or Sodium for the private queue');
+}
+
+function sealJob(string $body, string $key): string
+{
+    if (queueCipher() === 'sodium') {
+        $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+        return $nonce.sodium_crypto_secretbox($body, $nonce, $key);
+    }
+    $iv = random_bytes(12);
+    $ciphertext = openssl_encrypt($body, 'aes-256-gcm', hash_hkdf('sha256', $key, 32, GCM_HEADER),
+        OPENSSL_RAW_DATA, $iv, $tag, GCM_HEADER, 16);
+    if ($ciphertext === false || strlen($tag) !== 16) throw new \RuntimeException('Queue encryption failed');
+    return GCM_HEADER.$iv.$tag.$ciphertext;
+}
+
+function openJob(string $bytes, string $key): string|false
+{
+    if (str_starts_with($bytes, GCM_HEADER)) {
+        $offset = strlen(GCM_HEADER);
+        if (strlen($bytes) <= $offset + 28 || !function_exists('openssl_decrypt')) return false;
+        return openssl_decrypt(substr($bytes, $offset + 28), 'aes-256-gcm',
+            hash_hkdf('sha256', $key, 32, GCM_HEADER), OPENSSL_RAW_DATA,
+            substr($bytes, $offset, 12), substr($bytes, $offset + 12, 16), GCM_HEADER);
+    }
+    if (!function_exists('sodium_crypto_secretbox_open')) return false;
+    $size = SODIUM_CRYPTO_SECRETBOX_NONCEBYTES;
+    if (strlen($bytes) <= $size + SODIUM_CRYPTO_SECRETBOX_MACBYTES) return false;
+    return sodium_crypto_secretbox_open(substr($bytes, $size), substr($bytes, 0, $size), $key);
+}
+
+function checkQueue(): string
+{
+    $key = random_bytes(32);
+    $body = random_bytes(32);
+    if (openJob(sealJob($body, $key), $key) !== $body) throw new \RuntimeException('Queue check failed');
+    return queueCipher();
+}
+
 function enqueue(string $body): string
 {
     $dir = __DIR__.'/queue';
-    $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
-    $bytes = $nonce.sodium_crypto_secretbox($body, $nonce, secret('queue.key'));
+    $bytes = sealJob($body, secret('queue.key'));
     $file = $dir.'/'.bin2hex(random_bytes(16));
     $tmp = $file.'.tmp';
     if (file_put_contents($tmp, $bytes, LOCK_EX) !== strlen($bytes) || !chmod($tmp,0600)
@@ -118,8 +170,7 @@ function attempt(string $file, callable $send): bool
     try {
         if (!flock($handle, LOCK_EX | LOCK_NB) || !is_file($file)) return true;
         $bytes = stream_get_contents($handle);
-        $size = SODIUM_CRYPTO_SECRETBOX_NONCEBYTES;
-        $body = sodium_crypto_secretbox_open(substr($bytes,$size), substr($bytes,0,$size), secret('queue.key'));
+        $body = openJob($bytes, secret('queue.key'));
         if ($body !== false && $send($body)) return unlink($file);
         return false;
     } catch (\Throwable $e) {

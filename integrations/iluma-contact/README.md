@@ -2,9 +2,19 @@
 
 Αυτά τα αρχεία αφορούν τον συγκεκριμένο PHP handler με Turnstile, $boost_map, MailerLite και PHPMailer. Το deploy του CITY από μόνο του δεν αλλάζει το iluma.gr. Η σελίδα thank-you.php και το CONTACT_THANKYOU_URL παραμένουν όπως είναι.
 
+## Έλεγχος πριν την εγκατάσταση
+
+Από το επιτυχημένο GitHub Actions → CITY contact bridge κατέβασε το artifact iluma-contact. Αποσυμπίεσέ το σε ιδιωτικό φάκελο εκτός του public_html. Περιλαμβάνει αποκλειστικά τα τρία αρχεία PHP. Για τοπικό έλεγχο της κρυπτογράφησης στον συγκεκριμένο PHP interpreter χρησιμοποίησε την εντολή από τον φάκελο των τριών αρχείων.
+
+```sh
+php -r 'require "bridge.php"; echo \Iluma\Contact\checkQueue(), PHP_EOL;'
+```
+
+Η δοκιμή χρησιμοποιεί προσωρινά δεδομένα στη μνήμη. Δεν χρησιμοποιεί το city.key και δεν επικοινωνεί με το CITY.
+
 ## Εγκατάσταση
 
-1. Αντέγραψε μόνο τα bridge.php, install.php, retry.php σε νέο ιδιωτικό φάκελο εκτός κάθε δημόσιου φακέλου, π.χ. ~/city-contact. Χρησιμοποίησε τον ίδιο λογαριασμό hosting για PHP CLI και web, PHP 8.1+ με cURL και sodium και στα δύο. Εξασφάλισε ότι το open_basedir επιτρέπει αυτόν τον ιδιωτικό φάκελο. Κράτησε ανεξάρτητο backup.
+1. Αντέγραψε μόνο τα bridge.php, install.php, retry.php σε νέο ιδιωτικό φάκελο εκτός κάθε δημόσιου φακέλου, π.χ. ~/city-contact. Χρησιμοποίησε τον ίδιο λογαριασμό hosting για PHP CLI και web, PHP 8.1+ με cURL και OpenSSL AES-256-GCM ή Sodium και στα δύο. Προτίμησε την ίδια διαμόρφωση στην PHP του site και του cron. Αν είναι διαθέσιμα και τα δύο, η ουρά επιλέγει AES-256-GCM. Για παλιές εκκρεμότητες Sodium διατήρησε την επέκταση στο cron μέχρι να αδειάσει η ουρά. Χωρίς κατάλληλη κρυπτογράφηση ο installer σταματά πριν τροποποιήσει τη φόρμα. Εξασφάλισε ότι το open_basedir επιτρέπει αυτόν τον ιδιωτικό φάκελο. Κράτησε ανεξάρτητο backup.
 2. Δημιούργησε κοινό τυχαίο μυστικό 32 byte σε μορφή 64 δεκαεξαδικών ψηφίων. Αποθήκευσέ το μέσω ασφαλούς διαχείρισης μυστικών στο ~/city-contact/city.key με δικαιώματα 600 και στο CITY ως CITY_WEBSITE_LEAD_SECRET. Αν δεν υπάρχει city.key, ο installer το δημιουργεί και θα πρέπει να μεταφερθεί ιδιωτικά στο CITY. Ποτέ στο GitHub, στον browser ή στη συνομιλία.
 3. Στο CITY πρόσθεσε στο υπάρχον /opt/iluma-city-private/.env.city-settings με δικαιώματα 600 ως root τις μεταβλητές CITY_WEBSITE_LEAD_ENABLED=true, CITY_WEBSITE_LEAD_ORG (UUID του οργανισμού), CITY_WEBSITE_LEAD_ACTOR (ID αποκλειστικού λογαριασμού με πρόσβαση sales), CITY_WEBSITE_LEAD_SECRET. Διατήρησε όλες τις υπάρχουσες ρυθμίσεις. Κάνε deploy του CITY. Επέτρεψε στον reverse proxy μόνο το ακριβές POST /api/v1/integrations/website/leads από τον server του site με διατήρηση του Content-Length και των υπογεγραμμένων headers. Χρειάζεται συγχρονισμένο ρολόι. Μη χαλαρώσεις την προστασία άλλων διαδρομών.
 4. Δοκίμασε σε αντίγραφο με δοκιμαστικές ρυθμίσεις και απομονωμένα email. Έπειτα εκτέλεσε με την πραγματική διαδρομή του handler.

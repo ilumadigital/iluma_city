@@ -12,10 +12,9 @@ $root = dirname($target, 2);
 if (strpos(__DIR__.'/', $root.'/') === 0 || !chmod(__DIR__,0700)) {
     throw new RuntimeException('Place the integration in its own private directory outside the web root');
 }
-foreach (['sodium','curl'] as $ext) {
-    if (!extension_loaded($ext)) throw new RuntimeException('Enable PHP '.$ext);
-}
+if (!extension_loaded('curl')) throw new RuntimeException('Enable PHP curl');
 require_once __DIR__.'/bridge.php';
+echo 'Queue encryption: '.\Iluma\Contact\checkQueue()."\n";
 $original = file_get_contents($target);
 if (strpos($original,'ILUMA_CITY_CONTACT_V1') !== false) {
     echo "Already installed.\n";
