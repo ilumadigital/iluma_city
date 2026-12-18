@@ -7,7 +7,7 @@ import { CityRegistryDetails, CityVatLookup } from './city-vat-lookup';
 import type { VatLookupResult } from '@/lib/city-vat-fields';
 
 type ClientForm = {
-  name:string; email:string; phone:string; city:string; notes:string; backstage_reference:string;
+  name:string; trade_name:string; email:string; phone:string; city:string; notes:string; backstage_reference:string;
 };
 type Client = ClientForm & {
   id:string; version:number; created_at:string; linked_leads:number;
@@ -18,14 +18,14 @@ type Lead = { id:string; company_name:string };
 type LinkedLead = Lead & {client_id:string};
 type Data = {clients:Client[];unlinked_leads:Lead[];linked_leads:LinkedLead[];can_import_timologio:boolean;vat_lookup:boolean};
 
-const blank:ClientForm={name:'',email:'',phone:'',city:'',notes:'',backstage_reference:''};
-const fields:(keyof ClientForm)[]=['name','email','phone','city','notes','backstage_reference'];
+const blank:ClientForm={name:'',trade_name:'',email:'',phone:'',city:'',notes:'',backstage_reference:''};
+const fields:(keyof ClientForm)[]=['name','trade_name','email','phone','city','notes','backstage_reference'];
 const labels:Record<keyof ClientForm,string>={
-  name:'Επωνυμία *', email:'Email',phone:'Τηλέφωνο',city:'Πόλη',
+  name:'Επωνυμία *', trade_name:'Διακριτικός τίτλος', email:'Email',phone:'Τηλέφωνο',city:'Πόλη',
   notes:'Σημειώσεις',backstage_reference:'BackStage reference (αντιστοίχιση υπολοίπου)'
 };
 const limits:Record<keyof ClientForm,number>={
-  name:200,email:254,phone:60,city:120,notes:2000,backstage_reference:180
+  name:200,trade_name:500,email:254,phone:60,city:120,notes:2000,backstage_reference:180
 };
 
 export function CityClients() {
@@ -64,7 +64,7 @@ export function CityClients() {
   },[refresh,search]);
 
   const payload=(value:ClientForm) => ({
-    name:value.name.trim(),
+    name:value.name.trim(),trade_name:value.trade_name.trim()||null,
     email:value.email.trim()||null,phone:value.phone.trim()||null,
     city:value.city.trim()||null,notes:value.notes.trim()||null,
     backstage_reference:value.backstage_reference.trim()||null
@@ -98,7 +98,7 @@ export function CityClients() {
   function beginEdit(client:Client) {
     setEditing(client.id);
     setEditForm({
-      name:client.name,email:client.email||'',phone:client.phone||'',
+      name:client.name,trade_name:client.trade_name||'',email:client.email||'',phone:client.phone||'',
       city:client.city||'',notes:client.notes||'',
       backstage_reference:client.backstage_reference||''
     });
@@ -216,7 +216,7 @@ export function CityClients() {
             <table><thead><tr><th>Πελάτης</th><th>Επικοινωνία</th><th>Πόλη</th><th>Leads</th><th>Ενέργειες</th></tr></thead>
               <tbody>{visible.length?visible.map(client=><Fragment key={client.id}>
                 <tr>
-                  <td><Link href={'/clients/'+client.id}><b>{client.name}</b></Link>{client.vat_number&&<small style={{display:'block'}}>
+                  <td><Link href={'/clients/'+client.id}><b>{client.name}</b></Link>{client.trade_name&&<small>Δ. τίτλος · {client.trade_name}</small>}{client.vat_number&&<small style={{display:'block'}}>
                     {['ΑΦΜ',client.vat_country,client.vat_number].filter(Boolean).join(' ')}
                   </small>}
                   {client.registry_data&&<details><summary>{client.registry_source==='gemi'?'Στοιχεία ΓΕΜΗ':'Στοιχεία VIES'}</summary>

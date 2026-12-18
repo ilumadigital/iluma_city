@@ -1,3 +1,4 @@
+import {invoiceTasks} from '@/lib/city-invoice-tasks';
 import { NextResponse, type NextRequest } from 'next/server';
 import { withCityTenant, CityAccessError } from '@/lib/city-tenant';
 import { getVerifiedCityUserId } from '@/lib/city-session';
@@ -41,29 +42,15 @@ async function handle(req: NextRequest, write: boolean) {
             )
           ).rows[0],
         };
-      if (!write && op === 'tasks')
-        return {
-          data: (
-            await db.query(
-              `SELECT e.target,e.state,c.name,c.id AS client,p.amount_cents::text,p.currency,p.received_on::text,a.title,r.label,e.detail,
- CASE WHEN r.amount_cents=p.amount_cents AND l.amount_cents=p.amount_cents THEN doc.snapshot->>'vatCents' END AS vat
- FROM city_crm.office_events e JOIN city_crm.financial_payments p ON p.organization_id=e.organization_id AND p.id=e.target
- JOIN city_crm.clients c ON c.organization_id=e.organization_id AND c.id=p.client_id
- LEFT JOIN city_crm.financial_allocations l ON l.organization_id=e.organization_id AND l.payment_id=p.id AND l.receivable_id=(SELECT x.receivable_id FROM city_crm.financial_allocations x WHERE x.organization_id=e.organization_id AND x.payment_id=p.id ORDER BY x.amount_cents DESC,x.receivable_id LIMIT 1)
- LEFT JOIN city_crm.financial_receivables r ON r.organization_id=e.organization_id AND r.id=l.receivable_id
- LEFT JOIN city_crm.financial_agreements a ON a.organization_id=e.organization_id AND a.id=r.agreement_id
- LEFT JOIN city_crm.financial_payment_requests rq ON rq.organization_id=e.organization_id AND rq.receivable_id=r.id
- LEFT JOIN city_crm.financial_documents doc ON doc.organization_id=e.organization_id AND doc.request_id=rq.id
- WHERE e.organization_id=$1 AND e.kind='invoice' AND NOT EXISTS(SELECT 1 FROM city_crm.financial_payments v WHERE v.organization_id=$1 AND v.reversed_payment_id=p.id) ORDER BY e.state DESC,e.created_at DESC`,
-              [org],
-            )
-          ).rows,
-        };
+      if (!write && op === 'tasks') return {data:await invoiceTasks(db,org)};
       if (write && op === 'task') {
-        await db.query(
-          "UPDATE city_crm.office_events SET state=$3 WHERE organization_id=$1 AND kind='invoice' AND target=$2",
-          [org, financialId(input.id), input.done ? 'done' : 'open'],
+        const state=input.state ?? (input.done===true?'done':input.done===false?'open':null);
+        if (!['open','progress','done'].includes(state)) fail('Μη έγκυρη κατάσταση εργασίας.');
+        const updated=await db.query(
+          "UPDATE city_crm.office_events SET state=$3 WHERE organization_id=$1 AND kind='invoice' AND target=$2 AND ($4::text IS NULL OR state=$4)",
+          [org, financialId(input.id), state,input.previous??null],
         );
+        if (!updated.rowCount) fail('Η εργασία άλλαξε. Ανανέωσε τη λίστα.');
         return { data: {} };
       }
       if (write && op === 'archive') {

@@ -25,14 +25,14 @@ export async function GET(req: NextRequest) {
     const data = await withCityTenant(userId,req.headers.get('x-city-organization-id'),'read',
       async (db,org,role) => {
         const clients = await db.query(
-          "SELECT c.id,c.name,c.email,c.phone,c.city,c.notes,c.backstage_reference,c.version,c.created_at, " +
+          "SELECT c.id,c.name,c.trade_name,c.email,c.phone,c.city,c.notes,c.backstage_reference,c.version,c.created_at, " +
           "b.timologio_customer_code,b.vat_country,b.vat_number,b.billing_address,b.registry_source,b.registry_data, " +
           "(SELECT count(*)::int FROM city_crm.leads l WHERE l.organization_id=c.organization_id " +
           "AND l.client_id=c.id AND l.deleted_at IS NULL) AS linked_leads " +
           "FROM city_crm.clients c LEFT JOIN city_crm.client_billing_profiles b " +
           "ON b.organization_id=c.organization_id AND b.client_id=c.id " +
           "WHERE c.organization_id=$1 AND c.deleted_at IS NULL AND ($2='' OR EXISTS (" +
-          "SELECT 1 FROM unnest(ARRAY[c.name,c.city,c.email,b.vat_number,b.timologio_customer_code,b.registry_data->>'registration']) AS field " +
+          "SELECT 1 FROM unnest(ARRAY[c.name,c.trade_name,c.city,c.email,b.vat_number,b.timologio_customer_code,b.registry_data->>'registration']) AS field " +
           "WHERE strpos(lower(field),lower($2))>0)) " +
           "ORDER BY c.created_at DESC,c.id DESC LIMIT 200",
           [org,search]
@@ -81,8 +81,8 @@ export async function POST(req: NextRequest) {
     const saved = await withCityTenant(userId,req.headers.get('x-city-organization-id'),'write',
       async (db,org) => {
         const created = await db.query(
-          'INSERT INTO city_crm.clients (organization_id,name,email,phone,city,notes,backstage_reference,idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id,name,email,phone,city,notes,backstage_reference,version,created_at',
-          [org,details.name,details.email,details.phone,details.city,details.notes,details.backstage_reference,key]
+          'INSERT INTO city_crm.clients (organization_id,name,email,phone,city,notes,backstage_reference,idempotency_key,trade_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING RETURNING id,name,trade_name,email,phone,city,notes,backstage_reference,version,created_at',
+          [org,details.name,details.email,details.phone,details.city,details.notes,details.backstage_reference,key,details.trade_name]
         );
         if (created.rows.length) {
           const value = created.rows[0];
@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
           return { client:value,created:true };
         }
         const original = await db.query(
-          'SELECT id,name,email,phone,city,notes,backstage_reference,version,created_at,deleted_at FROM city_crm.clients WHERE organization_id=$1 AND idempotency_key=$2',
+          'SELECT id,name,trade_name,email,phone,city,notes,backstage_reference,version,created_at,deleted_at FROM city_crm.clients WHERE organization_id=$1 AND idempotency_key=$2',
           [org,key]
         );
         if (!original.rows.length || original.rows[0].deleted_at !== null ||

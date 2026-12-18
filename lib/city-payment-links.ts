@@ -39,7 +39,7 @@ export function verifyPaymentLink(token: string, config: NonNullable<ReturnType<
   return nonce;
 }
 
-export type PaymentRequestView = Omit<FinancialDocument,'pdf'> & {requestId:string; paidCents:string};
+export type PaymentRequestView = Omit<FinancialDocument,'pdf'> & {requestId:string; clientId:string; paidCents:string};
 
 async function readPaymentRequest(db: PoolClient,org: string,id: string,lookup: 'link'|'document') {
   const match = lookup==='link' ? `EXISTS (
@@ -48,7 +48,7 @@ async function readPaymentRequest(db: PoolClient,org: string,id: string,lookup: 
       AND l.nonce=$2 AND l.revoked_at IS NULL AND l.expires_at>now()
   )` : 'd.id=$2';
   const {rows:[row]} = await db.query<PaymentRequestView>(`
-    SELECT d.id,d.kind,d.number,d.snapshot,rq.id AS "requestId",
+    SELECT d.id,d.kind,d.number,d.snapshot,rq.id AS "requestId",r.client_id AS "clientId",
       COALESCE((SELECT sum(a.amount_cents) FROM city_crm.financial_allocations a
         WHERE a.organization_id=r.organization_id AND a.receivable_id=r.id AND NOT EXISTS (
           SELECT 1 FROM city_crm.financial_payments x WHERE x.organization_id=a.organization_id AND x.reversed_payment_id=a.payment_id

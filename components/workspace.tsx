@@ -2,7 +2,7 @@
 import { CityFrame } from './city-frame';
 import { CityAuthGate } from '@/components/city-auth-gate';
 import type {ReactNode} from 'react';
-import {OfficeSettings,InvoiceTasks} from './city-office';
+import {OfficeSettings} from './city-office';
 import {type ModuleSlug} from '@/lib/modules';
 import dynamic from 'next/dynamic';
 
@@ -30,7 +30,7 @@ export function Workspace({active,clientId,clientView}:{active:ModuleSlug;client
 }
 function WorkspaceContent({active,clientId,clientView}:{active:ModuleSlug;clientId?:string;clientView?:string}){
  return <CityFrame active={active} live={liveModules.includes(active)} client={Boolean(clientId)}>
- {active==='to-do'&&<InvoiceTasks/>}{active==='home'&&<CityFinanceOverview/>}
+ {active==='home'&&<CityFinanceOverview/>}
    {active==='quick-log'&&<CityQuickLog/>}
    {active==='leads'&&<CityLeads/>}
    {active==='clients'&&(clientId?<CityClientPage id={clientId} initialView={clientView}/>:<CityClients/>)}

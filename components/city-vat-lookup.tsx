@@ -1,4 +1,5 @@
 'use client';
+import {legalName} from '@/lib/city-identity';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { normalizeVat, viesCountries, type RegistryLookup, type VatLookupResult } from '@/lib/city-vat-fields';
@@ -20,7 +21,7 @@ const resultLabel = {
 
 export function CityRegistryDetails({ result }: { result: VatLookupResult }) {
   const fields = [
-    ['Επωνυμία', result.name], ['Διακριτικός τίτλος', result.title], ['Λατινική επωνυμία', result.latinName],
+    ['Επωνυμία', result.name ? legalName(result.name) : null], ['Διακριτικός τίτλος', result.title], ['Λατινική επωνυμία', result.latinName],
     ['Αριθμός ΓΕΜΗ', result.registration], ['EUID', result.euid], ['Έδρα', result.address],
     ['Πόλη', result.city], ['Τ.Κ.', result.postcode], ['Νομική μορφή', result.legalType],
     ['Κατάσταση επιχείρησης', result.companyStatus], ['Ημερομηνία σύστασης', result.incorporatedAt],

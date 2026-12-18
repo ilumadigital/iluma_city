@@ -218,7 +218,13 @@ try {
   assert.equal(confirmations.filter(result=>result.status==='rejected'&&result.reason.status===409).length,1);
   assert.equal((await workspace()).totals[0].collected_cents,'61500');
   const invoiceCount=async source=>(await inContext(db=>db.query("SELECT target FROM city_crm.office_events WHERE organization_id=$1 AND kind='invoice' AND detail=$2",[org,source]))).rowCount;
-  assert.equal(await invoiceCount('Κατάθεση'),1);
+  const {invoiceTasks}=await import('../lib/city-invoice-tasks.ts');
+  const tasks=await inContext(db=>invoiceTasks(db,org));
+  assert.equal(tasks.length,2);
+  assert.ok(tasks.every(t=>t.state==='open'));
+  assert.ok(tasks.some(t=>t.target===partial.paymentId && t.vat!==null));
+  assert.ok(tasks.some(t=>t.amount_cents==='11500'));
+  assert.deepEqual(await inContext(db=>invoiceTasks(db,org),salesperson),[]);
   const {readReport}=await import('../lib/city-financial-reports.ts');
   const openReport=await inContext(db=>readReport(db,org,'remaining',2026,0,false));
   assert.equal(openReport.balances.find(row=>row.id===first.id).remaining,'58500');
