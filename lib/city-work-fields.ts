@@ -32,7 +32,7 @@ export type WorkItem = {
   id: string;
   kind: string;
   title: string;
-  notes: string;
+  accepted?:boolean;notes: string;
   category: string;
   stage: string;
   priority: number;

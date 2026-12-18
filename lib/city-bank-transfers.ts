@@ -211,6 +211,7 @@ export async function reviewBankSubmission(db:PoolClient,org:string,user:string,
       if (!email.rowCount) throw new CityAccessError(409,'Συμπλήρωσε email παραλήπτη στη συμφωνία ή στην καρτέλα πελάτη.');
     }
     paymentId=result.paymentId;
+    await db.query("INSERT INTO city_crm.office_events(organization_id,kind,target,state,detail) VALUES($1,'invoice',$2,'open','Κατάθεση') ON CONFLICT DO NOTHING",[org,paymentId]);
   }
   await db.query(`
     UPDATE city_crm.financial_bank_submissions

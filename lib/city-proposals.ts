@@ -1,4 +1,5 @@
 import 'server-only';
+import { pricing, terms, response, type Term } from './city-offer-options';
 import { randomUUID, createHmac, timingSafeEqual } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { paymentPortalConfig } from './city-payment-links';
@@ -18,6 +19,11 @@ import { CityAccessError } from './city-tenant';
 type Config = NonNullable<ReturnType<typeof paymentPortalConfig>>;
 type Item = { label: string; cents: string };
 export type Proposal = {
+  alert_state?: string;
+  agreement_id: string | null;
+  phone: string | null;
+  content: { rate: string; intro: string; sections: Term[] } | null;
+  acceptance: ReturnType<typeof response> | null;
   delivery_started: string | null;
   delivery_result: string | null;
   id: string;
@@ -48,8 +54,8 @@ export function proposalId(token: string, c: Config) {
   if (!timingSafeEqual(Buffer.from(token.slice(37)), Buffer.from(signature(id, c)))) return null;
   return financialId(id);
 }
-const select = `SELECT p.*,p.expires_on::text AS expires_on,p.amount_cents::text AS amount_cents,p.vat_cents::text AS vat_cents,
- c.name AS client,c.email,p.state='open' AND p.expires_on>=(now() AT TIME ZONE 'Europe/Athens')::date AS active
+const select = `SELECT p.*,(SELECT state FROM city_crm.office_events e WHERE e.organization_id=p.organization_id AND e.target=p.id AND e.kind='accepted') AS alert_state,p.expires_on::text AS expires_on,p.amount_cents::text AS amount_cents,p.vat_cents::text AS vat_cents,
+ c.name AS client,c.email,c.phone,p.state='open' AND p.expires_on>=(now() AT TIME ZONE 'Europe/Athens')::date AS active
  FROM city_crm.proposals p JOIN city_crm.clients c ON c.organization_id=p.organization_id AND c.id=p.client_id
  WHERE p.organization_id=$1 AND c.deleted_at IS NULL`;
 export async function listProposals(db: PoolClient, org: string) {
@@ -65,14 +71,29 @@ export async function addProposal(db: PoolClient, org: string, input: Record<str
   const title = financialText(input.title, 160, 'Τίτλος', true);
   const description = financialText(input.description, 900, 'Όροι');
   const expires = financialDate(input.expires_on, 'Λήξη', true);
-  const vat = financialAmount(input.vat, 'ΦΠΑ', true);
+  const content =
+    input.rate === undefined
+      ? null
+      : {
+          rate: financialText(input.rate, 8, 'ΦΠΑ', true),
+          intro: financialText(input.intro, 1200, 'Εισαγωγή'),
+          sections: terms(input.sections),
+        };
   if (!Array.isArray(input.items) || !input.items.length || input.items.length > 12)
     throw new CityAccessError(400, 'Χρειάζονται 1 έως 12 υπηρεσίες.');
   const items: Item[] = input.items.map((r) => ({
     label: financialText(r?.label, 100, 'Υπηρεσία', true),
     cents: String(financialAmount(r?.amount, 'Αξία')),
   }));
+  const vat = content
+    ? pricing(
+        items.map((i) => ({ amount: centsInput(i.cents) })),
+        content.rate,
+      ).vat
+    : financialAmount(input.vat, 'ΦΠΑ', true);
   const total = items.reduce((sum, r) => sum + BigInt(r.cents), vat);
+  if (input.target && financialAmount(input.target, 'Στόχος') !== total)
+    throw new CityAccessError(400, 'Διόρθωσε τις καθαρές αξίες για να συμφωνεί το σύνολο.');
   if (total > BigInt('999999999999999')) throw new CityAccessError(400, 'Μη έγκυρο σύνολο.');
   let series = financialId(input.key),
     revision = 1;
@@ -87,8 +108,8 @@ export async function addProposal(db: PoolClient, org: string, input: Record<str
     revision = old.rows[0].revision + 1;
   }
   const result = await db.query(
-    `INSERT INTO city_crm.proposals(organization_id,series,revision,client_id,title,description,items,amount_cents,vat_cents,expires_on)
- SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10 FROM city_crm.clients
+    `INSERT INTO city_crm.proposals(organization_id,series,revision,client_id,title,description,items,amount_cents,vat_cents,expires_on,content)
+ SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11 FROM city_crm.clients
  WHERE organization_id=$1 AND id=$4 AND deleted_at IS NULL AND $10::date>=(now() AT TIME ZONE 'Europe/Athens')::date
  ON CONFLICT DO NOTHING RETURNING id`,
     [
@@ -102,6 +123,7 @@ export async function addProposal(db: PoolClient, org: string, input: Record<str
       String(total),
       String(vat),
       expires,
+      content,
     ],
   );
   if (!result.rowCount)
@@ -115,6 +137,7 @@ export async function respondProposal(
   id: string,
   action?: string,
   name?: string,
+  form?: FormData,
 ) {
   const {
     rows: [offer],
@@ -125,6 +148,11 @@ export async function respondProposal(
   const signer = financialText(name, 120, 'Ονοματεπώνυμο', true);
   let agreement = null;
   if (action === 'accepted') {
+    offer.acceptance = response(
+      BigInt(offer.amount_cents),
+      offer.content?.sections ?? [],
+      offer.content ? form : undefined,
+    );
     const option = offer.items.map((i) => i.label + ' · ' + centsInput(i.cents) + ' EUR').join('\n');
     const draft = (await applyFinancialAction(
       db,
@@ -145,7 +173,7 @@ export async function respondProposal(
         currency: 'EUR',
         vatIncluded: true,
         vat: centsInput(offer.vat_cents),
-        installments: [],
+        installments: offer.acceptance.plan,
       }),
     )) as { id: string; version: number };
     agreement = draft.id;
@@ -171,8 +199,19 @@ export async function respondProposal(
     });
   }
   await db.query(
-    'UPDATE city_crm.proposals SET state=$3,resolved_at=now(),agreement_id=$4,responded_by=$5 WHERE organization_id=$1 AND id=$2',
-    [org, id, action, agreement, signer],
+    'UPDATE city_crm.proposals SET state=$3,resolved_at=now(),agreement_id=$4,responded_by=$5,acceptance=$6 WHERE organization_id=$1 AND id=$2',
+    [org, id, action, agreement, signer, offer.acceptance],
   );
+  if (agreement) {
+    await db.query(
+      "INSERT INTO city_crm.office_events(organization_id,kind,target,state) VALUES($1,'accepted',$2,'waiting')",
+      [org, id],
+    );
+    if (offer.acceptance?.request)
+      await db.query(
+        "INSERT INTO city_crm.office_events(organization_id,kind,target,state,detail) VALUES($1,'settlement',$2,'pending',$3)",
+        [org, agreement, offer.acceptance.request],
+      );
+  }
   return offer;
 }

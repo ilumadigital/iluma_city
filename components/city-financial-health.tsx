@@ -76,7 +76,7 @@ export function CityFinancialHealth() {
       {data.admin&&<button disabled={busy} className="button button-outline" onClick={()=>change(data.control.paused?'resume':'pause')}>{data.control.paused?'Συνέχιση':'Παύση'} αυτοματισμών CITY</button>}
       <p>Αφορά νέες εκτελέσεις του worker, μαζί με τον περιοδικό έλεγχο Nexi. Η παύση του server παραμένει ανεξάρτητη.</p>
       <h4>Προεπισκόπηση επόμενης εκτέλεσης</h4>
-      <p>Με τα τρέχοντα δεδομένα προκύπτουν {data.cycles} κύκλοι χρέωσης και {data.installments} δόσεις για ενεργοποίηση.
+      <p>Με τα τρέχοντα δεδομένα προκύπτουν {data.cycles} κύκλοι χρέωσης και {data.installments} παλαιές δόσεις που χρειάζονται χειροκίνητη ενεργοποίηση.
         Η προεπισκόπηση διαβάζει έως 20 κύκλους και 30 δόσεις, ακόμη και σε παύση. Δεν εκδίδει έγγραφα και δεν στέλνει email.</p>
       <h4>Ιστορικό και ουρά email</h4>
       <label><input type="checkbox" checked={failed} onChange={event=>{setFailed(event.target.checked);setOffset(0)}}/> Μόνο οριστικές αποτυχίες</label>

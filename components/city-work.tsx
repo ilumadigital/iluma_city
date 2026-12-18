@@ -233,7 +233,7 @@ export function CityWork({ mode }: { mode: string }) {
         onDragStart={(e) => e.dataTransfer.setData('text/plain', r.id)}
       >
         <div>
-          <strong>{r.title}</strong> {r.priority === 1 && <span className="badge badge-red">Επείγον</span>}
+          <strong>{r.title}</strong> {r.accepted&&<b style={{color:"#16945b"}}>✓ Αποδεκτή προσφορά</b>} {r.priority === 1 && <span className="badge badge-red">Επείγον</span>}
         </div>
         <small>
           {!kanban && names[r.kind] + ' · ' + r.stage + ' '}

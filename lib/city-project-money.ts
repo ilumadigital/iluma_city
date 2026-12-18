@@ -13,7 +13,7 @@ export async function projectLines(db: PoolClient, org: string, cards: string[])
  a.finalized_at IS NULL AS draft,a.total_cents::text AS total
  FROM city_crm.project_agreements l JOIN city_crm.financial_agreements a
  ON a.organization_id=l.organization_id AND a.id=l.agreement_id AND a.client_id=l.client_id
- WHERE l.organization_id=$1 AND l.card_id=ANY($2::uuid[]) AND l.released_at IS NULL
+ WHERE l.organization_id=$1 AND NOT EXISTS(SELECT 1 FROM city_crm.office_events ev WHERE ev.organization_id=$1 AND ev.target=a.id AND ev.kind='archive' AND ev.state='hidden') AND l.card_id=ANY($2::uuid[]) AND l.released_at IS NULL
  ), installment AS (
  SELECT r.agreement_id,r.ordinal,r.amount_cents,q.id IS NOT NULL AS active,
  EXISTS(SELECT 1 FROM city_crm.collection_holds h WHERE h.organization_id=$1 AND h.request_id=q.id AND h.restored_at IS NULL) AS held,

@@ -45,7 +45,7 @@ function useBankPage<T>(path:string) {
     setBusy(true);setFailure('');setStatus('');
     try {
       await call(url,undefined,values);
-      setStatus(message);
+      setStatus(message);window.dispatchEvent(new Event('city-refresh'));
       setVersion(current=>current+1);
       return true;
     } catch (issue) {
@@ -140,7 +140,7 @@ export function CityBankSubmissions() {
     {data&&data.submissions.length===0&&<p>Δεν υπάρχουν καταθετήρια.</p>}
     {data&&data.submissions.length>0&&<div className="scroll-x"><table className="mobile-rows">
       <thead><tr><th>Πελάτης και έργο</th><th>Δηλωθείσα κατάθεση</th><th>Υποβολή</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
-      <tbody>{data.submissions.map(submission=><tr key={submission.id}>
+      <tbody>{data.submissions.map(submission=><tr id={"bank-"+submission.id} key={submission.id} ref={node=>{if(node&&location.hash==="#"+node.id)node.scrollIntoView()}}>
         <td data-label="Πελάτης και έργο"><Link href={'/clients/'+submission.client_id}>{submission.client_name}</Link>
           <small>{submission.project_title} · {submission.label}</small></td>
         <td data-label="Δηλωθείσα κατάθεση">{submission.bank_name}{submission.declared_cents&&<small>{money(submission.declared_cents,submission.currency)}</small>}

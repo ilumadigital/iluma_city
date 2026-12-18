@@ -62,3 +62,5 @@ button:disabled{opacity:.42;cursor:not-allowed}
 .city-financial [role=alert]{color:var(--red,#bd262d)}
 .city-financial-form .city-financial-check{display:flex;align-items:center}
 .city-financial-check input[type=checkbox]{width:auto;min-height:auto}
+
+.city-financial [hidden]{display:none!important}.city-financial .checked-agreement :invalid{outline:2px solid #c13333}.city-financial details{overflow-wrap:anywhere}

@@ -1,6 +1,7 @@
 import type { FinancialCurrency, FinancialInstallmentDraft, FinancialMethod } from './city-financial-fields';
 
 export type FinancialAgreement = {
+  contract_url?:string;source_offer?:string;project?:string;settlement?:string;archived?:boolean;phone?:string;
   id: string;
   client_id: string;
   client_name: string;
@@ -25,6 +26,7 @@ export type FinancialAgreement = {
 };
 
 export type FinancialReceivable = {
+  movements?:string;
   held:boolean;
   id: string;
   agreement_id: string;
