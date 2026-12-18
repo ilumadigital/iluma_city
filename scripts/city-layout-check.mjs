@@ -8,9 +8,10 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {once} from 'node:events';
 
-export async function checkLayouts({origin,clientId,cookies,payment}){
+export async function checkLayouts({origin,clientId,cookies,payment,offer}){
  assert.equal(origin,'http://127.0.0.1:3316');
  assert.equal(new URL(payment).origin,origin);
+ assert.equal(new URL(offer).origin,origin);
  const profile=await mkdtemp(join(tmpdir(),'city-chrome-'));
  const chrome=spawn('google-chrome',['--headless','--disable-gpu','--no-first-run',
   '--disable-background-networking','--user-data-dir='+profile,'--remote-debugging-pipe','about:blank'],
@@ -55,7 +56,8 @@ export async function checkLayouts({origin,clientId,cookies,payment}){
    ['invoices',origin+'/invoices','.city-sync-panel'],
    ['team',origin+'/settings','button[data-section="team"]'],
    ['join',origin+'/join','.city-auth-card'],
-   ['payment',payment,'.amount-panel']
+   ['payment',payment,'.amount-panel'],
+   ['offer',offer,'.offer-details input[name=confirm]']
   ];
   for(const [name,url,selector] of pages){
    await send('Page.navigate',{url});
@@ -84,6 +86,10 @@ export async function checkLayouts({origin,clientId,cookies,payment}){
     const result=await evaluate("(async()=>{await document.fonts.ready;await new Promise(r=>setTimeout(r,90));return [innerWidth,document.documentElement.scrollWidth,document.querySelectorAll('.city-dash .city-kpi').length]})()");
     assert.equal(result[0],width);
     assert.ok(result[1]<=width+1,name+' overflow at '+width+'px, rendered '+result[1]+'px');
+    if(name==='offer'){
+      assert.ok(await evaluate("document.querySelector('.offer-confirm input').getBoundingClientRect().width===22"));
+      assert.ok(await evaluate("document.querySelector('.offer-details dt').getBoundingClientRect().right<=document.querySelector('.offer-details dd').getBoundingClientRect().left"));
+    }
     if(name==='home'){
       assert.equal(result[2],3);
       assert.ok(await evaluate("((d)=>d.scrollWidth<=d.clientWidth+1)(document.querySelector('.city-alert-panel'))"));

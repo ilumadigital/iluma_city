@@ -57,6 +57,11 @@ button,.primary,a:not(.secondary):not(.method){background:#395ad7;border-color:#
 button:hover,.primary:hover{background:#2c46ae}
 input,select,textarea{border-radius:12px;border-color:#ccd5e5;font-size:16px}
 .notice{background:#eff7f5;border:0;border-radius:15px;color:#195744}.header,.footer,dl div{border-color:#e6eaf0}.footer,.secure,.muted,.step{color:#58657a}.footer{overflow-wrap:anywhere}
+.offer-details{overflow-wrap:anywhere}
+.offer-details dt{min-width:0}
+.offer-details dd{flex-shrink:0;max-width:48%}
+.offer-details .offer-confirm{display:grid;grid-template-columns:22px minmax(0,1fr);align-items:start;gap:10px;line-height:1.55;cursor:pointer}
+.offer-confirm input[type=checkbox]{width:22px;height:22px;padding:0;margin:0;accent-color:#395ad7}
 </style></head><body><main><div class="header"><img width="90" height="38" alt="ILUMA Digital Agency" src="data:image/png;base64,${financialLogo.toString('base64')}"><span class="secure">${escapeHtml(label)}</span></div><h1>${escapeHtml(title)}</h1>${contents}<footer class="footer">ILUMA Digital Agency · info@iluma.gr<br>Οικονομικές διευκρινίσεις · accounting@iluma.gr</footer></main>${script}</body></html>`,{status,headers:{...headers,'Content-Security-Policy':csp,'Referrer-Policy':referrerPolicy}});
 }
 

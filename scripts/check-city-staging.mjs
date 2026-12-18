@@ -333,10 +333,10 @@ if(process.env.GITHUB_ACTIONS==='true'){
  const plan=await (await call('/api/city/mydata/sync')).json();
  assert.equal(plan.plan,null);
  await call('/api/city/mydata/sync',{body:{enabled:true,version:0},status:409});
- const createOffer=async()=>{
+ const createOffer=async(label='Demo')=>{
    const p='/api/city/proposals';
    const created=await (await call(p,{body:{key:randomUUID(),client_id:clientId,title:'Staging offer',
-    expires_on:'2032-01-30',description:'<b>Test</b>',vat:'2.40',items:[{label:'Demo',amount:'10.00'}]}})).json();
+    expires_on:'2032-01-30',description:'<b>Test</b>',vat:'2.40',items:[{label,amount:'10.00'}]}})).json();
    const list=await (await call(p)).json();
    assert.equal(list.canSend,false);
    const offer=list.offers.find(row=>row.id===created.id);
@@ -360,5 +360,5 @@ if(process.env.GITHUB_ACTIONS==='true'){
  }
  console.log('PASS payment link and PDF integrity, signed offer acceptance, rejection and replay protection');
  const {checkLayouts}=await import('./city-layout-check.mjs');
- await checkLayouts({origin,clientId,cookies,payment:first.payment_url});
+ await checkLayouts({origin,clientId,cookies,payment:first.payment_url,offer:await createOffer('X'.repeat(100))});
 }
