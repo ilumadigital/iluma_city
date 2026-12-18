@@ -31,10 +31,10 @@ async function readMail(path) {
   return response;
 }
 
-async function expectMail(subjectPrefix,filename,documentPath) {
+async function expectMail(subjectPrefix,filename,documentPath,excludeSubject=null) {
   for (let attempt=0;attempt<30;attempt++) {
     const {messages} = await (await readMail('/api/v1/messages')).json();
-    const matches = messages.filter(message=>message.Subject.startsWith(subjectPrefix));
+    const matches = messages.filter(message=>message.Subject!==excludeSubject&&message.Subject.startsWith(subjectPrefix));
     assert.ok(matches.length<=1,'Mailpit received duplicate emails for '+subjectPrefix);
     if (matches.length===1) {
       const message = await (await readMail('/api/v1/message/'+matches[0].ID)).json();
@@ -146,7 +146,8 @@ assert.equal((await getWorkspace()).receivables.find(row=>row.id===first.id).pai
 assert.ok(first.payment_url,'Staging payment link was issued');
 
 
-const proformaMail = await expectMail('Προτιμολόγιο ','proforma.pdf',proformaPath);
+const agreementSubject = 'Έναρξη συμφωνίας · Προτιμολόγιο ';
+const proformaMail = await expectMail(agreementSubject,'proforma.pdf',proformaPath);
 assert.ok(proformaMail.HTML.includes(first.payment_url));
 const publicPage = await fetch(first.payment_url,{signal:AbortSignal.timeout(5000)});
 assert.equal(publicPage.status,200);
@@ -357,6 +358,20 @@ if(process.env.GITHUB_ACTIONS==='true'){
    assert.equal((await respond(origin,'yes')).status,200);
    assert.equal((await respond(origin,'yes')).status,404);
    assert.equal((await fetch(url)).status,404);
+   if(decision==='accepted'){
+     const state=await getWorkspace();
+     const agreements=state.agreements.filter(a=>a.source_offer&&a.title==='Staging offer');
+     assert.equal(agreements.length,1);
+     assert.ok(agreements[0].finalized_at);
+     const rows=state.receivables.filter(r=>r.agreement_id===agreements[0].id).sort((a,b)=>a.ordinal-b.ordinal);
+     assert.deepEqual(rows.map(r=>r.amount_cents),['496','744']);
+     assert.equal(rows[0].issued_on,agreements[0].agreed_on);
+     assert.ok(rows[0].payment_url);
+     assert.equal(rows[1].request_id,null);
+     const received=await expectMail(agreementSubject,'proforma.pdf','/api/city/financial/documents/'+rows[0].document_id,proformaMail.Subject);
+     assert.ok(received.HTML.includes(rows[0].payment_url));
+     assert.ok(received.HTML.includes('#D4FF00'));
+   }
  }
  console.log('PASS payment link and PDF integrity, signed offer acceptance, rejection and replay protection');
  const {checkLayouts}=await import('./city-layout-check.mjs');
