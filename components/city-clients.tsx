@@ -1,4 +1,5 @@
 'use client';
+import {CityEditor} from './city-editor';
 
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
@@ -162,7 +163,7 @@ export function CityClients() {
   const visible=data.clients;
 
   const renderForm=(value:ClientForm,onChange:(next:ClientForm)=>void,id:string) => (
-    <div style={{display:'grid',gap:10,maxWidth:530}}>
+    <div className="identity-fields">
       {fields.map(key=><label key={key}>{labels[key]}
         {key==='notes'?
           <textarea rows={3} maxLength={limits[key]} value={value[key]}
@@ -177,18 +178,18 @@ export function CityClients() {
   );
 
   return <>
-    <div className="metrics four">
-      <div className="metric"><span className="eyebrow">CLIENTS</span><strong>{data.clients.length}</strong><small>Πελάτες στη λίστα</small></div>
-      <div className="metric"><span className="eyebrow">LINKED LEADS</span><strong>{data.linked_leads.length}</strong><small>Συνδεδεμένα ενεργά Leads</small></div>
-      <div className="metric"><span className="eyebrow">AVAILABLE LEADS</span><strong>{data.unlinked_leads.length}</strong><small>Χωρίς πελάτη</small></div>
-      <div className="metric"><span className="eyebrow">STORAGE</span><strong>DB</strong><small>PostgreSQL</small></div>
+    <div className="metrics three">
+      <div className="metric"><span className="eyebrow">Πελάτες</span><strong>{data.clients.length}</strong><small>Πελάτες στη λίστα</small></div>
+      <div className="metric"><span className="eyebrow">Συνδεδεμένα Leads</span><strong>{data.linked_leads.length}</strong><small>Συνδεδεμένα ενεργά Leads</small></div>
+      <div className="metric"><span className="eyebrow">Διαθέσιμα Leads</span><strong>{data.unlinked_leads.length}</strong><small>Χωρίς πελάτη</small></div>
+
     </div>
     <section className="panel">
       <header><h2>Πελατολόγιο ILUMA</h2><p>Πραγματικοί πελάτες, συνδεδεμένα Leads και ασφαλές ιστορικό.</p></header>
       <div className="panel-body">
         <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap'}}>
           <button type="button" className="button button-green" disabled={busy}
-            onClick={()=>setShowNew(v=>!v)}>{showNew?'Ακύρωση':'+ Νέος Πελάτης'}</button>
+            data-new-record onClick={()=>{setError('');setShowNew(true)}}>{showNew?'Ακύρωση':'+ Νέος Πελάτης'}</button>
           {data.can_import_timologio&&!showImport&&<button type="button" className="button button-outline" disabled={busy}
             onClick={()=>setShowImport(true)}>Εισαγωγή από timologio</button>}
           {data.vat_lookup&&!vatLookup&&<button type="button" className="button button-outline"
@@ -204,28 +205,28 @@ export function CityClients() {
           onClose={()=>setVatLookup(null)} onImported={result=>{
             setVatLookup(null);setMessage(result);void refresh();
           }} />}
-        {showNew&&<form onSubmit={event=>void create(event)} style={{marginTop:18}}>
-          <h3>Νέος πελάτης</h3>
+        {showNew&&<CityEditor title="Νέος πελάτης" busy={busy} error={error} dismiss={()=>setShowNew(false)}>
+          <form onSubmit={event=>void create(event)}>
           {renderForm(form,v=>{createKey.current=null;setForm(v);},'new')}
           <button type="submit" className="button button-green" disabled={busy} style={{marginTop:12}}>Αποθήκευση πελάτη</button>
-        </form>}
+        </form></CityEditor>}
         {message&&<p role="status">{message}</p>}
         {error&&<p role="alert">{error} <button type="button" onClick={()=>void refresh()}>Ανανέωση</button></p>}
         {loading?<p>Φόρτωση πελατών…</p>:
           <div className="scroll-x" style={{marginTop:18}}>
-            <table><thead><tr><th>Πελάτης</th><th>Επικοινωνία</th><th>Πόλη</th><th>Leads</th><th>Ενέργειες</th></tr></thead>
+            <table className="client-grid"><thead><tr><th>Πελάτης</th><th>Επικοινωνία</th><th>Πόλη</th><th>Leads</th><th>Ενέργειες</th></tr></thead>
               <tbody>{visible.length?visible.map(client=><Fragment key={client.id}>
                 <tr>
-                  <td><Link href={'/clients/'+client.id}><b>{client.name}</b></Link>{client.trade_name&&<small>Δ. τίτλος · {client.trade_name}</small>}{client.vat_number&&<small style={{display:'block'}}>
+                  <td data-label="Πελάτης"><Link href={'/clients/'+client.id}><b>{client.name}</b></Link>{client.trade_name&&<small>Δ. τίτλος · {client.trade_name}</small>}{client.vat_number&&<small style={{display:'block'}}>
                     {['ΑΦΜ',client.vat_country,client.vat_number].filter(Boolean).join(' ')}
                   </small>}
                   {client.registry_data&&<details><summary>{client.registry_source==='gemi'?'Στοιχεία ΓΕΜΗ':'Στοιχεία VIES'}</summary>
                     <CityRegistryDetails result={client.registry_data} />
                   </details>}</td>
-                  <td>{client.email||'—'}{client.phone&&<small style={{display:'block'}}>{client.phone}</small>}</td>
-                  <td>{client.city||'—'}{client.billing_address&&<small style={{display:'block'}}>{client.billing_address}</small>}</td>
-                  <td>{client.linked_leads}</td>
-                  <td>
+                  <td data-label="Επικοινωνία">{client.email?<a href={'mailto:'+client.email}>{client.email}</a>:'—'}{client.phone&&<small><a href={'tel:'+client.phone}>{client.phone}</a></small>}</td>
+                  <td data-label="Πόλη">{client.city||'—'}{client.billing_address&&<small style={{display:'block'}}>{client.billing_address}</small>}</td>
+                  <td data-label="Leads">{client.linked_leads}</td>
+                  <td data-label="Ενέργειες">
                     <div style={{display:'flex',gap:7,flexWrap:'wrap'}}>
                       <Link className="button button-outline" href={'/clients/'+client.id}>
                         Καρτέλα
@@ -240,9 +241,7 @@ export function CityClients() {
                       <button type="button" className="button button-red" disabled={busy}
                         onClick={()=>void archive(client)}>Διαγραφή</button>
                     </div>
-                  </td>
-                </tr>
-                <tr><td colSpan={5}>
+                  <details className="link-lead"><summary>Σύνδεση με Lead</summary>
                   <div style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'center',padding:'8px 0'}}>
                     <span>Συνδεδεμένα: {data.linked_leads.filter(l=>l.client_id===client.id).map(l=>l.company_name).join(', ')||'—'}</span>
                     {data.unlinked_leads.length>0&&<>
@@ -258,17 +257,19 @@ export function CityClients() {
                       </button>
                     </>}
                   </div>
+                  </details>
                 </td></tr>
-                {editing===client.id&&<tr><td colSpan={5}>
+                {editing===client.id&&<tr className="editor-row"><td colSpan={5}>
+                  <CityEditor title="Επεξεργασία πελάτη" busy={busy} error={error} dismiss={()=>setEditing(null)}>
                   <form onSubmit={event=>void save(event,client)} style={{padding:'12px 0'}}>
-                    <h3>Επεξεργασία πελάτη</h3>
+
                     {renderForm(editForm,setEditForm,'edit')}
                     <div style={{display:'flex',gap:8,marginTop:12}}>
                       <button type="submit" className="button button-green" disabled={busy}>Αποθήκευση αλλαγών</button>
                       <button type="button" className="button button-outline" disabled={busy}
                         onClick={()=>setEditing(null)}>Ακύρωση</button>
                     </div>
-                  </form>
+                  </form></CityEditor>
                 </td></tr>}
               </Fragment>):<tr><td colSpan={5}>{search?'Δεν βρέθηκαν πελάτες.':'Δεν υπάρχουν ακόμη πελάτες.'}</td></tr>}</tbody>
             </table>

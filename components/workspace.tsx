@@ -2,7 +2,7 @@
 import { CityFrame } from './city-frame';
 import { CityAuthGate } from '@/components/city-auth-gate';
 import type {ReactNode} from 'react';
-import {OfficeSettings} from './city-office';
+
 import {type ModuleSlug} from '@/lib/modules';
 import dynamic from 'next/dynamic';
 
@@ -38,7 +38,7 @@ function WorkspaceContent({active,clientId,clientView}:{active:ModuleSlug;client
    {active==='projects'&&<Panel title="Οικονομικές συμφωνίες"><CityFinancial/></Panel>}
    {active==='bank-transfers'&&<Panel title="Έλεγχος τραπεζικών καταθέσεων"><CityBankSubmissions/></Panel>}
    {active==='invoices'&&<CityMydataInvoices/>}
-   {active==='settings'&&<><a className="button button-outline" href="/quick-log">Quick Logs</a><OfficeSettings/><CitySettings/></>}
+   {active==='settings'&&<CitySettings/>}
    {['board','ideas','callbacks','to-do','calendar','home'].includes(active)&&<CityWork key={active} mode={active}/>}
    {active==='calendar'&&<CityFinanceOverview calendarOnly/>}
    {(active==='monthly'||active==='renewals')&&<CitySubscriptions key={active} mode={active}/>}

@@ -167,14 +167,14 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
       {page&&page.subscriptions.length>0&&<div className="scroll-x"><table>
         <thead><tr><th>Πελάτης και υπηρεσία</th><th>Χρέωση</th><th>Επόμενη πληρωμή</th><th>Λήξη υπηρεσίας</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
         <tbody>{page.subscriptions.map(s=><tr key={s.id}>
-          <td><b>{s.title}</b>
+          <td data-label="Πελάτης και υπηρεσία"><b>{s.title}</b>
             <details style={{whiteSpace:'normal',maxWidth:360}}><summary>Ανάλυση χρέωσης</summary>
             <p>{s.description||'Χωρίς περιγραφή'}</p><small>Ημέρες ειδοποιήσεων · {s.reminder_days.join(', ')}</small></details><small><Link href={'/clients/'+s.client_id}>{s.client_name}</Link></small>
             {(s.domain||s.provider)&&<small>{[s.domain,s.provider].filter(Boolean).join(' · ')}</small>}</td>
-          <td>{money(s.total_cents,s.currency)} / {s.billing_months} μ.
+          <td data-label="Χρέωση">{money(s.total_cents,s.currency)} / {s.billing_months} μ.
             {s.cost_cents!==null&&<small>Κόστος {money(s.cost_cents,s.currency)}</small>}</td>
-          <td>{s.kind==='recurring'&&s.expires_on&&s.next_due_on>s.expires_on?'—':dateLabel(s.next_due_on)}</td><td>{dateLabel(s.expires_on)}</td><td>{statusLabel(s)}</td>
-          <td><div className="city-client-actions">
+          <td data-label="Επόμενη πληρωμή">{s.kind==='recurring'&&s.expires_on&&s.next_due_on>s.expires_on?'—':dateLabel(s.next_due_on)}</td><td data-label="Λήξη υπηρεσίας">{dateLabel(s.expires_on)}</td><td data-label="Κατάσταση">{statusLabel(s)}</td>
+          <td data-label="Ενέργειες"><div className="city-client-actions">
             {s.last_document_id&&<a href={'/api/city/financial/documents/'+s.last_document_id} className={outline}>Προτιμολόγιο PDF</a>}
             {awaitingRenewal(s)&&<button type="button" className={outline} onClick={()=>{setCreate(false);setRenew(s);}}>Καταχώριση ανανέωσης</button>}
             {s.state==='cancelled'&&<button type="button" className={outline} disabled={busy} onClick={()=>{

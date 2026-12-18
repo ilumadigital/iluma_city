@@ -197,7 +197,10 @@ const upload = await fetch(first.payment_url+'/deposit',{
   method:'POST',headers:{origin},body:deposit,signal:AbortSignal.timeout(12000)
 });
 if (upload.status!==201) throw new Error('Deposit HTTP '+upload.status+' '+(await upload.text()).match(/<h1>.*?<\/h1>/)?.[0]);
-assert.match(await upload.text(),/Αναμονή επιβεβαίωσης/);
+const confirmationPage=await upload.text();
+assert.match(confirmationPage,/Αναμονή επιβεβαίωσης/);
+assert.match(confirmationPage,/Ευχαριστούμε/);
+assert.doesNotMatch(confirmationPage,/Επιστροφή στο αίτημα/);
 const pendingPage=await fetch(first.payment_url,{signal:AbortSignal.timeout(5000)});
 assert.equal(pendingPage.status,200);
 const pendingBody=await pendingPage.text();

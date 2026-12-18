@@ -100,6 +100,13 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
     {active==='home'&&!!badges['bank-transfers']&&<Link className="button button-outline" href="/bank-transfers">Καταθέσεις προς έλεγχο · {badges['bank-transfers']}</Link>}
     {children}
    </main>
+   <nav className="city-dock" aria-label="Γρήγορη πλοήγηση">
+    {(['home','leads','clients','to-do'] as const).map((slug,i)=>
+      <Link key={slug} href={'/'+slug} aria-current={active===slug?'page':undefined}>
+        <CitySymbol name={icons[slug]}/>{['Αρχική','Leads','Πελάτες','To Do'][i]}
+      </Link>)}
+    <button type="button" onClick={()=>menu.current?.showModal()}><CitySymbol name="menu"/>Μενού</button>
+   </nav>
   </div>
  </div>
 }

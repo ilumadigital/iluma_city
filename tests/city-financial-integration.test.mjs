@@ -229,6 +229,8 @@ try {
   const openReport=await inContext(db=>readReport(db,org,'remaining',2026,0,false));
   assert.equal(openReport.balances.find(row=>row.id===first.id).remaining,'58500');
   const annualReport=await inContext(db=>readReport(db,org,'year',2026,0,false));
+  const {annualLedger}=await import('../lib/city-annual-ledger.ts');
+  assert.deepEqual(await inContext(db=>annualLedger(db,org,2026),salesperson),[]);
   const {clientTimeline}=await import('../lib/city-financial-timeline.ts');
   const timeline=await inContext(db=>clientTimeline(db,org,created));
   assert.ok(timeline.some(r=>r.category==='request'&&r.remaining==='58500'));
@@ -243,7 +245,13 @@ try {
   assert.equal((await inContext(db=>costReport(db,org,2026))).costs.length,0);
   console.log('PASS client timeline and annual expense, reversal and role isolation');
   const {rows:[asOf]}=await inContext(db=>db.query("SELECT (now() AT TIME ZONE 'Europe/Athens')::date::text AS today"));
-  if(asOf.today>='2026-12-07')assert.equal(annualReport.months.find(row=>row.month===12).collections,'61500');
+  if(asOf.today>='2026-12-07'){
+    assert.equal(annualReport.months.find(row=>row.month===12).collections,'61500');
+    const [row]=await inContext(db=>annualLedger(db,org,2026));
+    assert.equal(row.bank,'61500');
+    assert.equal(row.nexi,'0');
+    assert.equal(row.movements.filter(m=>m.kind==='bank').length,2);
+  }
   assert.equal((await inContext(db=>readReport(db,org,'remaining',2026,0,false),salesperson)).balances.length,0);
   const reviewed=(await inContext(db=>listBankSubmissions(db,org,0))).submissions.find(row=>row.id===pending.id);
   assert.ok(reviewed.receipt_id);

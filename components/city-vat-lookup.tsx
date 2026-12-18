@@ -27,7 +27,7 @@ export function CityRegistryDetails({ result }: { result: VatLookupResult }) {
     ['Κατάσταση επιχείρησης', result.companyStatus], ['Ημερομηνία σύστασης', result.incorporatedAt],
     ['Κύριος ΚΑΔ', result.registeredActivity], ['Email', result.email], ['Τηλέφωνο', result.phone], ['Ιστότοπος', result.website]
   ].filter(([, value]) => value);
-  return <><dl>{fields.map(([label, value]) => <div key={label}>
+  return <><dl className="registry-grid">{fields.map(([label, value]) => <div key={label}>
     <dt><b>{label}</b></dt><dd>{value}</dd>
   </div>)}</dl>{result.verification==='official_api'&&<p><small>Πηγή: <a href="https://opendata.businessportal.gr/" target="_blank" rel="noreferrer">ΓΕΜΗ Open Data</a> (ODC-BY-1.0)</small></p>}{result.verification === 'publicity_copy' && result.sourceUrl &&
     <p><a href={result.sourceUrl} rel="noreferrer" target="_blank">Καρτέλα στη Δημοσιότητα ΓΕΜΗ</a>

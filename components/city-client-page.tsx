@@ -50,7 +50,7 @@ function Identity({profile}:{profile:ClientProfile}) {
     ['Συνδεδεμένα leads',leads.map(lead=>lead.company_name).join(', ')],['Σημειώσεις',client.notes]
   ];
   return <>
-    <dl>{fields.filter(([,value])=>value).map(([label,value])=><div key={label} style={{marginBottom:10}}>
+    <dl className="registry-grid">{fields.filter(([,value])=>value).map(([label,value])=><div key={label} style={{marginBottom:10}}>
       <dt><strong>{label}</strong></dt><dd style={{margin:0,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{value}</dd>
     </div>)}</dl>
     {client.registry_data&&<details><summary>{client.registry_source==='gemi'?'Στοιχεία ΓΕΜΗ':'Στοιχεία VIES'}</summary>

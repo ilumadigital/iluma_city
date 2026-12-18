@@ -88,9 +88,9 @@ export function CityReceiptImport({receipts,buyers,onImported}:{
           <tbody>{results.map(result=>{
             const row=rowByLine.get(result.line);
             return <tr key={result.line}>
-              <td>{result.line}</td><td>{row?.mark??'—'}</td><td>{(row&&buyers.get(row.mark))??'—'}</td>
-              <td>{row?.amount??'—'}</td><td>{row?.receivedOn??'—'}</td>
-              <td><b>{labels[result.status]}</b> · {result.message}</td>
+              <td data-label="Γραμμή">{result.line}</td><td data-label="ΜΑΡΚ">{row?.mark??'—'}</td><td data-label="Πελάτης CITY">{(row&&buyers.get(row.mark))??'—'}</td>
+              <td data-label="Ποσό">{row?.amount??'—'}</td><td data-label="Ημερομηνία">{row?.receivedOn??'—'}</td>
+              <td data-label="Κατάσταση"><b>{labels[result.status]}</b> · {result.message}</td>
             </tr>;
           })}</tbody>
         </table>

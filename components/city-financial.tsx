@@ -416,7 +416,7 @@ export function CityFinancial({client}:{client?:Customer}) {
           <div key={label}><dt>{label}</dt><dd>{euro(amount,totals.currency)}</dd></div>)}
       </dl>)}
       {data.agreements.length===0&&<p>Δεν υπάρχουν οικονομικές συμφωνίες.</p>}
-      <button className="button button-outline" onClick={()=>toggleArchive(!archive)}>{archive?'Επιστροφή στις συμφωνίες':'Αρχείο demo'}</button>
+      <button className="button button-outline" onClick={()=>toggleArchive(!archive)}>{archive?'Επιστροφή στις συμφωνίες':'Αρχείο συμφωνιών'}</button>
       {data.agreements.filter(a=>!!a.archived===archive).map(agreement=><article id={'agreement-'+agreement.id} ref={node=>{if(node&&location.hash==='#'+node.id)node.scrollIntoView()}} className="city-financial-agreement" key={agreement.id}>
         <h3>{agreement.title}</h3>
         <p>{!client&&<><Link href={'/clients/'+agreement.client_id}>{agreement.client_name}</Link> · </>}
@@ -426,7 +426,7 @@ export function CityFinancial({client}:{client?:Customer}) {
         {agreement.contract_url&&<a href={agreement.contract_url} target="_blank" rel="noreferrer"> · Συμφωνητικό</a>}
         {agreement.project&&<Link href={'/board?find='+encodeURIComponent(agreement.project)}> · Έργο {agreement.project}</Link>}
         {agreement.settlement&&<p role="status">Εκκρεμεί διακανονισμός · {agreement.settlement}</p>}
-        {client&&<button className="button button-outline" type="button" onClick={async()=>{if(confirm(archive?'Επαναφορά της συμφωνίας;':'Απόκρυψη από τις συμφωνίες και τα υπόλοιπα; Διατηρούνται '+agreement.draft_plan.length+' δόσεις, προσφορά, έργο και ιστορικό. Δεν ακυρώνονται εξωτερικές πράξεις.'))try{await office('archive',{id:agreement.id,hide:!archive});refresh()}catch(e){setError(String(e))}}}>{archive?'Επαναφορά':'Αρχειοθέτηση demo'}</button>}
+        {client&&<button className="button button-outline" type="button" onClick={async()=>{if(confirm(archive?'Επαναφορά της συμφωνίας;':'Απόκρυψη από τις συμφωνίες και τα υπόλοιπα; Διατηρούνται '+agreement.draft_plan.length+' δόσεις, προσφορά, έργο και ιστορικό. Δεν ακυρώνονται εξωτερικές πράξεις.'))try{await office('archive',{id:agreement.id,hide:!archive});refresh()}catch(e){setError(String(e))}}}>{archive?'Επαναφορά':'Αρχειοθέτηση'}</button>}
         <details open={!!client}><summary>Προεπισκόπηση · ΦΠΑ {euro(agreement.vat_cents,agreement.currency)}</summary>
         {(!agreement.finalized_at||agreement.settlement)&&agreement.draft_plan.map((d,i)=><p key={i}>{d.label} · {euro(d.amountCents,agreement.currency)}</p>)}
         {agreement.description&&<p>{agreement.description}</p>}
@@ -434,14 +434,14 @@ export function CityFinancial({client}:{client?:Customer}) {
         {agreement.finalized_at&&!agreement.settlement?<div className="scroll-x"><table>
           <thead><tr><th>Δόση</th><th>Λήξη</th><th>Ποσό</th><th>Υπόλοιπο</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
           <tbody>{data.receivables.filter(row=>row.agreement_id===agreement.id).map(row=><tr key={row.id}>
-            <td><b>{row.label}</b>{row.movements&&<small>{row.movements}</small>}{row.milestone&&<small>{row.milestone}</small>}</td>
-            <td>{dateLabel(row.due_on)}{row.issued_on&&<small>Έναρξη {dateLabel(row.issued_on)}</small>}{row.activate_on&&!row.request_id&&<small>Παλαιά ημερομηνία · χειροκίνητα {dateLabel(row.activate_on)}</small>}</td>
-            <td>{euro(row.amount_cents,agreement.currency)}</td><td>{euro(String(remaining(row)),agreement.currency)}</td>
-            <td>{row.held?'Επισφαλές · εκτός πρόβλεψης':agreementStatus(row)}{row.email_status&&<small>{emailStatus[row.email_status]}</small>}</td>
-            <td>{client&&!archive&&<ActionBar>
+            <td data-label="Δόση"><b>{row.label}</b>{row.movements&&<small>{row.movements}</small>}{row.milestone&&<small>{row.milestone}</small>}</td>
+            <td data-label="Λήξη">{dateLabel(row.due_on)}{row.issued_on&&<small>Έναρξη {dateLabel(row.issued_on)}</small>}{row.activate_on&&!row.request_id&&<small>Παλαιά ημερομηνία · χειροκίνητα {dateLabel(row.activate_on)}</small>}</td>
+            <td data-label="Ποσό">{euro(row.amount_cents,agreement.currency)}</td><td data-label="Υπόλοιπο">{euro(String(remaining(row)),agreement.currency)}</td>
+            <td data-label="Κατάσταση">{row.held?'Επισφαλές · εκτός πρόβλεψης':agreementStatus(row)}{row.email_status&&<small>{emailStatus[row.email_status]}</small>}</td>
+            <td data-label="Ενέργειες">{client&&!archive&&<details className="installment-actions"><summary>Ενέργειες δόσης</summary><ActionBar>
               {row.payment_url&&row.request_id&&!row.held&&remaining(row)>BigInt(0)&&<Sms kind="payment" phone={agreement.phone} title={agreement.title+' · '+row.label} link={row.payment_url} id={row.request_id}/>}
-              {row.payment_url&&<a className="button button-outline" href={row.payment_url} target="_blank" rel="noreferrer">Σύνδεσμος πληρωμής</a>}
-              {data.publicLinks&&!row.held&&row.request_id&&<button type="button" className="button button-outline" disabled={busy}
+              {row.payment_url&&remaining(row)>BigInt(0)&&<a className="button button-outline" href={row.payment_url} target="_blank" rel="noreferrer">Σύνδεσμος πληρωμής</a>}
+              {data.publicLinks&&!row.held&&row.request_id&&remaining(row)>BigInt(0)&&<button type="button" className="button button-outline" disabled={busy}
                 onClick={()=>void save({action:'change_link',clientId:agreement.client_id,receivableId:row.id,
                   intent:row.payment_url?'revoke':'renew'})}>{row.payment_url?'Ανάκληση συνδέσμου':'Επανέκδοση συνδέσμου'}</button>}
               {row.document_id&&<a className="button button-outline" href={'/api/city/financial/documents/'+row.document_id}>Προτιμολόγιο PDF</a>}
@@ -457,7 +457,7 @@ export function CityFinancial({client}:{client?:Customer}) {
               {!row.request_id&&remaining(row)>BigInt(0)&&<button type="button" className="button button-outline" disabled={busy} onClick={()=>void save({action:'activate',noEmail:true,clientId:agreement.client_id,receivableId:row.id})}>Ενεργοποίηση χωρίς email · SMS χωριστά</button>}
               {remaining(row)>BigInt(0)&&<button className="button button-outline" type="button" disabled={busy}
                 onClick={()=>editReceipt({kind:'collect',target:row,agreement})}>Είσπραξη</button>}
-            </ActionBar>}</td>
+            </ActionBar></details>}</td>
           </tr>)}</tbody>
         </table></div>:client&&!archive&&<button className="button button-outline" type="button" onClick={()=>editAgreement(agreement)}>{agreement.settlement?'Απόφαση διακανονισμού':'Επεξεργασία πρόχειρου'}</button>}</details>
       </article>)}
@@ -467,10 +467,10 @@ export function CityFinancial({client}:{client?:Customer}) {
         <h3>Πρόσφατες εισπράξεις συμφωνιών και προκαταβολές</h3>
         <div className="scroll-x"><table><thead><tr><th>Ημερομηνία</th><th>Τρόπος</th><th>Ποσό</th><th>Ακατανέμητο</th><th>Ενέργειες</th></tr></thead>
           <tbody>{data.payments.map(payment=><tr key={payment.id}>
-            <td>{dateLabel(payment.received_on)}</td><td>{methods[payment.method]}{payment.reference&&<small>{payment.reference}</small>}</td>
-            <td>{payment.reversed_payment_id?'−':''}{euro(payment.amount_cents,payment.currency)}</td>
-            <td>{payment.reversed||payment.reversed_payment_id?'Αντιλογισμός':euro(String(credit(payment)),payment.currency)}</td>
-            <td><ActionBar>
+            <td data-label="Ημερομηνία">{dateLabel(payment.received_on)}</td><td data-label="Τρόπος">{methods[payment.method]}{payment.reference&&<small>{payment.reference}</small>}</td>
+            <td data-label="Ποσό">{payment.reversed_payment_id?'−':''}{euro(payment.amount_cents,payment.currency)}</td>
+            <td data-label="Ακατανέμητο">{payment.reversed||payment.reversed_payment_id?'Αντιλογισμός':euro(String(credit(payment)),payment.currency)}</td>
+            <td data-label="Ενέργειες"><ActionBar>
               {payment.document_id&&<a className="button button-outline" href={'/api/city/financial/documents/'+payment.document_id}>Απόδειξη PDF</a>}
               {payment.email_status&&<small>{emailStatus[payment.email_status]}</small>}
               {!payment.reversed&&!payment.reversed_payment_id&&<>

@@ -1,4 +1,5 @@
 'use client';
+import {CityEditor} from './city-editor';
 
 import {LeadCsv} from './city-lead-csv';
 import Link from 'next/link';
@@ -226,9 +227,9 @@ export function CityLeads() {
   return <>
     <div className="metrics four">
       <div className="metric"><span className="eyebrow">LEADS</span><strong>{counts?.total??"—"}</strong><small>Σε όλες τις σελίδες της επιλογής</small></div>
-      <div className="metric"><span className="eyebrow">TO CALL</span><strong>{counts?.to_call??"—"}</strong></div>
-      <div className="metric"><span className="eyebrow">RETRY</span><strong>{counts?.retry??"—"}</strong></div>
-      <div className="metric"><span className="eyebrow">BOOKED</span><strong>{counts?.booked??"—"}</strong></div>
+      <div className="metric"><span className="eyebrow">Για κλήση</span><strong>{counts?.to_call??"—"}</strong></div>
+      <div className="metric"><span className="eyebrow">Επανάκληση</span><strong>{counts?.retry??"—"}</strong></div>
+      <div className="metric"><span className="eyebrow">Ραντεβού</span><strong>{counts?.booked??"—"}</strong></div>
     </div>
     <section className="panel">
       <header><h2>Επαφές πωλήσεων</h2><p>Για υπάρχοντα πελάτη, επίλεξε σύνδεση του lead από το πελατολόγιο.</p></header>
@@ -239,23 +240,24 @@ export function CityLeads() {
         <button className="button button-outline" disabled={!offset||loading} onClick={()=>page(offset-100)}>Προηγούμενα</button>
         <span>Σελίδα {offset/100+1} από {Math.max(1,Math.ceil((counts?.total||0)/100))}</span><button className="button button-outline" disabled={!more||loading} onClick={()=>page(offset+100)}>Επόμενα</button></div>
         <LeadCsv reload={load}/>
-        <button className="button button-green" type="button" onClick={() => setEditing(v => !v)}>{editing ? 'Ακύρωση' : '+ Νέο Lead'}</button>
-        {editing && <form onSubmit={submit} style={{ display:'grid',gap:12,marginTop:18,maxWidth:520 }}>
+        <button className="button button-green" type="button" data-new-record onClick={() => {setError('');setEditing(true)}}>{editing ? 'Ακύρωση' : '+ Νέο Lead'}</button>
+        {editing && <CityEditor title="Νέο Lead" busy={saving} error={error} dismiss={()=>setEditing(false)}>
+        <form onSubmit={submit}>
           <label>Επιχείρηση *<input required maxLength={200} value={form.company_name} onChange={e => { retryKey.current=null;setForm(f=>({...f, company_name:e.target.value})); }} placeholder="Επωνυμία επιχείρησης" /></label>
           <label>Πόλη<input maxLength={120} value={form.city} onChange={e => { retryKey.current=null;setForm(f=>({...f,city:e.target.value})); }} /></label>
           <label>Τηλέφωνο<input maxLength={60} value={form.phone} onChange={e => { retryKey.current=null;setForm(f=>({...f,phone:e.target.value})); }} /></label>
           <label>Πηγή<input maxLength={120} value={form.source} onChange={e => { retryKey.current=null;setForm(f=>({...f,source:e.target.value})); }} /></label>
           <button className="button button-green" type="submit" disabled={saving}>{saving?'Αποθήκευση…':'Αποθήκευση Lead'}</button>
-        </form>}
+        </form></CityEditor>}
         {saved && <p role="status">{saved}</p>}
         {error && <p role="alert">{error} <button type="button" onClick={() => void load()}>Επανάληψη</button></p>}
         {loading ? <p>Φόρτωση…</p> : <div className="scroll-x" style={{marginTop:18}}>
-          <table><thead><tr><th>Επιχείρηση</th><th>Πόλη</th><th>Τηλέφωνο</th><th>Πηγή</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
+          <table className="lead-grid"><thead><tr><th>Επιχείρηση</th><th>Πόλη</th><th>Τηλέφωνο</th><th>Πηγή</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
           <tbody>{items.length ? items.map(lead => <Fragment key={lead.id}><tr>
-            <td><b>{lead.company_name}</b><small>{new Date(lead.created_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</small> {lead.last_contact&&<small>Τελευταία επικοινωνία · {new Date(lead.last_contact).toLocaleString('el-GR',{timeZone:'Europe/Athens'})}</small>}
+            <td data-label="Επιχείρηση"><b>{lead.company_name}</b><small>{new Date(lead.created_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</small> {lead.last_contact&&<small>Τελευταία επικοινωνία · {new Date(lead.last_contact).toLocaleString('el-GR',{timeZone:'Europe/Athens'})}</small>}
             {lead.next_callback&&<small>Επανάκληση · {lead.next_callback.slice(0,10).split('-').reverse().join('/')} {lead.next_callback.slice(11)}</small>}
-            {lead.website_details&&<WebsiteLeadDetails details={lead.website_details}/>}</td><td>{lead.city||'—'}</td><td>{lead.phone||'—'}</td>
-            <td>{lead.source||'—'}</td><td>
+            {lead.website_details&&<WebsiteLeadDetails details={lead.website_details}/>}</td><td data-label="Πόλη">{lead.city||'—'}</td><td data-label="Τηλέφωνο">{lead.phone?<a href={'tel:'+lead.phone}>{lead.phone}</a>:'—'}</td>
+            <td data-label="Πηγή">{lead.source||'—'}</td><td data-label="Κατάσταση">
               <select aria-label={'Κατάσταση για ' + lead.company_name}
                 value={lead.status} disabled={changing !== null || savingDetails !== null}
                 onChange={event => void changeStatus(lead, event.target.value as Lead['status'])}
@@ -265,9 +267,9 @@ export function CityLeads() {
                 )}
               </select>
             </td>
-            <td>
+            <td data-label="Ενέργειες">
               <div className="city-client-actions">
-                <Link className="button button-outline" href={'/quick-log?lead='+lead.id}>Quick Log</Link>
+                <Link className="button button-green" href={'/quick-log?lead='+lead.id}>Quick Log</Link>
                 {lead.client_id?<Link className="button button-outline" href={'/clients/'+lead.client_id+'?view=projects'}>Καρτέλα και έργα</Link>:
                   <button type="button" className="button button-outline" disabled={savingDetails!==null||changing!==null} onClick={()=>void convert(lead)}>Μετατροπή σε πελάτη</button>}
                 <button className="button button-outline" type="button"
@@ -281,10 +283,10 @@ export function CityLeads() {
               </div>
             </td>
           </tr>
-          {editingLeadId === lead.id && <tr><td colSpan={6}>
+          {editingLeadId === lead.id && <tr className="editor-row"><td colSpan={6}><CityEditor title="Επεξεργασία Lead" busy={savingDetails!==null} error={error} dismiss={()=>setEditingLeadId(null)}>
             <form onSubmit={event => void saveLeadDetails(event, lead)}
               style={{display:'grid',gap:10,maxWidth:520,padding:'12px 0'}}>
-              <strong>Επεξεργασία Lead</strong>
+
               <label>Επιχείρηση *<input required maxLength={200} value={editForm.company_name}
                 onChange={event => setEditForm(f=>({...f,company_name:event.target.value}))}/></label>
               <label>Πόλη<input maxLength={120} value={editForm.city}
@@ -300,7 +302,7 @@ export function CityLeads() {
                 <button type="button" className="button button-outline" disabled={savingDetails!==null}
                   onClick={() => setEditingLeadId(null)}>Ακύρωση</button>
               </div>
-            </form>
+            </form></CityEditor>
           </td></tr>}
           </Fragment>) : <tr><td colSpan={6}>Δεν υπάρχουν Leads ακόμη.</td></tr>}</tbody></table>
         </div>}
