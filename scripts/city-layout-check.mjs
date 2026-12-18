@@ -57,6 +57,7 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
    ['team',origin+'/settings','button[data-section="team"]'],
    ['join',origin+'/join','.city-auth-card'],
    ['payment',payment,'.amount-panel'],
+   ['agreements',origin+'/projects','.city-financial > .city-client-actions > button'],
    ['proposals',origin+'/proposals','.offer-workspace button'],
    ['offer',offer,'.offer-details input[name=confirm]']
   ];
@@ -69,7 +70,15 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
     if(ready)break;
    }
    assert.ok(ready,name+' did not render');
-   if(name==='proposals') await evaluate("document.querySelector('.offer-workspace button').click()");
+   const entry=name==='proposals'||name==='agreements';
+   if(entry){
+     await evaluate('document.querySelector('+JSON.stringify(selector)+').click()');
+     for(let i=0;i<30;i++){
+       if(await evaluate("!!document.querySelector('dialog.city-entry:modal')"))break;
+       await delay(100);
+     }
+     assert.ok(await evaluate("document.querySelectorAll('dialog.city-entry:modal .entry-steps li').length===3"),name+' wizard');
+   }
    if(name==='invoices') await evaluate("document.querySelector('.city-sync-panel').open=true");
    if(name==='team'){
      await evaluate("document.querySelector('button[data-section=team]').click()");
@@ -88,6 +97,7 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
     const result=await evaluate("(async()=>{await document.fonts.ready;await new Promise(r=>setTimeout(r,90));return [innerWidth,document.documentElement.scrollWidth,document.querySelectorAll('.city-dash .city-kpi').length]})()");
     assert.equal(result[0],width);
     assert.ok(result[1]<=width+1,name+' overflow at '+width+'px, rendered '+result[1]+'px');
+    if(entry) assert.ok(await evaluate("((d)=>d.scrollWidth<=d.clientWidth+1)(document.querySelector('dialog.city-entry .entry-body'))"),name+' popup overflow '+width);
     if(name==='offer'){
       assert.ok(await evaluate("document.querySelector('.offer-confirm input').getBoundingClientRect().width===22"));
       assert.ok(await evaluate("document.querySelector('.offer-details dt').getBoundingClientRect().right<=document.querySelector('.offer-details dd').getBoundingClientRect().left"));
@@ -96,6 +106,11 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
       assert.equal(result[2],3);
       assert.ok(await evaluate("((d)=>d.scrollWidth<=d.clientWidth+1)(document.querySelector('.city-alert-panel'))"));
     }
+   }
+   if(entry){
+     await evaluate("document.querySelector('dialog.city-entry .entry-heading button').click()");
+     await delay(120);
+     assert.ok(await evaluate("!document.querySelector('dialog.city-entry[open]')"));
    }
    console.log('PASS Chrome layout',name,'360/390/768/1024/1440');
   }

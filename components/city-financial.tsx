@@ -1,5 +1,6 @@
 'use client';
 
+import {EntryDialog} from './city-entry-dialog';
 import {office,Sms} from './city-office';
 import {receiptCents} from '@/lib/city-receipt-amounts';
 import Link from 'next/link';
@@ -58,7 +59,8 @@ export function CustomerPicker({chosen,onChoose}:{chosen:Customer|null;onChoose:
   </div>;
 }
 
-function AgreementForm({client,draft,save,onClose,busy}:{
+function AgreementForm({client,draft,save,onClose,busy,issue}:{
+  issue:string;
   client:Customer|null;draft:FinancialAgreement|null;save:Save;onClose:()=>void;busy:boolean;
 }) {
   const [step,go]=useState(1);
@@ -141,9 +143,9 @@ function AgreementForm({client,draft,save,onClose,busy}:{
     if (await save({...formPayload(event.currentTarget),action:'save',
       intent:submitter instanceof HTMLButtonElement&&submitter.value==='finalize'?'finalize':'draft'})) onClose();
   }
-  return <form className={warn?'checked-agreement':''} onInvalid={()=>flag(true)} ref={agreementForm} onSubmit={submit}>
-    <h3>{draft?.settlement?'Απόφαση διακανονισμού':draft?'Επεξεργασία πρόχειρου':'Νέα οικονομική συμφωνία'}</h3>
-    <p>Βήμα {step} από 3 · Στοιχεία → Ποσά και δόσεις → Έλεγχος</p>
+  return <EntryDialog title={draft?.settlement?'Απόφαση διακανονισμού':draft?'Επεξεργασία πρόχειρου':'Νέα οικονομική συμφωνία'}
+    steps={['Στοιχεία','Ποσά και δόσεις','Έλεγχος']} step={step-1} busy={busy||previewBusy} close={onClose}>
+    <form className={warn?'checked-agreement':''} onInvalid={()=>flag(true)} ref={agreementForm} onSubmit={submit}>
     {warn&&!selected&&<p role="alert" style={{color:'#bf3030'}}>Επίλεξε πελάτη.</p>}
     <div hidden={step!==1}>
     {!client&&!draft&&<CustomerPicker chosen={selected} onChoose={setSelected}/>}
@@ -195,9 +197,6 @@ function AgreementForm({client,draft,save,onClose,busy}:{
       </fieldset>)}
       <button type="button" className="button button-outline" disabled={plan.length>=100} onClick={add}>Προσθήκη δόσης</button>
     </fieldset>
-    {step<3&&<ActionBar><button className="button button-green" type="button" onClick={nextStep}>Συνέχεια</button>
-    <button className="button button-outline" type="button" onClick={onClose}>Κλείσιμο</button></ActionBar>}
-    {step>1&&<button className="button button-outline" type="button" onClick={()=>{flag(false);go(step-1)}}>Πίσω</button>}
     {step===2&&<p>Οι ημερομηνίες είναι προαιρετικές. Μόνο η πρώτη απαίτηση ενεργοποιείται με την οριστικοποίηση.</p>}
     {step===2&&warn&&!preview&&<p role="alert" style={{color:'#b03030'}}>{error||'Συμπλήρωσε συνολικό ποσό και έλεγξε τις δόσεις.'}</p>}
     <div hidden={step!==3}>
@@ -222,11 +221,16 @@ function AgreementForm({client,draft,save,onClose,busy}:{
         onClick={()=>void previewOutput('pdf')}>Προεπισκόπηση PDF</button>
       <button className="button button-outline" type="button" disabled={busy||previewBusy||!selected||!preview}
         onClick={()=>void previewOutput('email')}>Προεπισκόπηση email</button>
+    </ActionBar>
+    </div>
+    {issue&&<p role="alert">{issue}</p>}
+    <div className="entry-actions">
+    {step>1&&<button className="button button-outline" type="button" disabled={busy||previewBusy} onClick={()=>{flag(false);go(step-1)}}>Πίσω</button>}
+    {step<3?<button className="button button-green" type="button" onClick={nextStep}>Συνέχεια</button>:<>
       <button className="button button-outline" type="submit" value="draft" hidden={!!draft?.finalized_at} disabled={busy||previewBusy||!selected||!preview}>Αποθήκευση πρόχειρου</button>
       <button className="button button-green" type="submit" value="finalize" disabled={!!draft?.settlement&&!resolution||busy||previewBusy||!selected||!preview}>Οριστικοποίηση και δημιουργία αιτήματος</button>
-      <button className="button button-outline" type="button" onClick={onClose}>Κλείσιμο</button>
-    </ActionBar>
-  </div></form>;
+    </>}
+    </div></form></EntryDialog>;
 }
 
 type ReceiptAction = {kind:'collect';target?:FinancialReceivable;agreement?:FinancialAgreement}
@@ -382,8 +386,7 @@ export function CityFinancial({client}:{client?:Customer}) {
   }
   function editAgreement(draft:FinancialAgreement|null) {
     setReceipt(null);
-    setForm({draft});
-    section.current?.scrollIntoView({block:'start'});
+    setError('');setForm({draft});
   }
   function editReceipt(action:ReceiptAction) {
     setForm(null);
@@ -400,7 +403,7 @@ export function CityFinancial({client}:{client?:Customer}) {
         <button type="button" className="button button-green" onClick={()=>editAgreement(null)}>Νέα συμφωνία</button>
         {client&&<button type="button" className="button button-outline" onClick={()=>editReceipt({kind:'collect'})}>Νέα είσπραξη</button>}
       </ActionBar>
-      {form&&<AgreementForm key={form.draft?.id??'new'} client={client??null} draft={form.draft} save={save} busy={busy} onClose={()=>setForm(null)}/>}
+      {form&&<AgreementForm issue={error} key={form.draft?.id??'new'} client={client??null} draft={form.draft} save={save} busy={busy} onClose={()=>setForm(null)}/>}
       {receipt&&(client||receipt.kind==='collect'&&receipt.agreement)&&<ReceiptForm key={receipt.kind==='collect'?receipt.target?.id??'new':receipt.kind+receipt.payment.id}
         action={receipt} client={client??(
           receipt.kind==='collect'&&receipt.agreement
