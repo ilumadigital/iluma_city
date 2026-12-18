@@ -3,7 +3,7 @@ import { getVerifiedCityUserId } from '@/lib/city-session';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 import { FinancialInputError, financialId } from '@/lib/city-financial-fields';
 import { financialDeliveryConfig, sendFinancialEmail } from '@/lib/city-financial-mail';
-import { escapeHtml } from '@/lib/city-payment-links';
+import { defaultMail,mailFor } from '@/lib/city-offer-options';
 import { controlState } from '@/lib/city-automation';
 import { listProposals, addProposal } from '@/lib/city-proposals';
 export const runtime = 'nodejs';
@@ -30,7 +30,7 @@ async function handle(req: NextRequest, write: boolean) {
       if (!canSend || delivery?.mode !== 'live')
         throw new CityAccessError(409, 'Η αποστολή email δεν είναι ενεργή.');
       const id = financialId(input.id);
-      const { org, link, email } = await withCityTenant(actor, tenant, 'finance', async (db, org, role) => {
+      const { org, mail, email } = await withCityTenant(actor, tenant, 'finance', async (db, org, role) => {
         if (!['owner', 'admin'].includes(role)) throw new CityAccessError(403, 'Απαιτείται διαχειριστής.');
         if ((await controlState(db, org)).paused)
           throw new CityAccessError(409, 'Οι αποστολές είναι σε παύση.');
@@ -49,11 +49,8 @@ async function handle(req: NextRequest, write: boolean) {
         );
         if (!reserved.rowCount)
           throw new CityAccessError(409, 'Η αποστολή έχει ήδη ζητηθεί ή η προσφορά έκλεισε.');
-        return { org, link: offer.link, email: offer.email };
+        return {org,mail:mailFor({...offer,link:offer.link},input.template??defaultMail),email:offer.email};
       });
-      const text =
-        'Καλησπέρα σας,\n\nΜπορείτε να διαβάσετε την προσφορά της ILUMA και να απαντήσετε στον προσωπικό σύνδεσμο που ακολουθεί.\n' +
-        link;
       const result = await sendFinancialEmail(
         org,
         {
@@ -63,12 +60,7 @@ async function handle(req: NextRequest, write: boolean) {
           envelope: {
             from: delivery.from,
             to: [email],
-            subject: 'Η προσφορά σας από την ILUMA',
-            text,
-            html:
-              '<p>Καλησπέρα σας,</p><p>Μπορείτε να διαβάσετε την προσφορά και να απαντήσετε μέσω του προσωπικού σας συνδέσμου.</p><a href="' +
-              escapeHtml(link) +
-              '">Προβολή προσφοράς ILUMA</a>',
+            ...mail,
           },
         },
         delivery.apiKey,
@@ -90,6 +82,8 @@ async function handle(req: NextRequest, write: boolean) {
           if (!write)
             return {
               offers: await listProposals(db, org),
+              admin:['owner','admin'].includes(role),
+              template:(await db.query('SELECT template FROM city_crm.office_settings WHERE organization_id=$1',[org])).rows[0]?.template??defaultMail,
               canSend: canSend && ['owner', 'admin'].includes(role) && !(await controlState(db, org)).paused,
             };
           if (input?.action === 'withdraw') {

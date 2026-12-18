@@ -30,7 +30,7 @@ export async function listWork(
     [org, actor],
   );
   const { rows: items } = await db.query<WorkItem>(
-    `SELECT w.*,to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI') AS due_at,
+    `SELECT w.*,EXISTS(SELECT 1 FROM city_crm.project_agreements j JOIN city_crm.proposals p ON p.organization_id=j.organization_id AND p.agreement_id=j.agreement_id WHERE j.organization_id=w.organization_id AND j.card_id=w.id AND j.released_at IS NULL AND p.state='accepted') AS accepted,to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI') AS due_at,
   c.name AS client_name,l.company_name,l.phone,mc.card_id,b.title AS card_title,b.archived AS card_archived,b.stage AS card_stage
   FROM city_crm.work_items w
   LEFT JOIN city_crm.meeting_cards mc ON mc.organization_id=w.organization_id AND mc.meeting_id=w.id

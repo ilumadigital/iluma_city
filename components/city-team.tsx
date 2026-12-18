@@ -302,7 +302,7 @@ export function CityInbox() {
   }, [only, rev]);
   async function seen(ids: string[]) {
     try {
-      await request({ action: 'seen', ids });
+      await request({ action: 'seen', ids });window.dispatchEvent(new Event('city-refresh'));
       tick((n) => n + 1);
     } catch {
       fail('Δεν αποθηκεύτηκε η αλλαγή.');
@@ -363,7 +363,7 @@ export function CityInbox() {
               <Link
                 href={
                   x.path +
-                  (['/projects', '/settings'].includes(x.path) ? '' : '?find=' + encodeURIComponent(x.title))
+                  (x.path.includes('#')||['/projects', '/settings'].includes(x.path) ? '' : '?find=' + encodeURIComponent(x.title))
                 }
                 onClick={() => modal.current?.close()}
               >

@@ -7,8 +7,8 @@ import { authClient } from '@/lib/auth-client';
 import { CityMark,CitySymbol,type SymbolName } from './city-symbol';
 
 const groups={Overview:'Χώρος εργασίας',Sales:'Πελατολόγιο',Operations:'Οργάνωση',Finance:'Οικονομικά',System:'Σύστημα'};
-const labels:Partial<Record<ModuleSlug,string>>={home:'Επισκόπηση',clients:'Πελάτες',calendar:'Ημερολόγιο',monthly:'Συνδρομές',renewals:'Ανανεώσεις',invoices:'Παραστατικά myDATA',projects:'Έργα και προσφορές',remaining:'Υπόλοιπα',year:'Ετήσια εικόνα',callbacks:'Επικοινωνίες'};
-const icons:Record<ModuleSlug,SymbolName>={home:'layout-dashboard',clients:'users',leads:'contact-round',calendar:'calendar-days',monthly:'repeat',renewals:'refresh-cw',invoices:'receipt-text',projects:'files',remaining:'wallet',year:'calendar-days',callbacks:'circle-user-round','bank-transfers':'landmark',settings:'settings',board:'layout-dashboard',ideas:'file-text','quick-log':'notebook-pen','to-do':'circle-check'};
+const labels:Partial<Record<ModuleSlug,string>>={home:'Επισκόπηση',clients:'Πελάτες',calendar:'Ημερολόγιο',monthly:'Συνδρομές',renewals:'Ανανεώσεις',invoices:'Παραστατικά myDATA',projects:'Συμφωνίες',board:'Έργα · Board',remaining:'Υπόλοιπα',year:'Ετήσια εικόνα',callbacks:'Επικοινωνίες'};
+const icons:Record<ModuleSlug,SymbolName>={home:'layout-dashboard',clients:'users',leads:'contact-round',calendar:'calendar-days',monthly:'repeat',renewals:'refresh-cw',invoices:'receipt-text',proposals:'file-text',projects:'files',remaining:'wallet',year:'calendar-days',callbacks:'circle-user-round','bank-transfers':'landmark',settings:'settings',board:'layout-dashboard',ideas:'file-text','quick-log':'notebook-pen','to-do':'circle-check'};
 const label=(m:typeof modules[number])=>labels[m.slug]||m.label;
 const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 type Hit={name:string;id:string;kind:string};
@@ -55,6 +55,9 @@ function Finder(){
  </>
 }
 export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:boolean;client:boolean;children:ReactNode}){
+ const [badges,badge]=useState<Record<string,number>>({});
+ useEffect(()=>{let alive=true;async function refresh(){try{const r=await fetch('/api/city/office?view=counts',{cache:'no-store'});if(r.ok){const info=await r.json();if(alive)badge(info)}}catch{}}
+ void refresh();const timer=setInterval(refresh,45000);window.addEventListener('city-refresh',refresh);return()=>{alive=false;clearInterval(timer);window.removeEventListener('city-refresh',refresh)}},[active]);
  const [dark,setDark]=useState(false);
  const menu=useRef<HTMLDialogElement>(null);
  const current=modules.find(m=>m.slug===active)!;
@@ -64,7 +67,7 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
   <Link href="/home" className="identity" onClick={()=>menu.current?.close()}><CityMark/><b>CITY</b></Link>
   <div className="sidebar-nav">{Object.entries(groups).map(([group,title])=><nav key={group} aria-label={title}>
    <div className="nav-heading">{title}</div>
-   {modules.filter(m=>m.group===group).map(m=><Link key={m.slug} onClick={()=>menu.current?.close()} href={'/'+m.slug} aria-current={active===m.slug?'page':undefined} className={'nav-link'+(active===m.slug?' selected':'')}><CitySymbol name={icons[m.slug]}/>{label(m)}</Link>)}
+   {modules.filter(m=>m.slug!=='quick-log'&&m.group===group).map(m=><Link key={m.slug} onClick={()=>menu.current?.close()} href={'/'+m.slug} aria-current={active===m.slug?'page':undefined} className={'nav-link'+(active===m.slug?' selected':'')}><CitySymbol name={icons[m.slug]}/>{label(m)} {badges[m.slug]>0&&<b className="badge badge-red">{badges[m.slug]}</b>}</Link>)}
   </nav>)}</div>
  </>;
  return <div className={'shell city-ui'+(dark?' theme-dark':'')}>
@@ -92,6 +95,8 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
      {!live&&<p>Προεπισκόπηση με ενδεικτικά δεδομένα</p>}</div>
      {active==='home'&&<Link className="button button-outline" href="/projects"><CitySymbol name="notebook-pen"/>Συμφωνίες</Link>}
     </div>}
+    {active==='home'&&!!badges.proposals&&<Link className="button button-outline" href="/proposals">Νέες απαντήσεις προσφορών · {badges.proposals}</Link>}
+    {active==='home'&&!!badges['bank-transfers']&&<Link className="button button-outline" href="/bank-transfers">Καταθέσεις προς έλεγχο · {badges['bank-transfers']}</Link>}
     {children}
    </main>
   </div>

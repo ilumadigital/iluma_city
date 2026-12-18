@@ -217,6 +217,8 @@ try {
   assert.equal(confirmations.filter(result=>result.status==='fulfilled').length,1);
   assert.equal(confirmations.filter(result=>result.status==='rejected'&&result.reason.status===409).length,1);
   assert.equal((await workspace()).totals[0].collected_cents,'61500');
+  const invoiceCount=async source=>(await inContext(db=>db.query("SELECT target FROM city_crm.office_events WHERE organization_id=$1 AND kind='invoice' AND detail=$2",[org,source]))).rowCount;
+  assert.equal(await invoiceCount('Κατάθεση'),1);
   const {readReport}=await import('../lib/city-financial-reports.ts');
   const openReport=await inContext(db=>readReport(db,org,'remaining',2026,0,false));
   assert.equal(openReport.balances.find(row=>row.id===first.id).remaining,'58500');
@@ -782,6 +784,7 @@ try {
     JOIN city_crm.financial_email_queue q ON q.organization_id=d.organization_id AND q.document_id=d.id
     WHERE p.organization_id=$1 AND p.reference=$2
   `,[org,'Nexi '+liveOrder+' / fixture-live-operation']));
+  assert.equal(await invoiceCount('Nexi'),1);
   assert.deepEqual(booked.rows,[{amount_cents:'100',received_on:'2026-12-10',recipient:'demo@example.test'}]);
   console.log('PASS Nexi Live checkout validation, verified capture, concurrent reconciliation and receipt queue');
 
@@ -1150,6 +1153,29 @@ try {
     assert.equal((await list()).members.some(m=>m.user===member),false);
     assert.equal(await redeem(b.token),false);
     console.log('PASS invitation binding, single redemption, role changes, revocation, inbox privacy and per-user read state');
+  }
+  {
+    const offer=await inContext(db=>addProposal(db,org,{...spec,key:randomUUID(),rate:'24',
+      items:[{label:'Project',amount:'3000'}],sections:[{title:'Terms',body:'Original terms',required:true}]}));
+    const answers=new FormData();
+    answers.set('count','2');answers.set('request','Custom');
+    const respond=()=>inContext(db=>respondProposal(db,org,user,offer.id,'accepted','Alice',answers));
+    await assert.rejects(respond,/υποχρεωτική/);
+    answers.set('term0','yes');
+    await respond();
+    await assert.rejects(respond);
+    const agreement=(await workspace()).agreements.find(a=>a.source_offer===offer.id);
+    assert.equal(agreement.settlement,'Custom');
+    assert.deepEqual(agreement.draft_plan.map(row=>row.amountCents),['148800','223200']);
+    const save={...form,id:agreement.id,version:agreement.version,intent:'finalize',amount:'3720',vat:'720',
+      vatIncluded:true,installments:[],noEmail:true};
+    await assert.rejects(act(save),/διακανονισμού/);
+    await act({...save,resolution:'fallback'});
+    const installments=(await workspace()).receivables.filter(r=>r.agreement_id===agreement.id);
+    assert.equal(installments.length,2);
+    assert.equal(installments.filter(r=>r.request_id).length,1);
+    assert.equal(installments[0].email_status,null);
+    assert.equal((await inContext(db=>db.query('SELECT * FROM city_crm.office_events'),salesperson)).rowCount,0);
   }
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }

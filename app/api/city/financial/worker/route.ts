@@ -2,7 +2,7 @@ import {runSync} from '@/lib/city-mydata-sync';
 import { controlState } from '@/lib/city-automation';
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
-import { applyFinancialAction, dueFinancialInstallments } from '@/lib/city-financial-db';
+import { rich } from '@/lib/city-offer-options';
 import { claimFinancialEmail, financialDeliveryConfig, finishFinancialEmail, sendFinancialEmail, sendFinancialPreviewToMailpit } from '@/lib/city-financial-mail';
 import { dueSubscriptions, generateBillingCycle } from '@/lib/city-recurring-billing';
 import { nexiLiveConfig } from '@/lib/city-nexi-live';
@@ -55,15 +55,20 @@ export async function POST(req:NextRequest) {
       for (const service of dueServices) {
         if (await withCityTenant(actor,orgId,'finance',(db,org)=>generateBillingCycle(db,org,actor,service.id))) cycles++;
       }
-      const due = await withCityTenant(actor,orgId,'finance',dueFinancialInstallments);
-      for (const row of due) {
-        try {
-          await withCityTenant(actor,orgId,'finance',(db,org)=>applyFinancialAction(db,org,actor,row.id,{
-            action:'activate',clientId:row.client_id,receivableId:row.id
-          }));
-          activated++;
-        } catch (issue) {
-          if (!(issue instanceof CityAccessError) || issue.status!==409) throw issue;
+      // Installment dates are informational. Only an explicit operator action issues another request.
+      const recipient=process.env.CITY_OFFER_NOTIFY_EMAIL?.trim();
+      if(delivery?.mode==='live'&&recipient&&/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(recipient)){
+        const event=await withCityTenant(actor,orgId,'finance',async(db,org)=>(await db.query(`
+          WITH claimed AS (UPDATE city_crm.office_events SET state='review' WHERE organization_id=$1 AND kind='accepted'
+          AND target=(SELECT target FROM city_crm.office_events WHERE organization_id=$1 AND kind='accepted' AND state='waiting'
+          ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING target)
+          SELECT p.id,p.title,c.name FROM claimed JOIN city_crm.proposals p ON p.organization_id=$1 AND p.id=target
+          JOIN city_crm.clients c ON c.organization_id=$1 AND c.id=p.client_id`,[org])).rows[0]);
+        if(event){
+          const text='Αποδοχή προσφοράς · '+event.name+' · '+event.title;
+          const result=await sendFinancialEmail(orgId,{jobId:'accepted-'+event.id,kind:'proforma',pdf:Buffer.alloc(0),
+            envelope:{to:[recipient],from:delivery.from,subject:'ILUMA · Αποδοχή προσφοράς',text,html:rich(text)}},delivery.apiKey);
+          if(result.ok)await withCityTenant(actor,orgId,'finance',(db,org)=>db.query("UPDATE city_crm.office_events SET state='submitted' WHERE organization_id=$1 AND kind='accepted' AND target=$2",[org,event.id]));
         }
       }
     }

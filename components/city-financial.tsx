@@ -1,5 +1,6 @@
 'use client';
 
+import {office,Sms} from './city-office';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { agreementTotals, centsInput, financialCurrencies, installmentPlan, type FinancialCurrency,
@@ -59,6 +60,17 @@ export function CustomerPicker({chosen,onChoose}:{chosen:Customer|null;onChoose:
 function AgreementForm({client,draft,save,onClose,busy}:{
   client:Customer|null;draft:FinancialAgreement|null;save:Save;onClose:()=>void;busy:boolean;
 }) {
+  const [step,go]=useState(1);
+  const [warn,flag]=useState(false);
+  const [noEmail,skip]=useState(false);
+  const [summary,review]=useState('');
+  const [resolution,decide]=useState('');
+  function nextStep(){
+    const f=agreementForm.current!;
+    flag(true);
+    if(!selected||!f.reportValidity()||step===2&&!preview)return;
+    review(String(new FormData(f).get('title')));flag(false);go(step+1)
+  }
   const [selected,setSelected] = useState<Customer|null>(draft ? {id:draft.client_id,name:draft.client_name,email:draft.recipient_email} : client);
   const [plan,setPlan] = useState<FormDraft[]>(()=>draft&&!(draft.draft_plan.length===1&&draft.draft_plan[0].label==='Εφάπαξ εξόφληση')
     ? draft.draft_plan.map((item,index)=>({...item,key:'saved-'+index})) : []);
@@ -88,11 +100,11 @@ function AgreementForm({client,draft,save,onClose,busy}:{
   }
   function add() {
     setPlan(items=>[...items,{key:crypto.randomUUID(),label:items.length?'Δόση '+(items.length+1):'Προκαταβολή',
-      basis:'percent',value:'',dueOn:null,activateOn:null,milestone:'',description:'',notes:''}]);
+      basis:'fixed',value:'',dueOn:null,activateOn:null,milestone:'',description:'',notes:''}]);
   }
   function formPayload(form:HTMLFormElement) {
     return {...Object.fromEntries(new FormData(form).entries()),clientId:selected?.id,id:draft?.id,version:draft?.version,
-      amount,vat,vatIncluded,installments:plan};
+      amount,vat,vatIncluded,installments:plan.map(i=>({...i,activateOn:null})),noEmail,resolution};
   }
   async function previewOutput(format:'pdf'|'email') {
     const form=agreementForm.current;
@@ -122,34 +134,39 @@ function AgreementForm({client,draft,save,onClose,busy}:{
   }
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if(step<3){nextStep();return}
     if (!selected || !preview || busy || previewBusy) return;
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     if (await save({...formPayload(event.currentTarget),action:'save',
       intent:submitter instanceof HTMLButtonElement&&submitter.value==='finalize'?'finalize':'draft'})) onClose();
   }
-  return <form ref={agreementForm} onSubmit={submit}>
+  return <form className={warn?'checked-agreement':''} onInvalid={()=>flag(true)} ref={agreementForm} onSubmit={submit}>
     <h3>{draft?'Επεξεργασία πρόχειρου':'Νέα οικονομική συμφωνία'}</h3>
+    <p>Βήμα {step} από 3 · Στοιχεία → Ποσά και δόσεις → Έλεγχος</p>
+    {warn&&!selected&&<p role="alert" style={{color:'#bf3030'}}>Επίλεξε πελάτη.</p>}
+    <div hidden={step!==1}>
     {!client&&!draft&&<CustomerPicker chosen={selected} onChoose={setSelected}/>}
     <fieldset disabled={busy}>
       <legend>Στοιχεία έργου</legend>
       <div className="city-financial-form">
-        <label>Τίτλος<input name="title" defaultValue={draft?.title} maxLength={160} required/></label>
+        <label>Τίτλος *<input name="title" defaultValue={draft?.title} maxLength={160} required/></label>
         <label>Κατηγορία<input name="category" defaultValue={draft?.category} maxLength={100}/></label>
-        <label>Ημερομηνία συμφωνίας<input name="agreedOn" type="date" defaultValue={draft?.agreed_on??localDate()} required/></label>
-        <label>Αναφορά προσφοράς<input name="offerReference" defaultValue={draft?.offer_reference} maxLength={160}/></label>
+        <label>Ημερομηνία συμφωνίας *<input name="agreedOn" type="date" defaultValue={draft?.agreed_on??localDate()} required/></label>
+        <label hidden={!!draft?.source_offer}>Αναφορά προσφοράς (προαιρετική)<input name="offerReference" defaultValue={draft?.offer_reference} maxLength={160}/></label>
         <label>Έναρξη<input name="startsOn" type="date" defaultValue={draft?.starts_on??''}/></label>
         <label>Εκτιμώμενη ολοκλήρωση<input name="endsOn" type="date" defaultValue={draft?.ends_on??''}/></label>
         <label>Email παραλήπτη<input name="recipientEmail" type="email" key={selected?.id}
           defaultValue={draft?.recipient_email??selected?.email??''} maxLength={254}/></label>
         <label>Περιγραφή<textarea name="description" defaultValue={draft?.description} maxLength={3000} rows={2}/></label>
+        <label>Ιδιωτικός σύνδεσμος συμφωνητικού (HTTPS)<input name="contract" type="url" pattern="https://.+" maxLength={1000} defaultValue={draft?.contract_url??''}/></label>
         <label>Εσωτερικές σημειώσεις<textarea name="notes" defaultValue={draft?.notes} maxLength={3000} rows={2}/></label>
       </div>
     </fieldset>
-    <fieldset disabled={busy}>
+    </div><fieldset hidden={step!==2} disabled={busy||step===1}>
       <legend>Πληρωμή έργου</legend>
       <div className="city-financial-form">
-        <label>Συμφωνημένο ποσό<input inputMode="decimal" value={amount} onChange={event=>setAmount(event.target.value)} required/></label>
-        <label>Ποσό ΦΠΑ<input inputMode="decimal" value={vat} onChange={event=>setVat(event.target.value)} required/></label>
+        <label>Συμφωνημένο ποσό *<input inputMode="decimal" value={amount} onChange={event=>setAmount(event.target.value)} required/></label>
+        <label>Ποσό ΦΠΑ *<input inputMode="decimal" value={vat} onChange={event=>setVat(event.target.value)} required/></label>
         <label>Υπολογισμός ΦΠΑ<select value={vatIncluded?'included':'excluded'} onChange={event=>setVatIncluded(event.target.value==='included')}>
           <option value="included">Ο ΦΠΑ περιλαμβάνεται</option><option value="excluded">Ο ΦΠΑ προστίθεται</option>
         </select></label>
@@ -164,7 +181,7 @@ function AgreementForm({client,draft,save,onClose,busy}:{
             <option value="percent">Ποσοστό (%)</option><option value="fixed">Σταθερό ποσό</option></select></label>
           <label>{item.basis==='percent'?'Ποσοστό':'Ποσό'}<input inputMode="decimal" value={item.value} required onChange={event=>change(index,{value:event.target.value})}/></label>
           <label>Λήξη<input type="date" value={item.dueOn??''} onChange={event=>change(index,{dueOn:event.target.value})}/></label>
-          {index>0&&<label>Ημερομηνία ενεργοποίησης<input type="date" value={item.activateOn??''} onChange={event=>change(index,{activateOn:event.target.value})}/></label>}
+
           <label>Ορόσημο<input value={item.milestone} maxLength={200} onChange={event=>change(index,{milestone:event.target.value})}/></label>
           <label>Περιγραφή<input value={item.description} maxLength={1000} onChange={event=>change(index,{description:event.target.value})}/></label>
           <label>Σημειώσεις<input value={item.notes} maxLength={1000} onChange={event=>change(index,{notes:event.target.value})}/></label>
@@ -177,6 +194,17 @@ function AgreementForm({client,draft,save,onClose,busy}:{
       </fieldset>)}
       <button type="button" className="button button-outline" disabled={plan.length>=100} onClick={add}>Προσθήκη δόσης</button>
     </fieldset>
+    {step<3&&<ActionBar><button className="button button-green" type="button" onClick={nextStep}>Συνέχεια</button>
+    <button className="button button-outline" type="button" onClick={onClose}>Κλείσιμο</button></ActionBar>}
+    {step>1&&<button className="button button-outline" type="button" onClick={()=>{flag(false);go(step-1)}}>Πίσω</button>}
+    {step===2&&<p>Οι ημερομηνίες είναι προαιρετικές. Μόνο η πρώτη απαίτηση ενεργοποιείται με την οριστικοποίηση.</p>}
+    {step===2&&warn&&!preview&&<p role="alert" style={{color:'#b03030'}}>{error||'Συμπλήρωσε συνολικό ποσό και έλεγξε τις δόσεις.'}</p>}
+    <div hidden={step!==3}>
+    {step===3&&<h3>{selected?.name} · {summary}</h3>}
+    {preview?.map((row,i)=><p key={i}>{row.label} · {centsInput(row.amountCents)} · {row.dueOn||'Χωρίς ημερομηνία'} · {i?'Χειροκίνητη ενεργοποίηση':'Άμεση ενεργοποίηση'}</p>)}
+    {draft?.settlement&&<label>Αίτημα · {draft.settlement}<select value={resolution} onChange={e=>decide(e.target.value)}>
+    <option value="">Εκκρεμεί απόφαση</option><option value="approve">Έγκριση με το πλάνο που συμπλήρωσα</option><option value="fallback">Απόρριψη και χρήση αρχικής επιλογής πελάτη αντί του παραπάνω πλάνου</option></select></label>}
+    <label><input type="checkbox" checked={noEmail} onChange={e=>skip(e.target.checked)}/> Χωρίς email πρώτης απαίτησης · αποστολή SMS χωριστά μετά την ενεργοποίηση</label>
     {preview&&<p>Συνολικό πληρωτέο ποσό {centsInput(agreementTotals(amount,vat,vatIncluded).totalCents)}</p>}
     {error&&<p role="status">{error}</p>}
     {previewError&&<p role="alert">{previewError}</p>}
@@ -194,10 +222,10 @@ function AgreementForm({client,draft,save,onClose,busy}:{
       <button className="button button-outline" type="button" disabled={busy||previewBusy||!selected||!preview}
         onClick={()=>void previewOutput('email')}>Προεπισκόπηση email</button>
       <button className="button button-outline" type="submit" value="draft" disabled={busy||previewBusy||!selected||!preview}>Αποθήκευση πρόχειρου</button>
-      <button className="button button-green" type="submit" value="finalize" disabled={busy||previewBusy||!selected||!preview}>Οριστικοποίηση και δημιουργία αιτήματος</button>
+      <button className="button button-green" type="submit" value="finalize" disabled={!!draft?.settlement&&!resolution||busy||previewBusy||!selected||!preview}>Οριστικοποίηση και δημιουργία αιτήματος</button>
       <button className="button button-outline" type="button" onClick={onClose}>Κλείσιμο</button>
     </ActionBar>
-  </form>;
+  </div></form>;
 }
 
 type ReceiptAction = {kind:'collect';target?:FinancialReceivable;agreement?:FinancialAgreement}
@@ -261,6 +289,7 @@ function agreementStatus(row: FinancialReceivable) {
 }
 
 export function CityFinancial({client}:{client?:Customer}) {
+  const [archive,toggleArchive]=useState(false);
   const [data,setData] = useState<FinancialWorkspace|null>(null);
   const [version,setVersion] = useState(0);
   const [offset,setOffset] = useState(0);
@@ -287,7 +316,7 @@ export function CityFinancial({client}:{client?:Customer}) {
   },[clientId,offset,version]);
   function refresh() {
     setLoading(true);
-    setOffset(0);
+    window.dispatchEvent(new Event('city-refresh'));setOffset(0);
     setVersion(value=>value+1);
   }
   async function save(action:Record<string,unknown>,testPaymentLink=false) {
@@ -353,19 +382,29 @@ export function CityFinancial({client}:{client?:Customer}) {
           <div key={label}><dt>{label}</dt><dd>{euro(amount,totals.currency)}</dd></div>)}
       </dl>)}
       {data.agreements.length===0&&<p>Δεν υπάρχουν οικονομικές συμφωνίες.</p>}
-      {data.agreements.map(agreement=><article className="city-financial-agreement" key={agreement.id}>
+      <button className="button button-outline" onClick={()=>toggleArchive(!archive)}>{archive?'Επιστροφή στις συμφωνίες':'Αρχείο demo'}</button>
+      {data.agreements.filter(a=>!!a.archived===archive).map(agreement=><article id={'agreement-'+agreement.id} ref={node=>{if(node&&location.hash==='#'+node.id)node.scrollIntoView()}} className="city-financial-agreement" key={agreement.id}>
         <h3>{agreement.title}</h3>
         <p>{!client&&<><Link href={'/clients/'+agreement.client_id}>{agreement.client_name}</Link> · </>}
           {dateLabel(agreement.agreed_on)} · {euro(agreement.total_cents,agreement.currency)} · {agreement.finalized_at?'Οριστικοποιημένη':'Πρόχειρο'}</p>
+        {!client&&<Link className="button button-outline" href={'/clients/'+agreement.client_id+'?view=projects#agreement-'+agreement.id}>Διαχείριση στην καρτέλα</Link>}
+        {agreement.source_offer&&<Link href={'/proposals#offer-'+agreement.source_offer} style={{color:'#159457'}}>✓ Προσφορά</Link>}
+        {agreement.contract_url&&<a href={agreement.contract_url} target="_blank" rel="noreferrer"> · Συμφωνητικό</a>}
+        {agreement.project&&<Link href={'/board?find='+encodeURIComponent(agreement.project)}> · Έργο {agreement.project}</Link>}
+        {agreement.settlement&&<p role="status">Εκκρεμεί διακανονισμός · {agreement.settlement}</p>}
+        {client&&<button className="button button-outline" type="button" onClick={async()=>{if(confirm(archive?'Επαναφορά της συμφωνίας;':'Απόκρυψη από τις συμφωνίες και τα υπόλοιπα; Διατηρούνται '+agreement.draft_plan.length+' δόσεις, προσφορά, έργο και ιστορικό. Δεν ακυρώνονται εξωτερικές πράξεις.'))try{await office('archive',{id:agreement.id,hide:!archive});refresh()}catch(e){setError(String(e))}}}>{archive?'Επαναφορά':'Αρχειοθέτηση demo'}</button>}
+        <details open={!!client}><summary>Προεπισκόπηση · ΦΠΑ {euro(agreement.vat_cents,agreement.currency)}</summary>
+        {!agreement.finalized_at&&agreement.draft_plan.map((d,i)=><p key={i}>{d.label} · {euro(d.amountCents,agreement.currency)}</p>)}
         {agreement.description&&<p>{agreement.description}</p>}
         {agreement.finalized_at?<div className="scroll-x"><table>
           <thead><tr><th>Δόση</th><th>Λήξη</th><th>Ποσό</th><th>Υπόλοιπο</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
           <tbody>{data.receivables.filter(row=>row.agreement_id===agreement.id).map(row=><tr key={row.id}>
-            <td><b>{row.label}</b>{row.milestone&&<small>{row.milestone}</small>}</td>
-            <td>{dateLabel(row.due_on)}{row.activate_on&&!row.request_id&&<small>Προγραμματισμός {dateLabel(row.activate_on)}</small>}</td>
+            <td><b>{row.label}</b>{row.movements&&<small>{row.movements}</small>}{row.milestone&&<small>{row.milestone}</small>}</td>
+            <td>{dateLabel(row.due_on)}{row.activate_on&&!row.request_id&&<small>Παλαιά ημερομηνία · χειροκίνητα {dateLabel(row.activate_on)}</small>}</td>
             <td>{euro(row.amount_cents,agreement.currency)}</td><td>{euro(String(remaining(row)),agreement.currency)}</td>
             <td>{row.held?'Επισφαλές · εκτός πρόβλεψης':agreementStatus(row)}{row.email_status&&<small>{emailStatus[row.email_status]}</small>}</td>
-            <td><ActionBar>
+            <td>{client&&!archive&&<ActionBar>
+              {row.payment_url&&row.request_id&&!row.held&&remaining(row)>BigInt(0)&&<Sms kind="payment" phone={agreement.phone} title={agreement.title+' · '+row.label} link={row.payment_url} id={row.request_id}/>}
               {row.payment_url&&<a className="button button-outline" href={row.payment_url} target="_blank" rel="noreferrer">Σύνδεσμος πληρωμής</a>}
               {data.publicLinks&&!row.held&&row.request_id&&<button type="button" className="button button-outline" disabled={busy}
                 onClick={()=>void save({action:'change_link',clientId:agreement.client_id,receivableId:row.id,
@@ -378,12 +417,13 @@ export function CityFinancial({client}:{client?:Customer}) {
                 title={'Αποστολή στο '+data.testPaymentLinkRecipient}
                 onClick={()=>void save({documentId:row.document_id},true)}>Επαναποστολή δοκιμαστικού link</button>}
               {!row.request_id&&remaining(row)>BigInt(0)&&<button type="button" className="button button-outline" disabled={busy}
-                onClick={()=>void save({action:'activate',clientId:agreement.client_id,receivableId:row.id})}>Ενεργοποίηση</button>}
+                onClick={()=>void save({action:'activate',clientId:agreement.client_id,receivableId:row.id})}>Ενεργοποίηση με email</button>}
+              {!row.request_id&&remaining(row)>BigInt(0)&&<button type="button" className="button button-outline" disabled={busy} onClick={()=>void save({action:'activate',noEmail:true,clientId:agreement.client_id,receivableId:row.id})}>Ενεργοποίηση χωρίς email · SMS χωριστά</button>}
               {remaining(row)>BigInt(0)&&<button className="button button-outline" type="button" disabled={busy}
                 onClick={()=>editReceipt({kind:'collect',target:row,agreement})}>Είσπραξη</button>}
-            </ActionBar></td>
+            </ActionBar>}</td>
           </tr>)}</tbody>
-        </table></div>:<button className="button button-outline" type="button" onClick={()=>editAgreement(agreement)}>Επεξεργασία πρόχειρου</button>}
+        </table></div>:client&&!archive&&<button className="button button-outline" type="button" onClick={()=>editAgreement(agreement)}>Επεξεργασία πρόχειρου</button>}</details>
       </article>)}
       {data.more&&<button type="button" className="button button-outline" disabled={loading||busy}
         onClick={()=>{setError('');setLoading(true);setOffset(data.agreements.length);}}>Φόρτωση περισσότερων</button>}

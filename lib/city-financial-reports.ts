@@ -43,7 +43,7 @@ export async function readReport(db:PoolClient,org:string,mode:'remaining'|'year
   LEFT JOIN city_crm.financial_billing_cycles y ON y.organization_id=r.organization_id AND y.agreement_id=r.agreement_id
   LEFT JOIN city_crm.financial_subscriptions s ON s.organization_id=y.organization_id AND s.id=y.subscription_id
   CROSS JOIN clock
-  WHERE r.organization_id=$1 AND (h.id IS NOT NULL)=$4 AND (h.id IS NOT NULL OR r.amount_cents>coalesce(paid.total,0))
+  WHERE r.organization_id=$1 AND NOT EXISTS(SELECT 1 FROM city_crm.office_events ev WHERE ev.organization_id=r.organization_id AND ev.target=r.agreement_id AND ev.kind='archive' AND ev.state='hidden') AND (h.id IS NOT NULL)=$4 AND (h.id IS NOT NULL OR r.amount_cents>coalesce(paid.total,0))
     AND (NOT $3::boolean OR r.due_on<today)
   ORDER BY r.due_on NULLS LAST,c.name,r.id LIMIT 41 OFFSET $2`,[org,offset,overdue,held]);
  return {...empty,balances:rows.slice(0,40),more:rows.length>40};

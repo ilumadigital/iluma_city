@@ -11,7 +11,7 @@ import { CityAccessError } from './city-tenant';
 type Context = { db: PoolClient; org: string; user: string; clientId: string };
 
 const liveAllocations = `
-  SELECT a.organization_id,a.receivable_id,a.amount_cents
+  SELECT a.organization_id,a.receivable_id,a.amount_cents,a.payment_id
   FROM city_crm.financial_allocations a
   WHERE a.organization_id=$1
     AND NOT EXISTS (
@@ -20,7 +20,7 @@ const liveAllocations = `
     )`;
 
 const agreementFields = `
-  a.id,a.client_id,c.name AS client_name,a.title,a.category,a.description,a.offer_reference,
+  a.id,a.contract_url,a.client_id,c.name AS client_name,a.title,a.category,a.description,a.offer_reference,
   a.agreed_on::text,a.starts_on::text,a.ends_on::text,a.notes,a.recipient_email,
   a.currency,a.net_cents::text,a.vat_cents::text,a.total_cents::text,a.vat_included,
   a.draft_plan,a.version,a.finalized_at::text`;
@@ -63,7 +63,11 @@ export async function readFinancialWorkspace(db: PoolClient, org: string, client
   }>(`
     WITH live AS MATERIALIZED (${liveAllocations}),
     agreement_page AS (
-      SELECT ${agreementFields},a.created_at,
+      SELECT ${agreementFields},a.created_at,c.phone,
+        (SELECT id FROM city_crm.proposals WHERE organization_id=$1 AND agreement_id=a.id LIMIT 1) AS source_offer,
+        (SELECT w.title FROM city_crm.project_agreements j JOIN city_crm.work_items w ON w.organization_id=j.organization_id AND w.id=j.card_id WHERE j.organization_id=$1 AND j.agreement_id=a.id AND j.released_at IS NULL) AS project,
+        (SELECT detail FROM city_crm.office_events WHERE organization_id=$1 AND kind='settlement' AND target=a.id AND state='pending') AS settlement,
+        EXISTS(SELECT 1 FROM city_crm.office_events WHERE organization_id=$1 AND kind='archive' AND target=a.id AND state='hidden') AS archived,
         COALESCE((SELECT sum(a2.amount_cents) FROM live a2
           JOIN city_crm.financial_receivables r ON r.organization_id=a2.organization_id AND r.id=a2.receivable_id
           WHERE r.agreement_id=a.id),0)::text AS paid_cents
@@ -73,7 +77,11 @@ export async function readFinancialWorkspace(db: PoolClient, org: string, client
       ORDER BY a.created_at DESC,a.id DESC LIMIT $3 OFFSET $4
     ),
     installments AS (
-      SELECT ${receivableFields}
+      SELECT ${receivableFields},
+      (SELECT string_agg(info,' · ') FROM (
+      SELECT p.received_on::text||' '||CASE WHEN p.reference LIKE 'Nexi %' THEN 'Nexi' WHEN p.method='bank_transfer' THEN 'Κατάθεση' WHEN p.method='cash' THEN 'Μετρητά' ELSE 'Λοιπά' END||' '||(l.amount_cents/100.0)::numeric(18,2)::text||' '||p.currency AS info
+      FROM live l JOIN city_crm.financial_payments p ON p.organization_id=$1 AND p.id=l.payment_id WHERE l.receivable_id=r.id
+      UNION ALL SELECT 'Καταθετήριο προς έλεγχο' FROM city_crm.financial_bank_submissions b WHERE b.organization_id=$1 AND b.request_id=q.id AND b.state='pending') m) AS movements
       ${fromReceivables} JOIN agreement_page p ON p.id=r.agreement_id
       WHERE r.organization_id=$1
     ),
@@ -90,7 +98,7 @@ export async function readFinancialWorkspace(db: PoolClient, org: string, client
       ${fromReceivables}
       LEFT JOIN (SELECT receivable_id,sum(amount_cents) AS paid FROM live GROUP BY receivable_id) a
         ON a.receivable_id=r.id
-      WHERE r.organization_id=$1 AND ($2::uuid IS NULL OR r.client_id=$2)
+      WHERE r.organization_id=$1 AND NOT EXISTS(SELECT 1 FROM city_crm.office_events ev WHERE ev.organization_id=r.organization_id AND ev.target=r.agreement_id AND ev.kind='archive' AND ev.state='hidden') AND ($2::uuid IS NULL OR r.client_id=$2)
       GROUP BY r.currency
     ),
     receipt_totals AS (
@@ -144,7 +152,7 @@ async function getReceivable({db,org,clientId}: Context, id: string) {
   const { rows: [row] } = await db.query<FinancialReceivable & { currency: string }>(`
     WITH live AS (${liveAllocations})
     SELECT ${receivableFields},r.currency ${fromReceivables}
-    WHERE r.organization_id=$1 AND r.client_id=$2 AND r.id=$3
+    WHERE r.organization_id=$1 AND NOT EXISTS(SELECT 1 FROM city_crm.office_events ev WHERE ev.organization_id=r.organization_id AND ev.target=r.agreement_id AND ev.kind='archive' AND ev.state='hidden') AND r.client_id=$2 AND r.id=$3
   `, [org,clientId,id]);
   if (!row) throw new CityAccessError(404,'Η δόση δεν βρέθηκε.');
   return row;
@@ -209,7 +217,7 @@ export async function previewAgreementProforma(db:PoolClient,org:string,user:str
   return {document,recipient:input.recipientEmail??identity.clientEmail};
 }
 
-async function issueRequest(context: Context, receivableId: string) {
+async function issueRequest(context: Context, receivableId: string,noEmail=false) {
   const {db,org,clientId} = context;
   const receivable = await getReceivable(context,receivableId);
   const { rows: [request] } = await db.query<{ id: string }>(`
@@ -220,7 +228,7 @@ async function issueRequest(context: Context, receivableId: string) {
   const amount = BigInt(receivable.amount_cents);
   const vat = proportionateVat(BigInt(details.totalCents!),BigInt(details.vatCents!),BigInt(details.priorCents),amount);
   const {clientName,clientDetails,projectTitle,itemLabel,itemDescription,dueOn} = details;
-  await createDocument(db,org,clientId,'proforma',request.id,details.recipientEmail??details.clientEmail,{
+  await createDocument(db,org,clientId,'proforma',request.id,noEmail?null:details.recipientEmail??details.clientEmail,{
     clientName,clientDetails,customerEmail:details.clientEmail,projectTitle,itemLabel,itemDescription,dueOn,receivedOn:null,
     method:null,transactionReference:null,currency:receivable.currency as DocumentFields['currency'],
     amountCents:String(amount),netCents:String(amount-vat),vatCents:String(vat)
@@ -238,23 +246,35 @@ async function saveAgreement(context: Context, action: Extract<FinancialAction, 
   const before = action.id ? await getAgreement(context,action.id) : null;
   if (before && (before.finalized_at || before.version !== action.version))
     throw new CityAccessError(409,'Η συμφωνία άλλαξε ή έχει ήδη οριστικοποιηθεί. Ανανέωσε τη σελίδα.');
+  if(action.id){
+    await db.query('SELECT id FROM city_crm.financial_agreements WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,action.id]);
+    const events=(await db.query("SELECT kind,state FROM city_crm.office_events WHERE organization_id=$1 AND target=$2",[org,action.id])).rows;
+    if(events.some(e=>e.kind==='archive'&&e.state==='hidden'))throw new CityAccessError(409,'Κάνε πρώτα επαναφορά.');
+    if(action.intent==='finalize'&&events.some(e=>e.kind==='settlement'&&e.state==='pending')){
+      if(!action.resolution)throw new CityAccessError(409,'Επίλεξε απόφαση διακανονισμού.');
+      const offer=(await db.query('SELECT acceptance,amount_cents,vat_cents FROM city_crm.proposals WHERE organization_id=$1 AND agreement_id=$2',[org,action.id])).rows[0];
+      if(!offer||input.totalCents!==String(offer.amount_cents)||input.vatCents!==String(offer.vat_cents)||input.currency!=='EUR')throw new CityAccessError(409,'Διατήρησε τα ποσά της προσφοράς.');
+      if(action.resolution==='fallback')input.draftPlan=offer.acceptance.plan;
+      await db.query("UPDATE city_crm.office_events SET state=$3,actor=current_setting('app.city_user_id') WHERE organization_id=$1 AND kind='settlement' AND target=$2",[org,action.id,action.resolution]);
+    }
+  }
   const fields = [input.title,input.category,input.description,input.offerReference,input.agreedOn,input.startsOn,
     input.endsOn,input.notes,input.recipientEmail,input.currency,input.netCents,input.vatCents,input.totalCents,
-    input.vatIncluded,JSON.stringify(input.draftPlan),action.intent==='finalize'];
+    input.vatIncluded,JSON.stringify(input.draftPlan.map(i=>({...i,activateOn:null}))),action.intent==='finalize',action.contract||null];
   const { rows: [row] } = action.id
     ? await db.query<{id:string}>(`
       UPDATE city_crm.financial_agreements
-      SET title=$3,category=$4,description=$5,offer_reference=$6,agreed_on=$7,starts_on=$8,ends_on=$9,
+      SET contract_url=$19,title=$3,category=$4,description=$5,offer_reference=$6,agreed_on=$7,starts_on=$8,ends_on=$9,
         notes=$10,recipient_email=$11,currency=$12,net_cents=$13,vat_cents=$14,total_cents=$15,vat_included=$16,
         draft_plan=$17,finalized_at=CASE WHEN $18 THEN now() END,version=version+1
-      WHERE organization_id=$1 AND client_id=$2 AND id=$19
+      WHERE organization_id=$1 AND client_id=$2 AND id=$20
       RETURNING id
     `, [org,clientId,...fields,action.id])
     : await db.query<{id:string}>(`
       INSERT INTO city_crm.financial_agreements (organization_id,client_id,title,category,description,offer_reference,
         agreed_on,starts_on,ends_on,notes,recipient_email,currency,net_cents,vat_cents,total_cents,vat_included,
-        draft_plan,finalized_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,CASE WHEN $18 THEN now() END)
+        draft_plan,finalized_at,contract_url)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,CASE WHEN $18 THEN now() END,$19)
       RETURNING id
     `, [org,clientId,...fields]);
 
@@ -265,13 +285,13 @@ async function saveAgreement(context: Context, action: Extract<FinancialAction, 
         INSERT INTO city_crm.financial_receivables (organization_id,client_id,agreement_id,ordinal,
           label,amount_cents,currency,due_on,activate_on,milestone,description,notes)
         SELECT $1,$2,$3,ordinality, data->>'label',(data->>'amountCents')::bigint,$4,
-          (data->>'dueOn')::date,(data->>'activateOn')::date,data->>'milestone',data->>'description',data->>'notes'
+          (data->>'dueOn')::date,NULL::date,data->>'milestone',data->>'description',data->>'notes'
         FROM jsonb_array_elements($5::jsonb) WITH ORDINALITY AS plan(data,ordinality)
         RETURNING id,ordinal
       )
       SELECT id FROM inserted WHERE ordinal=1
     `, [org,clientId,row.id,input.currency,JSON.stringify(input.draftPlan)]);
-    requestId = await issueRequest(context,first.id);
+    requestId = await issueRequest(context,first.id,action.noEmail);
   }
   return {
     agreementId: row.id, before,
@@ -373,7 +393,7 @@ async function activate(context: Context, action: Extract<FinancialAction,{actio
   const row = await getReceivable(context,action.receivableId);
   if (BigInt(row.paid_cents)>=BigInt(row.amount_cents) && !row.request_id)
     throw new CityAccessError(409,'Η δόση έχει εξοφληθεί.');
-  const requestId = row.request_id ?? await issueRequest(context,row.id);
+  const requestId = row.request_id ?? await issueRequest(context,row.id,action.noEmail);
   return {agreementId:row.agreement_id,before:row,after:{receivableId:row.id,requestId}};
 }
 

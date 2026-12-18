@@ -33,7 +33,7 @@ export async function beginNexiPayment(config:NexiCheckoutConfig,nonce:string,su
     if (!active || BigInt(active.snapshot.amountCents)<=BigInt(active.paidCents))
       throw new CityAccessError(409,'Το αίτημα έχει εξοφληθεί ή έχει λήξει.');
     const {rows:[attempt]}=await db.query<Attempt>(`
-      SELECT * FROM city_crm.nexi_live_attempts
+      SELECT *,amount_cents::text AS amount_cents FROM city_crm.nexi_live_attempts
       WHERE organization_id=$1 AND request_id=$2 AND (order_id=$3 OR closed_at IS NULL)
       ORDER BY (order_id=$3) DESC LIMIT 1
     `,[org,request.requestId,orderId]);
@@ -66,7 +66,7 @@ export async function beginNexiPayment(config:NexiCheckoutConfig,nonce:string,su
 
 async function lockAttempt(db:PoolClient,org:string,orderId:string) {
   const {rows:[attempt]}=await db.query<Attempt>(`
-    SELECT * FROM city_crm.nexi_live_attempts WHERE organization_id=$1 AND order_id=$2 FOR UPDATE
+    SELECT *,amount_cents::text AS amount_cents FROM city_crm.nexi_live_attempts WHERE organization_id=$1 AND order_id=$2 FOR UPDATE
   `,[org,orderId]);
   return attempt;
 }
@@ -113,11 +113,12 @@ export async function settleNexiPayment(db:PoolClient,org:string,actor:string,or
     UPDATE city_crm.nexi_live_attempts SET closed_at=now(),operation_id=$3,checkout_url=NULL
     WHERE organization_id=$1 AND order_id=$2
   `,[org,orderId,capture.operationId]);
-  await applyFinancialAction(db,org,actor,attempt.ledger_key,{
+  const receipt=await applyFinancialAction(db,org,actor,attempt.ledger_key,{
     action:'collect',clientId:target.client_id,receivableId:target.receivable_id,
     method:'other',currency:'EUR',amountCents:attempt.amount_cents,receivedOn,
     reference:'Nexi '+orderId+' / '+capture.operationId,notes:'',sendReceipt:true
-  });
+  }) as {paymentId:string};
+  await db.query("INSERT INTO city_crm.office_events(organization_id,kind,target,state,detail) VALUES($1,'invoice',$2,'open','Nexi') ON CONFLICT DO NOTHING",[org,receipt.paymentId]);
   return 'received';
 }
 

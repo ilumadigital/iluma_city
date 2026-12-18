@@ -75,7 +75,7 @@ export async function readFinancialOverview(db:PoolClient,org:string,days:number
       LEFT JOIN city_crm.financial_payment_requests q ON q.organization_id=r.organization_id AND q.receivable_id=r.id
       LEFT JOIN city_crm.financial_documents d ON d.organization_id=q.organization_id AND d.request_id=q.id
       LEFT JOIN paid ON paid.receivable_id=r.id
-      WHERE r.organization_id=$1 AND NOT EXISTS(SELECT 1 FROM city_crm.collection_holds h WHERE h.organization_id=q.organization_id AND h.request_id=q.id AND h.restored_at IS NULL) AND r.amount_cents>COALESCE(paid.amount,0)
+      WHERE r.organization_id=$1 AND NOT EXISTS(SELECT 1 FROM city_crm.office_events ev WHERE ev.organization_id=r.organization_id AND ev.target=r.agreement_id AND ev.kind='archive' AND ev.state='hidden') AND NOT EXISTS(SELECT 1 FROM city_crm.collection_holds h WHERE h.organization_id=q.organization_id AND h.request_id=q.id AND h.restored_at IS NULL) AND r.amount_cents>COALESCE(paid.amount,0)
     ),
     services AS MATERIALIZED (
       SELECT s.*,c.name AS client_name FROM city_crm.financial_subscriptions s

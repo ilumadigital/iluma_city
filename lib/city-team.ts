@@ -91,8 +91,11 @@ export async function notices(db: PoolClient, org: string, user: string, unread:
  AND w.due_at<now() AT TIME ZONE 'Europe/Athens' AND w.stage NOT IN ('Επικοινωνήσαμε','Κλειστή','Ολοκληρώθηκε','Παραδόθηκε','Χαμένο')
  AND (w.kind<>'calendar' OR w.stage='Ραντεβού')
  UNION ALL
- SELECT 'proposal:'||id,title,CASE WHEN state='accepted' THEN 'Αποδοχή προσφοράς' ELSE 'Απόρριψη προσφοράς' END,resolved_at,'/projects'
+ SELECT 'proposal:'||id,title,CASE WHEN state='accepted' THEN 'Αποδοχή προσφοράς' ELSE 'Απόρριψη προσφοράς' END,resolved_at,'/proposals#offer-'||id
  FROM city_crm.proposals WHERE organization_id=$1 AND state IN ('accepted','rejected') AND resolved_at>now()-interval '90 days'
+ UNION ALL
+ SELECT 'bank:'||id,'Κατάθεση προς έλεγχο','Καταθέσεις',created_at,'/bank-transfers#bank-'||id
+ FROM city_crm.financial_bank_submissions WHERE organization_id=$1 AND state='pending'
  UNION ALL
  SELECT 'mail:'||id,'Έλεγξε το ιστορικό αποστολών','Αποτυχία οικονομικού email',created_at,'/settings'
  FROM city_crm.financial_email_queue WHERE organization_id=$1 AND finished_as='failed' AND created_at>now()-interval '90 days'
@@ -112,7 +115,7 @@ export async function markRead(db: PoolClient, org: string, input: unknown) {
     !Array.isArray(input) ||
     input.length > 50 ||
     input.some(
-      (id) => typeof id !== 'string' || !/^(post|work|due|proposal|mail):[a-f0-9-]{36}(:[0-9]+)?$/.test(id),
+      (id) => typeof id !== 'string' || !/^(post|work|due|proposal|bank|mail):[a-f0-9-]{36}(:[0-9]+)?$/.test(id),
     )
   )
     throw new CityAccessError(400, 'Έλεγξε τις ειδοποιήσεις.');

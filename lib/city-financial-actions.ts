@@ -14,10 +14,16 @@ export function financialAction(value: unknown) {
       const version = id ? financialVersion(raw.version) : null;
       const intent = raw.intent;
       if (intent !== 'draft' && intent !== 'finalize') throw new FinancialInputError('Μη έγκυρη ενέργεια.');
-      return { action: raw.action, clientId, id, version, intent, agreement: agreementInput(raw) };
+      const contract=financialText(raw.contract,1000,'Σύνδεσμος συμφωνητικού');
+      if(contract){
+        let url;
+        try{url=new URL(contract)}catch{throw new FinancialInputError('Έλεγξε τον σύνδεσμο συμφωνητικού.')}
+        if(url.protocol!=='https:'||url.username||url.password)throw new FinancialInputError('Χρησιμοποίησε ασφαλή σύνδεσμο HTTPS.');
+      }
+      return { action: raw.action, clientId, id, version, ...(contract?{contract}:{}),intent, ...(raw.noEmail===true?{noEmail:true}:{}),...(raw.resolution==='approve'||raw.resolution==='fallback'?{resolution:String(raw.resolution)}:{}),agreement: agreementInput(raw) };
     }
     case 'activate':
-      return { action: raw.action, clientId, receivableId: financialId(raw.receivableId) };
+      return { action: raw.action, clientId,...(raw.noEmail===true?{noEmail:true}:{}), receivableId: financialId(raw.receivableId) };
     case 'change_link': {
       if (raw.intent!=='revoke'&&raw.intent!=='renew') throw new FinancialInputError('Μη έγκυρη ενέργεια συνδέσμου.');
       const days = raw.days??60;
