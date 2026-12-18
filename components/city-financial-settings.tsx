@@ -13,7 +13,7 @@ const mailLabels={
   mailAgreementSubject:'Θέμα συμφωνίας',mailAgreement:'Έναρξη συμφωνίας και πρώτη πληρωμή',
   mailAcceptedSubject:'Θέμα αποδοχής · εσωτερικό',mailAccepted:'Αποδοχή προς ILUMA · {πελάτης} {τίτλος}',
   mailDomainSubject:'Θέμα domain',mailDomain:'Ανανέωση domain',mailHostingSubject:'Θέμα hosting',mailHosting:'Ανανέωση hosting',mailMonthlySubject:'Θέμα συνδρομής',mailMonthly:'Περιοδική χρέωση',mailGreeting:'Χαιρετισμός',mailClosing:'Κλείσιμο',mailAction:'Κουμπί πληρωμής',
-  mailRequestSubject:'Θέμα αιτήματος',mailRequest:'Κείμενο αιτήματος',
+  mailRequestSubject:'Θέμα προτιμολογίου',mailRequest:'Προτιμολόγιο · επόμενες πληρωμές',
   mailReminderSubject:'Θέμα υπενθύμισης',mailReminder:'Κείμενο υπενθύμισης',
   mailReceiptSubject:'Θέμα απόδειξης',mailReceipt:'Κείμενο απόδειξης'
 };
@@ -111,11 +111,11 @@ export function CityFinancialSettings({section,onCompany}:{section:'company'|'te
         </fieldset>}
         {section==='templates'&&<>
           <fieldset disabled={busy}><legend>Κείμενα email</legend>
-            <p>Ο αριθμός εγγράφου προστίθεται στο θέμα. Κενά πεδία χρησιμοποιούν το αρχικό κείμενο. Το ειδικό κείμενο υπηρεσίας ισχύει για την πρώτη ειδοποίηση και τις υπενθυμίσεις νέων εγγράφων.</p>
+            <p>Η πρώτη πληρωμή χρησιμοποιεί το κείμενο συμφωνίας και οι επόμενες το κείμενο προτιμολογίου. Ο αριθμός εγγράφου προστίθεται στο θέμα των οικονομικών εγγράφων. Κενά πεδία χρησιμοποιούν το αρχικό κείμενο. Το ειδικό κείμενο υπηρεσίας ισχύει για την πρώτη ειδοποίηση και τις υπενθυμίσεις νέων εγγράφων.</p>
             <div className="city-financial-form">{fields(mailLabels)}</div>
             <div className="city-client-actions">
               <button className="button button-outline" value="mailAgreement">Δείγμα συμφωνίας</button>
-              <button className="button button-outline" value="mailRequest">Δείγμα αιτήματος</button>
+              <button className="button button-outline" value="mailRequest">Δείγμα προτιμολογίου</button>
               <button className="button button-outline" value="mailReminder">Δείγμα υπενθύμισης</button>
               <button className="button button-outline" value="mailReceipt">Δείγμα απόδειξης</button>
               <button className="button button-outline" value="mailDomain">Δείγμα domain</button>

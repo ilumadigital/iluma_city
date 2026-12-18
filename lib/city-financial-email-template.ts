@@ -47,7 +47,7 @@ const template = `<!doctype html>
         </td></tr>
         <tr><td class="content ink" style="padding:0 32px 24px;font-size:16px;line-height:1.55;color:#171717;">
           <p style="margin:0 0 12px;">{{greeting}}</p>
-          <p style="margin:0;">{{message}}</p>
+          <p style="margin:0;">{{message}}</p>{{sections}}
         </td></tr>
         <!-- details:start -->
         <tr><td class="content" style="padding:0 32px 24px;">
@@ -100,7 +100,8 @@ export function renderBrandedFinancialEmail(fields:EmailFields) {
     .replace(/<!-- details:start -->[\s\S]*?<!-- details:end -->/, section=>fields.amount ? section : '')
     .replace(/<!-- action:start -->[\s\S]*?<!-- action:end -->/, section=>fields.action_url ? section : '')
     .replace(/{{([a-z_]+)}}/g, (_match,key:keyof EmailFields)=>{
-      if(key==='message')return format(fields.message)+sections;
+      if(key==='sections')return sections;
+      if(key==='message')return format(fields.message);
       if(key==='greeting'&&!fields.greeting)return '';
       return Object.hasOwn(values,key)&&typeof values[key]==='string'?escapeHtml(values[key] as string):'';
     });

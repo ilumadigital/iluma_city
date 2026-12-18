@@ -53,6 +53,23 @@ test('Ασφαλής μορφοποίηση και πραγματικό CTA', ()
   assert.ok(mail.html.includes('href="' + link + '"'));
   assert.equal(rich('**ok**'), '\x3cstrong>ok</strong>');
 });
+test('Η προεπισκόπηση ακολουθεί τα βήματα της προσφοράς και διατηρεί τον κοινό σχεδιασμό', () => {
+  const mail = mailFor({
+    client:'Customer',title:'Project',link:'https://example.test/offers/demo',expires_on:'2032-01-19',
+    description:'Scope',items:[{label:'Development',cents:'100000'}],vat_cents:'24000',amount_cents:'124000',
+    content:{intro:'Intro',rate:'24',sections:[{title:'Terms',body:'**Clause**',required:true}]}
+  },{subject:'Offer',body:'Welcome'});
+  for(const output of [mail.html,mail.text]){
+    let pos=-1;
+    for(const token of ['Project','Customer','19/01/2032','Welcome','Intro','Scope','Development','24%','Terms','Clause','https://example.test/offers/demo']){
+      const next=output.indexOf(token,pos+1);
+      assert.ok(next>pos,token);
+      pos=next;
+    }
+  }
+  assert.ok(mail.html.includes('<strong>Clause</strong>'));
+  assert.ok(mail.html.includes('#D4FF00'));
+});
 test('GSM, Unicode, αριθμοί και τμήματα', () => {
   assert.equal(encoding('€'.repeat(80)).parts, 1);
   assert.equal(encoding('€'.repeat(81)).parts, 2);

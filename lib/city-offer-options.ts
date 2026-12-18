@@ -100,11 +100,12 @@ export function mailFor(o: OfferMailData, template: typeof defaultMail) {
     sections.push({ heading: t.title + (t.required ? ' · Υποχρεωτική αποδοχή' : ''), body: t.body });
   const expires = o.expires_on?.split('-').reverse().join('/') || '—';
   const heading = 'Προσφορά · ' + o.title;
+  const metadata = 'Για ' + o.client + (o.expires_on ? ' · Ισχύει έως ' + expires : '');
   const text = [
     heading,
+    metadata,
     body,
     ...sections.map((s) => s.heading + '\n' + s.body),
-    'Ισχύει έως ' + expires,
     o.link,
   ].join('\n\n');
   return {
@@ -113,7 +114,7 @@ export function mailFor(o: OfferMailData, template: typeof defaultMail) {
     html: renderBrandedFinancialEmail({
       subject,
       headline: heading,
-      greeting: '',
+      greeting: metadata,
       message: body,
       sections,
       preheader: subject,
