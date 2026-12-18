@@ -1,3 +1,4 @@
+import {bankUploadEnabled,scannerStatus} from '@/lib/city-bank-transfers';
 import {controlState,controlAutomation} from '@/lib/city-automation';
 import {FinancialInputError} from '@/lib/city-financial-fields';
 import { NextResponse, type NextRequest } from 'next/server';
@@ -19,12 +20,13 @@ export async function GET(req:NextRequest) {
     if (!actor) throw new CityAccessError(401,'Απαιτείται σύνδεση.');
     const offset=req.nextUrl.searchParams.get('offset')??'0';
     if(!/^\d{1,6}$/.test(offset))throw new CityAccessError(400,'Μη έγκυρη σελίδα.');
-    return json(await withCityTenant(actor,req.headers.get('x-city-organization-id'),'finance',async (db,org,role)=>{
+    const health = await withCityTenant(actor,req.headers.get('x-city-organization-id'),'finance',async (db,org,role)=>{
       // Worker configuration is process-wide. Only report it for its configured organization.
       const configured=process.env.CITY_FINANCIAL_AUTOMATION_ORG===org;
       const worker=Boolean(configured&&process.env.CITY_FINANCIAL_AUTOMATION_ACTOR&&
         /^[a-f0-9]{64}$/i.test(process.env.CITY_FINANCIAL_WORKER_TOKEN??''));
       return {
+        checkScanner:configured && (role==='owner'||role==='admin'),
         control:await controlState(db,org),admin:role==='owner'||role==='admin',
         queue:await readFinancialMailHealth(db,org),
         activity:await readMailActivity(db,org,Number(offset),req.nextUrl.searchParams.get('failed')==='1'),
@@ -33,7 +35,9 @@ export async function GET(req:NextRequest) {
         delivery:configured?financialDeliveryConfig()?.mode??'off':'off',
         worker:!worker?'unconfigured':process.env.CITY_FINANCIAL_AUTOMATIONS_PAUSED==='true'?'paused':'configured'
       };
-    }));
+    });
+    const {checkScanner, ...summary} = health;
+    return json({...summary, ...(checkScanner ? {bankUpload:bankUploadEnabled(), scanner:await scannerStatus()} : {})});
   } catch (issue) {
     if (issue instanceof CityAccessError) return json({error:issue.message},issue.status);
     return json({error:'Η κατάσταση της οικονομικής ουράς δεν είναι διαθέσιμη.'},503);

@@ -58,6 +58,8 @@ export type MydataPage = {
   total_invoice_elements: number; skipped_invoice_elements: number;
   unreadable_credit_elements: number;
   unreadable_invoice_elements: number;
+  identical_invoice_elements?: number;
+  conflicting_invoice_elements?: number;
 };
 
 function isObj(input: unknown): input is Node {
@@ -159,7 +161,8 @@ export function parseRequestedDoc(value: unknown): MydataPage {
   if (Object.keys(root).some(key => !requestedDocMembers.has(key)))
     throw new Error('UNEXPECTED_MYDATA_SCHEMA');
   const invoicesRaw = list(docItems(root.invoicesDoc, 'invoice'));
-  const seen = new Set<string>();
+  const seen = new Map<string, MydataInvoice>();
+  let identical = 0, conflicting = 0;
   const invoices: MydataInvoice[] = [];
   let unreadableCredits = 0;
   let unreadableInvoices = 0;
@@ -171,8 +174,14 @@ export function parseRequestedDoc(value: unknown): MydataPage {
       if (!type || type === '5.1') unreadableCredits++;
       continue;
     }
-    if (seen.has(invoice.mark)) continue;
-    seen.add(invoice.mark);
+    const previous = seen.get(invoice.mark);
+    if (previous) {
+      // Only a repeat of the same normalized CITY record is harmless.
+      if (JSON.stringify(previous) === JSON.stringify(invoice)) identical++;
+      else conflicting++;
+      continue;
+    }
+    seen.set(invoice.mark, invoice);
     invoices.push(invoice);
   }
   const cancellations:MydataCancellation[] = [];
@@ -192,7 +201,9 @@ export function parseRequestedDoc(value: unknown): MydataPage {
     total_invoice_elements:invoicesRaw.length,
     skipped_invoice_elements:invoicesRaw.length-invoices.length,
     unreadable_credit_elements:unreadableCredits,
-    unreadable_invoice_elements:unreadableInvoices
+    unreadable_invoice_elements:unreadableInvoices,
+    identical_invoice_elements:identical,
+    conflicting_invoice_elements:conflicting
   };
 }
 

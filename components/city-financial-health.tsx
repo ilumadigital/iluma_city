@@ -4,11 +4,14 @@ import { useEffect, useState } from 'react';
 import type { FinancialMailHealth,MailActivity } from '@/lib/city-financial-history';
 
 type Health={
+  bankUpload?:boolean;
+  scanner?:'responding'|'unset'|'invalid'|'disabled'|'unavailable';
   admin:boolean;control:{paused:boolean;version:string;last_tick:string|null};
   queue:FinancialMailHealth;activity:MailActivity;cycles:number;installments:number;
   delivery:'live'|'test'|'mailpit'|'off';
   worker:'configured'|'paused'|'unconfigured';
 };
+const scannerLabels={responding:'Απαντά στο PING',unset:'Χωρίς ρύθμιση',invalid:'Μη έγκυρη ρύθμιση',disabled:'Υποβολές ανενεργές',unavailable:'Δεν απαντά'};
 const states={scheduled:'Προγραμματισμένο',ready:'Έτοιμο',processing:'Σε εξέλιξη',failed:'Αποτυχία',sent:'Εστάλη',suppressed:'Παραλείφθηκε'};
 const reasons:Record<string,string>={
   collection_hold:'Επισφαλής οφειλή',request_closed:'Κλειστό αίτημα',service_cancelled:'Ακυρωμένη υπηρεσία',superseded:'Νεότερη ειδοποίηση',
@@ -54,6 +57,8 @@ export function CityFinancialHealth() {
     {error&&<p role="alert">{error}</p>}
     {!data&&!error&&<p role="status">Ανάκτηση κατάστασης…</p>}
     {data&&<dl className="city-statement-totals">
+      {data.scanner&&<div><dt>Υποβολή καταθετηρίου</dt><dd>{data.bankUpload?'Ενεργή':'Ανενεργή'}</dd></div>}
+      {data.scanner&&<div><dt>ClamAV</dt><dd>{scannerLabels[data.scanner]}</dd></div>}
       <div><dt>Λειτουργία email</dt><dd>{deliveryLabels[data.delivery]}</dd></div>
       <div><dt>Ρύθμιση worker</dt><dd>{workerLabels[data.worker]}</dd></div>
       <div><dt>Έτοιμα προς αποστολή</dt><dd>{data.queue.ready}</dd></div>
@@ -64,6 +69,8 @@ export function CityFinancialHealth() {
       <div><dt>Τελευταία δοκιμαστική αποστολή</dt><dd>{date(data.queue.last_test_at)}</dd></div>
     </dl>}
     <button type="button" className="button button-outline" disabled={!data&&!error} onClick={()=>setRefresh(value=>value+1)}>Ανανέωση</button>
+    {data?.bankUpload&&data.scanner==='unset'&&<p role="status">Οι υποβολές PDF ελέγχονται ως προς τη μορφή και το μέγεθος χωρίς σάρωση από ClamAV.</p>}
+    {data?.scanner==='unavailable'&&<p role="status">Ο σαρωτής δεν απαντά. Μέχρι να επανέλθει, τα νέα PDF δεν μπορούν να περάσουν τον έλεγχο.</p>}
     {data&&<>
       <p>Τελευταία κλήση worker · {date(data.control.last_tick)} · {data.control.paused?'Σε παύση από CITY':'Χωρίς παύση από CITY'}</p>
       {data.admin&&<button disabled={busy} className="button button-outline" onClick={()=>change(data.control.paused?'resume':'pause')}>{data.control.paused?'Συνέχιση':'Παύση'} αυτοματισμών CITY</button>}

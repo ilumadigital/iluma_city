@@ -90,13 +90,19 @@ export async function collectMydataPages(first: MydataPage,
   let unreadableCredits = 0;
   let unreadableInvoices = 0;
   let complete = false;
+  let stop: 'cursor_repeat'|'page_limit'|'deadline'|'page_error'|null = null;
+  let identical = 0, conflicting = 0;
   for (;;) {
     pageCount++;
     excludedMalformed += page.skipped_invoice_elements;
+    identical += page.identical_invoice_elements ?? 0;
+    conflicting += page.conflicting_invoice_elements ?? 0;
     unreadableCredits += page.unreadable_credit_elements ?? 0;
     unreadableInvoices += page.unreadable_invoice_elements ?? 0;
     for (const invoice of page.invoices) {
-      if (!invoices.has(invoice.mark)) invoices.set(invoice.mark, invoice);
+      const prior = invoices.get(invoice.mark);
+      if (!prior) invoices.set(invoice.mark, invoice);
+      else if (JSON.stringify(prior) !== JSON.stringify(invoice)) conflicting++;
       if (invoice.cancelled_by_mark) cancellations.set(invoice.mark, invoice.cancelled_by_mark);
     }
     for (const item of page.cancellations) cancellations.set(item.invoice_mark, item.cancellation_mark);
@@ -105,16 +111,19 @@ export async function collectMydataPages(first: MydataPage,
       break;
     }
     const key = JSON.stringify(page.continuation);
-    if (visited.has(key) || pageCount >= (options?.pageLimit ?? 8) || Date.now() >= deadline) break;
+    if (visited.has(key)) { stop='cursor_repeat'; break; }
+    if (pageCount >= (options?.pageLimit ?? 8)) { stop='page_limit'; break; }
+    if (Date.now() >= deadline) { stop='deadline'; break; }
     visited.add(key);
     try {
       page = await next(page.continuation);
     } catch (error) {
       if (!options?.keepPartial) throw error;
+      stop=Date.now() >= deadline ? 'deadline' : 'page_error';
       break;
     }
   }
-  return { invoices: [...invoices.values()], cancellations, pageCount, complete, excludedMalformed, unreadableCredits, unreadableInvoices };
+  return { invoices: [...invoices.values()], cancellations, pageCount, complete, excludedMalformed, unreadableCredits, unreadableInvoices, identical, conflicting, stop };
 }
 
 function byDateAndMark(a: MydataInvoice, b: MydataInvoice) {
