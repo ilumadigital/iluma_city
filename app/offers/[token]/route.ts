@@ -51,15 +51,15 @@ async function handle(req: NextRequest, ctx: Params, write: boolean) {
       );
     return page(
       offer.title,
-      `<p>Για ${e(offer.client)} · Έκδοση ${offer.revision}</p>
+      `<section class="offer-details"><p>Για ${e(offer.client)} · Έκδοση ${offer.revision}</p>
    <p>Ισχύει έως ${e(offer.expires_on.split('-').reverse().join('/'))}</p>
    <dl>${offer.items.map((i) => '<div><dt>' + e(i.label) + '</dt><dd>' + money(i.cents) + '</dd></div>').join('')}
    <div><dt>ΦΠΑ</dt><dd>${money(offer.vat_cents)}</dd></div></dl><h2>Σύνολο ${money(offer.amount_cents)}</h2>
    <p style="white-space:pre-wrap;overflow-wrap:anywhere">${e(offer.description)}</p>
    <form method="post"><label>Ονοματεπώνυμο<input required maxlength="120" name="name" autocomplete="name"></label>
-   <label><input type="checkbox" required name="confirm" value="yes"> Έχω διαβάσει την προσφορά και μπορώ να απαντήσω για λογαριασμό του πελάτη.</label>
+   <label class="offer-confirm"><input type="checkbox" required name="confirm" value="yes"> Έχω διαβάσει την προσφορά και μπορώ να απαντήσω για λογαριασμό του πελάτη.</label>
    <button name="decision" value="accepted">Αποδοχή προσφοράς</button>
-   <button class="secondary" name="decision" value="rejected">Απόρριψη προσφοράς</button></form>`,
+   <button class="secondary" name="decision" value="rejected">Απόρριψη προσφοράς</button></form></section>`,
     );
   } catch {
     return unavailable();
