@@ -55,7 +55,7 @@ export function offerPage(o: OfferView, revision?: number) {
     ? choices(total)
         .map(
           (p) =>
-            `<label class="offer-confirm plan"><input type="radio" name="count" value="${p.length}" ${p.length === 1 ? 'checked' : ''}><span>${p.length === 1 ? 'Εφάπαξ εξόφληση' : p.length + ' δόσεις'}<small>${p.map((i) => money(i.amountCents)).join(' + ')}</small></span></label>`,
+            `<label class="offer-confirm plan"><input type="radio" name="count" value="${p.length}" ${p.length === 1 ? 'checked' : ''}><span>${p.length === 1 ? 'Εφάπαξ εξόφληση' : p.length + ' δόσεις · ' + p.map((i) => i.value + '%').join(' / ')}<small>${p.map((i) => money(i.amountCents)).join(' + ')}</small></span></label>`,
         )
         .join('')
     : '';
