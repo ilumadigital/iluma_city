@@ -7,6 +7,7 @@ import { MydataReadError } from '@/lib/mydata-read-errors';
 import { fetchMydataPage } from './city-mydata';
 import {
   collectMydataPages,
+  crossSourceConflicts,
   mergeMydataPeriod,
   billingVatKey,
   uniqueBillingClients,
@@ -178,12 +179,8 @@ export async function syncDownload(job: Job, read = fetchMydataPage): Promise<Re
     if (b.excludedMalformed !== b.identical || b.unreadableCredits || b.unreadableInvoices)
       return { outcome: 'partial', source, issue: 'unreadable' };
   }
-  const byMark = new Map(transmitted.invoices.map((row) => [row.mark, row]));
-  for (const row of received.invoices) {
-    const prior = byMark.get(row.mark);
-    if (prior && JSON.stringify(prior) !== JSON.stringify(row))
-      return { outcome: 'partial', issue: 'conflict' };
-  }
+  if (crossSourceConflicts(transmitted.invoices, received.invoices))
+    return { outcome: 'partial', issue: 'conflict' };
   const docs = mergeMydataPeriod({ transmitted, received }, job.start, job.finish).filter((d) =>
     isIssuedBy(d, issuer),
   );

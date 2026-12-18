@@ -1,4 +1,5 @@
 'use client';
+import { fieldLabels, invoiceFields, syncRange, type FieldIssues } from '@/lib/mydata-diagnostics';
 import { MydataSync } from './city-mydata-sync';
 
 import { Suspense, useEffect, useState, type KeyboardEvent } from 'react';
@@ -14,10 +15,13 @@ import { receivedCents, type InvoiceReceipt, type InvoiceReceipts } from '@/lib/
 import { uniqueBillingClients, billingVatKey, customerVatOptions, isBillableInvoice, isIssuedBy, mydataReceivableBalance, relateMydataCredits, selectIssuedInvoices, summarizeBilledInvoices, type BillingClient,
   type MydataSource, type PeriodInvoice } from '@/lib/mydata-client-matches';
 
-type ReadStatus = { complete: boolean; pages: number; skipped: number; error: string | null };
+type ReadStatus = {
+  unreadable?: number; fields?: FieldIssues; identical?: number; conflicting?: number;
+  complete: boolean; pages: number; skipped: number; error: string | null };
 type Preview = {
   invoices: PeriodInvoice[];
   clients: BillingClient[];
+  crossConflicts: number;
   sources: Record<MydataSource, ReadStatus>;
   issuer_vat:string|null;
   balancesComplete:boolean;
@@ -113,7 +117,7 @@ function InvoiceList({clientId}:{clientId:string}) {
     const client=clientsByVat.get(billingVatKey(invoice.counterpart_country,invoice.counterpart_vat));
     return client?[[invoice.mark,client.name] as const]:[];
   }));
-  const complete = Boolean(data && Object.values(data.sources).every(source=>source.complete && source.skipped===0));
+  const complete = Boolean(data && !data.crossConflicts && Object.values(data.sources).every(source=>source.complete && source.skipped===0));
   const totals = filtering && complete ? summarizeBilledInvoices(rows) : null;
   const related = relateMydataCredits(rows,data?.issuer_vat??'');
   const forReview=[...related.credits.values()].filter(credit=>credit.status==='review').length;
@@ -224,7 +228,14 @@ function InvoiceList({clientId}:{clientId:string}) {
   return <section className="panel">
     <header><h2>ΑΑΔΕ myDATA</h2></header>
     <div className="panel-body">
-      {!clientId&&<MydataSync/>}
+      {!clientId&&<MydataSync onInspect={attempt=>{
+        const dates = syncRange(attempt);
+        clearClient();
+        setView('invoices');
+        setPeriod('custom');
+        setCustom(dates);
+        setRange(dates);
+      }}/>}
       <div role="group" aria-label="Προβολή myDATA" style={{display:'flex',flexWrap:'wrap',gap:6,marginBottom:12}}>
         <button type="button" className={view==='invoices'?'button button-green':'button button-outline'}
           aria-pressed={view==='invoices'} onClick={()=>setView('invoices')}>Παραστατικά</button>
@@ -287,10 +298,19 @@ function InvoiceList({clientId}:{clientId:string}) {
       {data&&<>
         {(['transmitted','received'] as const).map(source=>{
           const status = data.sources[source];
-          return !status.complete && <p key={source} role="status">
-            {sourceLabels[source]} · {status.error ?? 'Μερική ανάκτηση. Μικρότερο διάστημα μπορεί να εμφανίσει περισσότερα παραστατικά.'}
-          </p>;
+          if (status.complete && !status.skipped && !status.identical) return null;
+          const fields = invoiceFields.filter(key=>status.fields?.[key])
+            .map(key=>fieldLabels[key]+' ('+status.fields?.[key]+')');
+          return <div key={source} role="status" style={{marginBlock:12}}>
+            <strong>{sourceLabels[source]} · {range.from} – {range.to}</strong>
+            {!status.complete && <div>{status.error ?? 'Μερική ανάκτηση. Δοκίμασε μικρότερο διάστημα.'}</div>}
+            {!!status.unreadable && <div>Μη αναγνώσιμα παραστατικά ({status.unreadable}).
+              {' '}Πεδία που λείπουν ή δεν αναγνωρίζονται — {fields.join(' · ')}</div>}
+            {!!status.conflicting && <div>Διαφορετικά στοιχεία για το ίδιο ΜΑΡΚ ({status.conflicting}).</div>}
+            {!!status.identical && <div>Πανομοιότυπες επαναλήψεις ({status.identical}). Κάθε παραστατικό μετρά μία φορά.</div>}
+          </div>;
         })}
+        {!!data.crossConflicts && <p role="status">Διαφορές για το ίδιο ΜΑΡΚ μεταξύ διαβιβασθέντων και ληφθέντων ({data.crossConflicts}).</p>}
         {query.trim()&&!buyer&&!options.length&&<p role="status">Δεν βρέθηκε πελάτης.</p>}
         {invalidLink&&<p role="status">Ο πελάτης δεν είναι διαθέσιμος ή δεν έχει ΑΦΜ τιμολόγησης.</p>}
         {!invalidLink&&!data.issuer_vat&&<div style={{marginTop:12}}>
@@ -332,8 +352,7 @@ function InvoiceList({clientId}:{clientId:string}) {
           <input type="checkbox" checked={openOnly} onChange={event=>{setOpenOnly(event.target.checked);setPage(0);}}/>
           Μόνο εκκρεμή και προς έλεγχο
         </label>}
-        <p role="status">{shownRows.length} {filtering?'παραστατικά προς τον επιλεγμένο λήπτη':'παραστατικά περιόδου'}.
-          {Object.values(data.sources).some(s=>s.skipped>0)&&' Η ΑΑΔΕ επέστρεψε και μη αναγνώσιμες ή διπλές εγγραφές.'}</p>
+        <p role="status">{shownRows.length} {filtering?'παραστατικά προς τον επιλεγμένο λήπτη':'παραστατικά περιόδου'}.</p>
         <div className="scroll-x" style={{marginTop:12}}>
           <table>
             <thead><tr><th>Πηγή</th><th>Ημερομηνία</th><th>Παραστατικό</th><th>Εκδότης</th><th>Λήπτης</th><th>Πελάτης CITY</th>

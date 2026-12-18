@@ -306,3 +306,29 @@ const linkedStatement=(await import('../lib/city-client-statement.ts')).buildCli
 assert.equal(linkedStatement.movements.length,1);
 assert.equal(linkedStatement.movements[0].cents,'900');
 assert.equal(linkedStatement.received,500n);
+
+const {syncRange} = await import('../lib/mydata-diagnostics.ts');
+assert.deepEqual(syncRange('2026-12-18T14:24:41Z'),{from:'2026-11-18',to:'2026-12-18'});
+assert.deepEqual(syncRange('2026-03-31T21:15:00Z'),{from:'2026-03-02',to:'2026-04-01'});
+for (const zone of ['Z','+02:00','-14:00']) {
+  const padded = sample.replace('2026-11-28','2026-11-28'+zone)
+    .replace('124.00','+124.0000').replace('24.00</','24.000</');
+  assert.deepEqual(parseMydataXml(padded).invoices, parsed.invoices);
+}
+assert.deepEqual(repeated.field_issues,{mark:1,issueDate:1});
+assert.deepEqual(parseMydataXml(sample.replace('2026-11-28','2026-11-28+14:01')).field_issues,{issueDate:1});
+const malformed = parseMydataXml(sample.replace(/<inv:issuer>.*?<\/inv:issuer>/,'')
+  .replace('100.00','100.0001').replace('24.00','secret').replace('124.00','')
+  .replace('>2.1<','><'));
+assert.deepEqual(malformed.field_issues,{issuerVat:1,net:1,vat:1,gross:1,invoiceType:1});
+assert.equal(malformed.invoices.length,0);
+const diagnosticBatch = await collectMydataPages(repeated,async()=>({...repeated,continuation:null}),
+  Date.now()+1000);
+assert.deepEqual(diagnosticBatch.fieldIssues,{mark:2,issueDate:2});
+assert.equal(diagnosticBatch.unreadableInvoices,4);
+assert.equal(diagnosticBatch.identical,3);
+assert.equal(diagnosticBatch.invoices.length,1);
+assert.equal(diagnosticBatch.excludedMalformed-diagnosticBatch.identical,4);
+const {crossSourceConflicts} = await import('../lib/mydata-client-matches.ts');
+assert.equal(crossSourceConflicts(parsed.invoices, repeated.invoices),0);
+assert.equal(crossSourceConflicts(parsed.invoices, [{...original,gross:'125.00'}]),1);
