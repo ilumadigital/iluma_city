@@ -9,17 +9,28 @@ test('ΦΠΑ επί καθαρής αξίας', () => {
 });
 test('Επιλογές και ακριβής κατανομή λεπτών', () => {
   for (const [total, count] of [
+    [0n, 1],
     [1n, 1],
-    [2n, 2],
-    [99999n, 2],
-    [100000n, 2],
-    [100001n, 3],
-    [300000n, 3],
-    [300001n, 4],
-    [999999999999999n, 4],
+    [49999n, 1],
+    [50000n, 2],
+    [149999n, 2],
+    [150000n, 3],
+    [299999n, 3],
+    [300000n, 4],
+    [499999n, 4],
+    [500000n, 5],
+    [500003n, 5],
+    [999999999999999n, 5],
   ]) {
     const plans = choices(total);
-    assert.equal(plans.length, count);
+    const allowed = [1, 2, 3, 4, 6].slice(0, count);
+    assert.deepEqual(plans.map(p => p.length), allowed);
+    for (const n of [1, 2, 3, 4, 5, 6, 7]) {
+      const form = new FormData();
+      form.set('count', String(n));
+      if (!allowed.includes(n)) assert.throws(() => response(total, [], form));
+      else assert.deepEqual(response(total, [], form).plan, plans.find(p => p.length === n));
+    }
     for (const p of plans)
       assert.equal(
         p.reduce((s, i) => s + BigInt(i.amountCents), 0n),
@@ -27,8 +38,8 @@ test('Επιλογές και ακριβής κατανομή λεπτών', () 
       );
   }
   assert.deepEqual(
-    choices(300001n).map((p) => p.map((i) => i.value)),
-    [['100'], ['40', '60'], ['30', '30', '40'], ['30', '20', '20', '30']],
+    choices(500000n).map((p) => p.map((i) => i.value)),
+    [['100'], ['40', '60'], ['40', '30', '30'], ['30', '25', '25', '20'], ['20', '20', '15', '15', '15', '15']],
   );
 });
 test('Όροι, διακανονισμός και βασικό σχήμα', () => {
@@ -37,7 +48,7 @@ test('Όροι, διακανονισμός και βασικό σχήμα', () =
   assert.throws(() => response(300001n, t, f));
   f.set('term0', 'yes');
   f.set('count', '4');
-  assert.throws(() => response(300000n, t, f));
+  assert.equal(response(300000n, t, f).plan.length, 4);
   f.set('count', '2');
   f.set('request', 'Πρόταση');
   assert.throws(() => response(300000n, t, f));

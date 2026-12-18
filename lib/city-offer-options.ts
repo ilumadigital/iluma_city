@@ -20,12 +20,19 @@ export function terms(raw: unknown): Term[] {
     required: t?.required !== false,
   }));
 }
+// Minimum offer totals include VAT and are expressed in euro cents.
+const offerPlans = [
+  { minimum: 0, percentages: [100] },
+  { minimum: 50_000, percentages: [40, 60] },
+  { minimum: 150_000, percentages: [40, 30, 30] },
+  { minimum: 300_000, percentages: [30, 25, 25, 20] },
+  { minimum: 500_000, percentages: [20, 20, 15, 15, 15, 15] },
+];
+
 export function choices(total: bigint) {
-  const max = total > 300000 ? 4 : total > 100000 ? 3 : 2;
-  const plans = [[100], [40, 60], [30, 30, 40], [30, 20, 20, 30]];
-  return plans
-    .filter((p) => p.length === 1 || (p.length <= max && total >= p.length))
-    .map((p) =>
+  return offerPlans
+    .filter(({ minimum }) => total >= minimum)
+    .map(({ percentages: p }) =>
       installmentPlan(
         total,
         p.length === 1
