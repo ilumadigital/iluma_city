@@ -19,6 +19,9 @@ type State = {
     version: number;
     enabled: boolean;
     outcome: string | null;
+    issue_source: 'transmitted' | 'received' | null;
+    last_issue: string | null;
+    attempt_at: string | null;
     next_run: string;
     running: boolean;
   } | null;
@@ -30,6 +33,23 @@ const states: Record<string, string> = {
   failed: 'Αποτυχία ανάγνωσης',
   partial: 'Ελλιπής ανάγνωση',
   configuration: 'Έλεγξε τα στοιχεία σύνδεσης',
+};
+const issues: Record<string, string> = {
+  cursor_repeat: 'Η ΑΑΔΕ επέστρεψε ξανά τον ίδιο δείκτη σελίδας.',
+  page_limit: 'Η ανάγνωση χρειάζεται περισσότερες από 12 σελίδες.',
+  deadline: 'Η ανάγνωση ξεπέρασε το χρονικό όριο.',
+  page_error: 'Η ανάκτηση επόμενης σελίδας διακόπηκε.',
+  unreadable: 'Λείπουν ή δεν αναγνωρίζονται πεδία σε ένα ή περισσότερα παραστατικά.',
+  conflict: 'Βρέθηκαν διαφορετικά στοιχεία για το ίδιο ΜΑΡΚ. Χρειάζεται έλεγχος.',
+  document_limit: 'Βρέθηκαν περισσότερα από 5.000 παραστατικά του εκδότη.',
+  credentials: 'Έλεγξε τα αποθηκευμένα στοιχεία myDATA και το ΑΦΜ εκδότη.',
+  credentials_changed: 'Τα στοιχεία σύνδεσης άλλαξαν κατά την ανάγνωση.',
+  access: 'Η ΑΑΔΕ απέρριψε την πρόσβαση. Έλεγξε τα στοιχεία σύνδεσης.',
+  rate_limit: 'Η ΑΑΔΕ περιόρισε προσωρινά τα αιτήματα.',
+  upstream: 'Η υπηρεσία της ΑΑΔΕ είναι προσωρινά μη διαθέσιμη.',
+  network: 'Το CITY δεν μπόρεσε να συνδεθεί με την ΑΑΔΕ.',
+  response: 'Η απάντηση της ΑΑΔΕ δεν ήταν η αναμενόμενη.',
+  read_error: 'Η ανάκτηση δεδομένων διακόπηκε.',
 };
 export function MydataSync() {
   const [data, set] = useState<State>(),
@@ -69,13 +89,15 @@ export function MydataSync() {
   }, []);
   const plan = data?.plan,
     snap = data?.snapshot;
+  const incomplete = plan && !plan.running && plan.outcome && plan.outcome !== 'complete';
   const rows = [...(snap?.documents || [])].reverse().filter((d) => !review || !d.clientId);
   if (!data && !error) return null;
   return (
     <details className="city-sync-panel">
       <summary>
         Αυτόματη ανάγνωση myDATA · {plan?.enabled ? 'Ενεργή' : 'Ανενεργή'}{' '}
-        {snap ? ' · ' + date(snap.captured_at) : ''}
+        {incomplete ? ' · ' + states[plan.outcome!] : ''}
+        {snap ? ' · Τελευταία πλήρης ανάγνωση ' + date(snap.captured_at) : ''}
       </summary>
       <p>
         Παραστατικά του εκδότη για τις τελευταίες 31 ημέρες. Ανανέωση ανά έξι ώρες με τον οικονομικό worker. Η
@@ -90,6 +112,16 @@ export function MydataSync() {
           {plan.running ? 'Ανάκτηση σε εξέλιξη' : states[plan.outcome || ''] || 'Αναμονή πρώτης εκτέλεσης'}{' '}
           {plan.enabled && !plan.running && ' · Επόμενη εκτέλεση από ' + date(plan.next_run)}
         </p>
+      )}
+      {incomplete && (
+        <div role="status">
+          <strong>{plan.issue_source === 'received' ? 'Ληφθέντα' :
+            plan.issue_source === 'transmitted' ? 'Διαβιβασθέντα' : 'Συγχρονισμός'}
+            {plan.attempt_at && ' · ' + date(plan.attempt_at)}</strong>
+          <p>{issues[plan.last_issue || ''] || 'Η αιτία θα καταγραφεί στην επόμενη εκτέλεση.'}</p>
+          <p>{snap ? 'Τα παρακάτω στοιχεία προέρχονται από την προηγούμενη πλήρη ανάγνωση.' :
+            'Δεν υπάρχει διαθέσιμη πλήρης ανάγνωση με τα τρέχοντα στοιχεία σύνδεσης.'}</p>
+        </div>
       )}
       <div className="city-client-actions">
         <button className="button button-outline" disabled={busy} onClick={() => load()}>

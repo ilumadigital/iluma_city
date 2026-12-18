@@ -22,6 +22,12 @@ const invalidMark = invoice.replace('123456789012345', '0');
 const repeated = parseMydataXml(sample.replace('</req:invoicesDoc>', duplicate + invalidDate + invalidMark + '</req:invoicesDoc>'));
 assert.equal(repeated.total_invoice_elements, 4);
 assert.equal(repeated.skipped_invoice_elements, 3);
+assert.equal(repeated.identical_invoice_elements,1);
+assert.equal(repeated.unreadable_invoice_elements,2);
+assert.equal(repeated.conflicting_invoice_elements,0);
+const conflicting=parseMydataXml(sample.replace('</req:invoicesDoc>',duplicate.replace('124.00','125.00')+'</req:invoicesDoc>'));
+assert.equal(conflicting.conflicting_invoice_elements,1);
+assert.equal(conflicting.identical_invoice_elements,0);
 assert.deepEqual(repeated.invoices, parsed.invoices);
 console.log('PASS: Namespaced myDATA XML parsing, cancellation, paging and unsafe XML denials');
 
@@ -57,6 +63,11 @@ assert.deepEqual(matches.rows.map(row=>[row.client?.id,row.kind,row.cancelled_by
   [['b','credit',null],[undefined,'invoice',null],['a','invoice','99']]);
 const repeatedPage = await collectMydataPages(parsed,async () => parsed,Date.now()+1000);
 assert.equal(repeatedPage.complete,false);
+assert.equal(repeatedPage.stop,'cursor_repeat');
+const limited=await collectMydataPages(parsed,async()=>assert.fail(),Date.now()+1000,{pageLimit:1,keepPartial:true});
+assert.equal(limited.stop,'page_limit');
+const timed=await collectMydataPages(parsed,async()=>assert.fail(),Date.now()-1);
+assert.equal(timed.stop,'deadline');
 assert.equal(repeatedPage.pageCount,2);
 assert.equal(repeatedPage.invoices.length,1);
 console.log('PASS: invoice/client matching, country, issuer, type, date, multi-page cancellation and duplicates');

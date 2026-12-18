@@ -21,8 +21,33 @@ function bankScannerSocket() {
 }
 
 export function bankUploadEnabled() {
+  if (process.env.CITY_FINANCIAL_CLAMD_SOCKET && !bankScannerSocket()) return false;
   const flag=process.env.CITY_FINANCIAL_BANK_UPLOAD_ENABLED;
   return flag===undefined ? Boolean(bankScannerSocket()) : flag==='true';
+}
+
+// Check the local daemon without reading a receipt or returning its socket path.
+export async function scannerStatus() {
+  const socket = bankScannerSocket();
+  if (!socket) return process.env.CITY_FINANCIAL_CLAMD_SOCKET ? 'invalid' : 'unset';
+  if (!bankUploadEnabled()) return 'disabled';
+  return new Promise<'responding' | 'unavailable'>((resolve) => {
+    const client = createConnection(socket);
+    const stop = (ok: boolean) => {
+      clearTimeout(timer);
+      client.destroy();
+      resolve(ok ? 'responding' : 'unavailable');
+    };
+    const timer = setTimeout(() => stop(false), 1200);
+    let response = '';
+    client.once('connect', () => client.write('zPING\0'));
+    client.on('data', (part) => {
+      response += part.toString('utf8');
+      if (response.includes('\0') || response.length > 16) stop(response === 'PONG\0');
+    });
+    client.once('error', () => stop(false));
+    client.once('close', () => stop(false));
+  });
 }
 
 export async function bankAccounts(db:PoolClient,org:string,currency:FinancialCurrency|null=null) {

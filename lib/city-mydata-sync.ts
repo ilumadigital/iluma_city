@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { CityAccessError, withCityTenant } from './city-tenant';
 import { decryptMydataCredentials } from './city-settings-crypto';
+import { MydataReadError } from '@/lib/mydata-read-errors';
 import { fetchMydataPage } from './city-mydata';
 import {
   collectMydataPages,
@@ -22,7 +23,7 @@ export async function syncStatus(db: PoolClient, org: string) {
   const {
     rows: [plan],
   } = await db.query(
-    'SELECT enabled,next_run,attempt_at,lease_until>now() AS running,outcome,version FROM city_crm.mydata_schedule WHERE organization_id=$1',
+    'SELECT enabled,next_run,attempt_at,lease_until>now() AS running,outcome,last_issue,issue_source,version FROM city_crm.mydata_schedule WHERE organization_id=$1',
     [org],
   );
   const {
@@ -113,17 +114,33 @@ export async function claimSync(db: PoolClient, org: string, actor: string) {
   };
 }
 type Job = NonNullable<Awaited<ReturnType<typeof claimSync>>>;
+type Issue = 'credentials' | 'cursor_repeat' | 'page_limit' | 'deadline' | 'page_error' |
+  'unreadable' | 'conflict' | 'document_limit' | 'access' | 'rate_limit' | 'upstream' |
+  'network' | 'response' | 'read_error';
 type Result =
-  { outcome: 'failed' | 'partial' | 'configuration' } | { outcome: 'complete'; documents: MydataInvoice[] };
+  | { outcome: 'failed' | 'partial' | 'configuration'; issue: Issue; source?: MydataSource }
+  | { outcome: 'complete'; documents: MydataInvoice[] };
+
+function readIssue(e: unknown): Issue {
+  if (!(e instanceof MydataReadError)) return 'read_error';
+  switch (e.code) {
+    case 'AADE_AUTH_REJECTED': return 'access';
+    case 'AADE_RATE_LIMITED': return 'rate_limit';
+    case 'AADE_TIMEOUT': return 'deadline';
+    case 'AADE_NETWORK_UNAVAILABLE': return 'network';
+    case 'AADE_SERVICE_UNAVAILABLE': return 'upstream';
+    default: return 'response';
+  }
+}
 export async function syncDownload(job: Job, read = fetchMydataPage): Promise<Result> {
   let credentials: ReturnType<typeof decryptMydataCredentials>;
   try {
     credentials = decryptMydataCredentials(job.org, job.encrypted);
   } catch {
-    return { outcome: 'configuration' };
+    return { outcome: 'configuration', issue: 'credentials' };
   }
   const issuer = credentials.issuerVat;
-  if (!issuer) return { outcome: 'configuration' };
+  if (!issuer) return { outcome: 'configuration', issue: 'credentials' };
   const deadline = Date.now() + 18000;
   async function batch(source: MydataSource) {
     const args = {
@@ -134,37 +151,53 @@ export async function syncDownload(job: Job, read = fetchMydataPage): Promise<Re
       deadline,
     };
     const page = await read(args, credentials);
-    return collectMydataPages(
+    let continuationError: Issue | undefined;
+    const records = await collectMydataPages(
       page,
-      (continuation) => read({ ...args, continuation }, credentials),
+      async (continuation) => {
+        try {
+          return await read({ ...args, continuation }, credentials);
+        } catch (e) {
+          continuationError = readIssue(e);
+          throw e;
+        }
+      },
       deadline,
       { pageLimit: 12, keepPartial: true },
     );
+    return { ...records, continuationError };
   }
-  try {
-    const [transmitted, received] = await Promise.all([batch('transmitted'), batch('received')]);
-    if (
-      [transmitted, received].some(
-        (b) => !b.complete || b.excludedMalformed || b.unreadableCredits || b.unreadableInvoices,
-      )
-    )
-      return { outcome: 'partial' };
-    const docs = mergeMydataPeriod({ transmitted, received }, job.start, job.finish).filter((d) =>
-      isIssuedBy(d, issuer),
-    );
-    if (docs.length > 5000) return { outcome: 'partial' };
-    return { outcome: 'complete', documents: docs };
-  } catch {
-    return { outcome: 'failed' };
+  const [sent, incoming] = await Promise.allSettled([batch('transmitted'), batch('received')]);
+  if (sent.status === 'rejected') return { outcome: 'failed', source: 'transmitted', issue: readIssue(sent.reason) };
+  if (incoming.status === 'rejected') return { outcome: 'failed', source: 'received', issue: readIssue(incoming.reason) };
+  const transmitted = sent.value, received = incoming.value;
+  for (const [source, b] of [['transmitted', transmitted], ['received', received]] as const) {
+    if (!b.complete)
+      return { outcome: 'partial', source, issue: b.continuationError ?? b.stop ?? 'page_error' };
+    if (b.conflicting) return { outcome: 'partial', source, issue: 'conflict' };
+    if (b.excludedMalformed !== b.identical || b.unreadableCredits || b.unreadableInvoices)
+      return { outcome: 'partial', source, issue: 'unreadable' };
   }
+  const byMark = new Map(transmitted.invoices.map((row) => [row.mark, row]));
+  for (const row of received.invoices) {
+    const prior = byMark.get(row.mark);
+    if (prior && JSON.stringify(prior) !== JSON.stringify(row))
+      return { outcome: 'partial', issue: 'conflict' };
+  }
+  const docs = mergeMydataPeriod({ transmitted, received }, job.start, job.finish).filter((d) =>
+    isIssuedBy(d, issuer),
+  );
+  if (docs.length > 5000) return { outcome: 'partial', issue: 'document_limit' };
+  return { outcome: 'complete', documents: docs };
 }
 
 export async function finishSync(db: PoolClient, job: Job, result: Result) {
   const updated = await db.query(
-    `UPDATE city_crm.mydata_schedule SET lease=NULL,lease_until=NULL,outcome=$3,
+    `UPDATE city_crm.mydata_schedule SET lease=NULL,lease_until=NULL,outcome=$3,last_issue=$4,issue_source=$5,
  next_run=now()+CASE WHEN $3='complete' THEN interval '6 hours' ELSE interval '30 minutes' END
  WHERE organization_id=$1 AND lease=$2 AND enabled AND lease_until>now()`,
-    [job.org, job.lease, result.outcome],
+    [job.org, job.lease, result.outcome, result.outcome === 'complete' ? null : result.issue,
+      result.outcome === 'complete' ? null : result.source ?? null],
   );
   if (!updated.rowCount) return false;
   if (result.outcome === 'complete') {
@@ -178,7 +211,7 @@ export async function finishSync(db: PoolClient, job: Job, result: Result) {
     );
     if (!inserted.rowCount)
       await db.query(
-        "UPDATE city_crm.mydata_schedule SET outcome='configuration',next_run=now()+interval '30 minutes' WHERE organization_id=$1",
+        "UPDATE city_crm.mydata_schedule SET outcome='configuration',last_issue='credentials_changed',issue_source=NULL,next_run=now()+interval '30 minutes' WHERE organization_id=$1",
         [job.org],
       );
   }
