@@ -49,7 +49,7 @@ async function handle(req: NextRequest, write: boolean) {
         );
         if (!reserved.rowCount)
           throw new CityAccessError(409, 'Η αποστολή έχει ήδη ζητηθεί ή η προσφορά έκλεισε.');
-        return {org,mail:mailFor({...offer,link:offer.link},input.template??defaultMail),email:offer.email};
+        return {org,mail:mailFor({...offer,link:offer.link},input.template??offer.content?.mail??defaultMail),email:offer.email};
       });
       const result = await sendFinancialEmail(
         org,

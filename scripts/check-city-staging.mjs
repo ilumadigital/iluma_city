@@ -336,7 +336,7 @@ if(process.env.GITHUB_ACTIONS==='true'){
  const createOffer=async(label='Demo')=>{
    const p='/api/city/proposals';
    const created=await (await call(p,{body:{key:randomUUID(),client_id:clientId,title:'Staging offer',
-    expires_on:'2032-01-30',description:'<b>Test</b>',vat:'2.40',items:[{label,amount:'10.00'}]}})).json();
+    expires_on:'2032-01-30',description:'<b>Test</b>',rate:'24',intro:'Intro',sections:[{title:'Terms',body:'Terms',required:true}],items:[{label,amount:'10.00'}]}})).json();
    const list=await (await call(p)).json();
    assert.equal(list.canSend,false);
    const offer=list.offers.find(row=>row.id===created.id);
@@ -351,7 +351,7 @@ if(process.env.GITHUB_ACTIONS==='true'){
    assert.ok((await view.text()).includes('&lt;b&gt;Test&lt;/b&gt;'));
    assert.equal((await fetch(tamper(url))).status,404);
    const respond=(source,confirm)=>fetch(url,{method:'POST',headers:{origin:source,'content-type':'application/x-www-form-urlencoded'},
-     body:new URLSearchParams({decision,confirm,name:'Staging Customer'}).toString()});
+     body:new URLSearchParams({decision,confirm,name:'Staging Customer',count:'2',term0:'yes'}).toString()});
    assert.equal((await respond('https://example.test','yes')).status,404);
    assert.equal((await respond(origin,'no')).status,400);
    assert.equal((await respond(origin,'yes')).status,200);

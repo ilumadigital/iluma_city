@@ -10,7 +10,9 @@ const issuerLabels = {
   issuerDetails:'Πρόσθετα στοιχεία εκδότη'
 } as const;
 const mailLabels={
-  mailDomain:'Ανανέωση domain',mailHosting:'Ανανέωση hosting',mailMonthly:'Περιοδική χρέωση',mailGreeting:'Χαιρετισμός',mailClosing:'Κλείσιμο',mailAction:'Κουμπί πληρωμής',
+  mailAgreementSubject:'Θέμα συμφωνίας',mailAgreement:'Έναρξη συμφωνίας και πρώτη πληρωμή',
+  mailAcceptedSubject:'Θέμα αποδοχής · εσωτερικό',mailAccepted:'Αποδοχή προς ILUMA · {πελάτης} {τίτλος}',
+  mailDomainSubject:'Θέμα domain',mailDomain:'Ανανέωση domain',mailHostingSubject:'Θέμα hosting',mailHosting:'Ανανέωση hosting',mailMonthlySubject:'Θέμα συνδρομής',mailMonthly:'Περιοδική χρέωση',mailGreeting:'Χαιρετισμός',mailClosing:'Κλείσιμο',mailAction:'Κουμπί πληρωμής',
   mailRequestSubject:'Θέμα αιτήματος',mailRequest:'Κείμενο αιτήματος',
   mailReminderSubject:'Θέμα υπενθύμισης',mailReminder:'Κείμενο υπενθύμισης',
   mailReceiptSubject:'Θέμα απόδειξης',mailReceipt:'Κείμενο απόδειξης'
@@ -27,7 +29,7 @@ type Settings = {
 const path = '/api/city/financial/settings';
 
 export function CityFinancialSettings({section,onCompany}:{section:'company'|'templates';onCompany?:()=>void}) {
-  const [sample,setSample]=useState<{subject:string;text:string}|null>(null);
+  const [sample,setSample]=useState<{subject:string;text:string;html:string}|null>(null);
   const [settings,setSettings] = useState<Settings|null>(null);
   const [error,setError] = useState('');
   const [message,setMessage] = useState('');
@@ -84,7 +86,7 @@ export function CityFinancialSettings({section,onCompany}:{section:'company'|'te
       const value=settings?.configuration[key]??'';
       const onChange=(changed:string)=>{setSample(null);setSettings(current=>current?
         {...current,configuration:{...current.configuration,[key]:changed}}:current)};
-      return <label key={field}>{label}{['mailDomain','mailHosting','mailMonthly','issuerDetails','mailRequest','mailReminder','mailReceipt','mailClosing'].includes(key)
+      return <label key={field}>{label}{['mailAgreement','mailAccepted','mailDomain','mailHosting','mailMonthly','issuerDetails','mailRequest','mailReminder','mailReceipt','mailClosing'].includes(key)
         ?<textarea rows={3} maxLength={600} value={value} onChange={event=>onChange(event.target.value)}/>
         :<input type={key==='reminderTime'?'time':key==='issuerEmail'||key==='issuerAccountingEmail'?'email':key==='issuerPhone'?'tel':'text'}
           inputMode={key==='issuerRegistry'?'numeric':undefined} value={value}
@@ -112,6 +114,7 @@ export function CityFinancialSettings({section,onCompany}:{section:'company'|'te
             <p>Ο αριθμός εγγράφου προστίθεται στο θέμα. Κενά πεδία χρησιμοποιούν το αρχικό κείμενο. Το ειδικό κείμενο υπηρεσίας ισχύει για την πρώτη ειδοποίηση και τις υπενθυμίσεις νέων εγγράφων.</p>
             <div className="city-financial-form">{fields(mailLabels)}</div>
             <div className="city-client-actions">
+              <button className="button button-outline" value="mailAgreement">Δείγμα συμφωνίας</button>
               <button className="button button-outline" value="mailRequest">Δείγμα αιτήματος</button>
               <button className="button button-outline" value="mailReminder">Δείγμα υπενθύμισης</button>
               <button className="button button-outline" value="mailReceipt">Δείγμα απόδειξης</button>
@@ -119,7 +122,7 @@ export function CityFinancialSettings({section,onCompany}:{section:'company'|'te
               <button className="button button-outline" value="mailHosting">Δείγμα hosting</button>
               <button className="button button-outline" value="mailMonthly">Δείγμα συνδρομής</button>
             </div>
-            {sample&&<div role="status"><h4>{sample.subject}</h4><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{sample.text}</p></div>}
+            {sample&&<div role="status"><h4>{sample.subject}</h4><iframe title="Δείγμα email" sandbox="" style={{width:'100%',height:520,border:0}} srcDoc={sample.html}/><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{sample.text}</p></div>}
           </fieldset>
           <fieldset disabled={busy}><legend>Προγραμματισμός ειδοποιήσεων</legend>
             <p>Οι ημέρες προτείνονται σε νέες υπηρεσίες. Η ώρα εφαρμόζεται σε νέους κύκλους. Δώσε έως 10 τιμές από 0 έως 90, χωρισμένες με κόμμα.</p>

@@ -839,3 +839,23 @@
 .city-sync-panel summary {cursor:pointer;font-weight:650}
 .city-sync-panel p,.city-sync-panel h3 {margin-block:14px}
 .city-sync-row {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;padding-block:12px;border-bottom:1px solid var(--line)}
+
+.city-ui .canvas:has(.offer-workspace){max-width:none;width:100%}
+.city-ui .offer-workspace,.city-ui .offer-workspace .panel-body{min-width:0;max-width:100%}
+.city-ui .offer-workspace>header{display:none}
+.city-ui .offer-steps>fieldset{min-width:0;padding:clamp(12px,2vw,36px);border:0}
+.city-ui .offer-steps legend{font-size:15px}
+.city-ui .offer-progress{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:12px 24px;margin:12px 0 30px}
+.city-ui .offer-progress button{display:flex;align-items:center;gap:8px;font:inherit;font-weight:600;background:none;color:inherit;border:0;padding:0}
+.city-ui .offer-progress button span{display:grid;place-items:center;border-radius:50%;width:30px;height:30px;background:var(--soft);color:var(--text)}
+.city-ui .offer-progress [aria-current] span{background:var(--text);color:var(--surface)}
+.city-ui .offer-step{display:grid;gap:18px;margin:0 0 26px;grid-template-columns:minmax(0,1fr)}
+.city-ui .offer-step h2{font-size:clamp(26px,3vw,40px);margin:0;letter-spacing:-.04em}
+.city-ui .offer-step p,.city-ui .offer-step small{margin:0;color:var(--muted)}
+.city-ui .offer-step label{display:grid;gap:8px;font-weight:600}
+.city-ui .offer-step label:has(input[type=checkbox]){display:flex;align-items:center}
+.city-ui .offer-step input[type=checkbox]{width:20px;height:20px;flex-shrink:0}
+.city-ui .offer-step input:not([type=checkbox]),.city-ui .offer-step textarea{width:100%;min-width:0;border:1px solid var(--line);background:var(--soft);color:var(--text);border-radius:14px;padding:14px;font-size:16px}
+.city-ui .offer-step iframe{width:100%;height:68vh;border:1px solid var(--line);border-radius:18px;background:white}
+.city-ui .offer-step .city-financial-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:18px;align-items:end}
+@media(max-width:680px){.city-ui .offer-progress li:not([aria-current]){display:none}.city-ui .offer-workspace .panel-body{padding:10px}.city-ui .offer-step .city-financial-form{grid-template-columns:minmax(0,1fr)}}

@@ -29,6 +29,8 @@ const defaults = {
   proformaPrefix: 'PI',
   receiptPrefix: 'REC',
   mailDomain:'',mailHosting:'',mailMonthly:'',mailRequest:'',mailReceipt:'',mailReminder:'',mailGreeting:'',mailClosing:'',mailAction:'',
+  mailAgreement:'',mailAgreementSubject:'',mailAccepted:'',mailAcceptedSubject:'',
+  mailDomainSubject:'',mailHostingSubject:'',mailMonthlySubject:'',
   mailRequestSubject:'',mailReceiptSubject:'',mailReminderSubject:'',
   reminderTime:'09:00',monthlySchedule:'10,5,3,0',renewalSchedule:'30,15,7,3,1,0'
 };
@@ -119,6 +121,9 @@ export function documentSettingsInput(value:Record<string,unknown>,current:Confi
     mailDomain:optional('mailDomain',600,'Domain'),mailHosting:optional('mailHosting',600,'Hosting'),mailMonthly:optional('mailMonthly',600,'Συνδρομή'),
     mailRequest:optional('mailRequest',600,'Αίτημα'),mailReminder:optional('mailReminder',600,'Υπενθύμιση'),
     mailReceipt:optional('mailReceipt',600,'Είσπραξη'),
+    mailAgreement:optional('mailAgreement',600,'Συμφωνία'),mailAgreementSubject:singleLine('mailAgreementSubject',100),
+    mailAccepted:optional('mailAccepted',600,'Αποδοχή'),mailAcceptedSubject:singleLine('mailAcceptedSubject',100),
+    mailDomainSubject:singleLine('mailDomainSubject',100),mailHostingSubject:singleLine('mailHostingSubject',100),mailMonthlySubject:singleLine('mailMonthlySubject',100),
     mailRequestSubject:singleLine('mailRequestSubject',100),mailReceiptSubject:singleLine('mailReceiptSubject',100),
     mailReminderSubject:singleLine('mailReminderSubject',100),
     issuer:financialText(value.issuer,160,'Επωνυμία',true),

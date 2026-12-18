@@ -22,6 +22,13 @@ export function financialAction(value: unknown) {
       }
       return { action: raw.action, clientId, id, version, ...(contract?{contract}:{}),intent, ...(raw.noEmail===true?{noEmail:true}:{}),...(raw.resolution==='approve'||raw.resolution==='fallback'?{resolution:String(raw.resolution)}:{}),agreement: agreementInput(raw) };
     }
+    case 'revise_pending': {
+      if(!Array.isArray(raw.rows)||!raw.rows.length||raw.rows.length>100)throw new FinancialInputError('Έλεγξε τις δόσεις.');
+      return {action:raw.action,clientId,id:financialId(raw.id),version:financialVersion(raw.version),
+        rows:raw.rows.map(row=>({id:financialId(row?.id),label:financialText(row?.label,120,'Ονομασία',true),
+          amountCents:String(financialAmount(row?.amount,'Ποσό')),dueOn:financialDate(row?.dueOn,'Λήξη'),
+          description:financialText(row?.description,1000,'Περιγραφή')}))};
+    }
     case 'activate':
       return { action: raw.action, clientId,...(raw.noEmail===true?{noEmail:true}:{}), receivableId: financialId(raw.receivableId) };
     case 'change_link': {

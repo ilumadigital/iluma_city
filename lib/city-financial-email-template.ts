@@ -1,4 +1,7 @@
-import { escapeHtml } from "./city-payment-links";
+// Shared by the browser preview and server delivery. No secrets or server imports.
+function escapeHtml(text:string){
+ return text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;");
+}
 
 const template = `<!doctype html>
 <html lang="el">
@@ -82,6 +85,7 @@ const template = `<!doctype html>
 
 
 type EmailFields = {
+  sections?:Array<{heading:string;body:string}>;
   subject:string; preheader:string; headline:string; greeting:string; message:string;
   amount_label?:string; amount?:string; project?:string; detail_label?:string; detail_value?:string;
   date_label?:string; date_value?:string; action_url?:string; action_label?:string; closing_note:string;
@@ -90,8 +94,14 @@ type EmailFields = {
 
 export function renderBrandedFinancialEmail(fields:EmailFields) {
   const values={issuer_name:'ILUMA DIGITAL O.E.',issuer_contact:'accounting@iluma.gr',...fields};
+  const sections=(fields.sections??[]).map(row=>'<p style="margin:18px 0 4px"><strong>'+escapeHtml(row.heading)+'</strong></p><p style="margin:0">'+format(row.body)+'</p>').join('');
+  function format(s:string){return escapeHtml(s).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>').replaceAll('\n','<br>')}
   return template
     .replace(/<!-- details:start -->[\s\S]*?<!-- details:end -->/, section=>fields.amount ? section : '')
     .replace(/<!-- action:start -->[\s\S]*?<!-- action:end -->/, section=>fields.action_url ? section : '')
-    .replace(/{{([a-z_]+)}}/g, (_match,key:keyof EmailFields)=>escapeHtml(values[key]??''));
+    .replace(/{{([a-z_]+)}}/g, (_match,key:keyof EmailFields)=>{
+      if(key==='message')return format(fields.message)+sections;
+      if(key==='greeting'&&!fields.greeting)return '';
+      return Object.hasOwn(values,key)&&typeof values[key]==='string'?escapeHtml(values[key] as string):'';
+    });
 }

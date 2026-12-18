@@ -26,7 +26,7 @@ export type FinancialAgreement = {
 };
 
 export type FinancialReceivable = {
-  movements?:string;
+  issued_on?:string;movements?:string;
   held:boolean;
   id: string;
   agreement_id: string;

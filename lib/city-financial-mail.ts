@@ -45,7 +45,8 @@ function buildEnvelope(job:Job,document:FinancialDocument,from:string,paymentLin
       })};
   }
   const cfg=s.settings;
-  const specific=job.service==='domain'?cfg.mailDomain:job.service==='hosting'?cfg.mailHosting:job.service==='recurring'?cfg.mailMonthly:'';
+  const agreement=job.service==='agreement'&&!reminder;
+  const specific=agreement?(cfg.mailAgreement||'Η συμφωνία μας οριστικοποιήθηκε. Ακολουθεί η πρώτη απαίτηση πληρωμής.'):job.service==='domain'?cfg.mailDomain:job.service==='hosting'?cfg.mailHosting:job.service==='recurring'?cfg.mailMonthly:'';
   const intro=specific||(reminder?cfg.mailReminder:document.kind==='proforma'?cfg.mailRequest:cfg.mailReceipt)||'';
   const action=cfg.mailAction||'Προχωρήστε στην πληρωμή';
   const lines = [
@@ -55,11 +56,12 @@ function buildEnvelope(job:Job,document:FinancialDocument,from:string,paymentLin
     (intro?intro+' ':'')+'Το έγγραφο επισυνάπτεται σε PDF.'
   ];
   if (s.dueOn) lines.push('Ημερομηνία λήξης '+s.dueOn.split('-').reverse().join('/')+'.');
-  const prefix=reminder?cfg.mailReminderSubject:document.kind==='proforma'?cfg.mailRequestSubject:cfg.mailReceiptSubject;
+  const serviceSubject=agreement?(cfg.mailAgreementSubject||'Έναρξη συμφωνίας · Προτιμολόγιο'):job.service==='domain'?cfg.mailDomainSubject:job.service==='hosting'?cfg.mailHostingSubject:job.service==='recurring'?cfg.mailMonthlySubject:'';
+  const prefix=reminder?cfg.mailReminderSubject:serviceSubject|| (document.kind==='proforma'?cfg.mailRequestSubject:cfg.mailReceiptSubject);
   const subject=(prefix||title).replace(/[\r\n]/g,' ')+' '+document.number;
   const actionUrl=paymentLink ? new URL(paymentLink) : null;
   const html=renderBrandedFinancialEmail({
-    subject,preheader:lines[2],headline:title,greeting:lines[0],message:lines[1]+' '+lines[3],
+    subject,preheader:lines[2],headline:agreement?'Έναρξη συμφωνίας':title,greeting:lines[0],message:lines[1]+' '+lines[3],
     amount_label:document.kind==='proforma'?'Πληρωτέο υπόλοιπο':'Ποσό που εισπράχθηκε',amount:money,
     project:s.projectTitle||s.itemLabel||'—',detail_label:'Αριθμός εγγράφου',detail_value:document.number,
     date_label:s.dueOn?'Προθεσμία πληρωμής':s.receivedOn?'Ημερομηνία είσπραξης':'Ημερομηνία έκδοσης',
@@ -105,7 +107,7 @@ export async function claimFinancialEmail(db:PoolClient,org:string,from:string,t
   let remainingCents: string|null = null;
   if (doc.kind==='proforma' && !testRecipient) {
     const {rows:[state]} = await db.query<{service:string;nonce:string;remaining:string;expired:boolean;paused:boolean;cancelled:boolean;late:boolean}>(`
-      SELECT s.kind AS service,link.nonce, link.revoked_at IS NOT NULL OR link.expires_at<=now() AS expired,
+      SELECT CASE WHEN y.agreement_id IS NULL AND r.ordinal=1 THEN 'agreement' ELSE s.kind END AS service,link.nonce, link.revoked_at IS NOT NULL OR link.expires_at<=now() AS expired,
         COALESCE(s.state='paused' OR s.pause_pending AND EXISTS (SELECT 1 FROM city_crm.financial_bank_submissions proof
           WHERE proof.organization_id=rq.organization_id AND proof.request_id=rq.id AND proof.state='pending'),false) AS paused,
         COALESCE(s.state='cancelled',false) AS cancelled,

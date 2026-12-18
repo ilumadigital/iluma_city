@@ -65,9 +65,9 @@ export async function POST(req:NextRequest) {
           currency:'EUR',amountCents:'120000',netCents:null,vatCents:null,
           issuedAt:now.toISOString(),settingsVersion:0,settings:configuration
         }};
-        if(['mailRequest','mailReceipt','mailReminder','mailDomain','mailHosting','mailMonthly'].includes(body.kind)){
-          const {subject,text}=previewFinancialEmail(sample,null,body.kind==='mailReminder',body.kind==='mailDomain'?'domain':body.kind==='mailHosting'?'hosting':body.kind==='mailMonthly'?'recurring':undefined);
-          return json({subject,text});
+        if(['mailAgreement','mailRequest','mailReceipt','mailReminder','mailDomain','mailHosting','mailMonthly'].includes(body.kind)){
+          const {subject,text,html}=previewFinancialEmail(sample,null,body.kind==='mailReminder',body.kind==='mailAgreement'?'agreement':body.kind==='mailDomain'?'domain':body.kind==='mailHosting'?'hosting':body.kind==='mailMonthly'?'recurring':undefined);
+          return json({subject,text,html});
         }
         return pdfResponse(await renderFinancialPdf(sample),kind,true);
       }

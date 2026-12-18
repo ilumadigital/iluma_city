@@ -47,7 +47,9 @@ test('Όροι, διακανονισμός και βασικό σχήμα', () =
 test('Ασφαλής μορφοποίηση και πραγματικό CTA', () => {
   const link = 'https://example.test/offers/signed';
   const mail = mailFor({ client: '<img onerror=alert()>', title: 'Εργασία', link }, defaultMail);
-  assert.equal(mail.html.includes('<img'), false);
+  assert.equal(mail.html.includes('<img onerror'), false);
+  assert.match(mail.html,/ilumadigitalagencyblk.png/);
+  assert.match(mail.html,/&lt;img onerror/);
   assert.ok(mail.html.includes('href="' + link + '"'));
   assert.equal(rich('**ok**'), '\x3cstrong>ok</strong>');
 });

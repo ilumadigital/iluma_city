@@ -2,7 +2,8 @@ import {runSync} from '@/lib/city-mydata-sync';
 import { controlState } from '@/lib/city-automation';
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
-import { rich } from '@/lib/city-offer-options';
+import {renderBrandedFinancialEmail} from '@/lib/city-financial-email-template';
+import {readDocumentSettings,issuerContactEmail} from '@/lib/city-financial-documents';
 import { claimFinancialEmail, financialDeliveryConfig, finishFinancialEmail, sendFinancialEmail, sendFinancialPreviewToMailpit } from '@/lib/city-financial-mail';
 import { dueSubscriptions, generateBillingCycle } from '@/lib/city-recurring-billing';
 import { nexiLiveConfig } from '@/lib/city-nexi-live';
@@ -65,9 +66,13 @@ export async function POST(req:NextRequest) {
           SELECT p.id,p.title,c.name FROM claimed JOIN city_crm.proposals p ON p.organization_id=$1 AND p.id=target
           JOIN city_crm.clients c ON c.organization_id=$1 AND c.id=p.client_id`,[org])).rows[0]);
         if(event){
-          const text='Αποδοχή προσφοράς · '+event.name+' · '+event.title;
+          const {configuration:cfg}=await withCityTenant(actor,orgId,'finance',readDocumentSettings);
+          const fill=(s:string)=>s.replace(/\{(πελάτης|τίτλος)\}/g,(_,k)=>k==='πελάτης'?event.name:event.title);
+          const text=fill(cfg.mailAccepted||'Αποδοχή προσφοράς · {πελάτης} · {τίτλος}');
+          const subject=fill(cfg.mailAcceptedSubject||'ILUMA · Αποδοχή προσφοράς').replace(/[\r\n]/g,' ');
+          const html=renderBrandedFinancialEmail({subject,preheader:subject,headline:'Αποδοχή προσφοράς',message:text,greeting:cfg.mailGreeting||'Καλησπέρα σας,',closing_note:cfg.mailClosing||'Η συμφωνία είναι διαθέσιμη στο City.',issuer_name:cfg.issuer,issuer_contact:issuerContactEmail(cfg)});
           const result=await sendFinancialEmail(orgId,{jobId:'accepted-'+event.id,kind:'proforma',pdf:Buffer.alloc(0),
-            envelope:{to:[recipient],from:delivery.from,subject:'ILUMA · Αποδοχή προσφοράς',text,html:rich(text)}},delivery.apiKey);
+            envelope:{to:[recipient],from:delivery.from,subject,text,html}},delivery.apiKey);
           if(result.ok)await withCityTenant(actor,orgId,'finance',(db,org)=>db.query("UPDATE city_crm.office_events SET state='submitted' WHERE organization_id=$1 AND kind='accepted' AND target=$2",[org,event.id]));
         }
       }
