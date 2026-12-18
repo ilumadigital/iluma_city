@@ -68,7 +68,7 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
   <Link href="/home" className="identity" onClick={()=>menu.current?.close()}><CityMark/><b>CITY</b></Link>
   <div className="sidebar-nav">{Object.entries(groups).map(([group,title])=><nav key={group} aria-label={title}>
    <div className="nav-heading">{title}</div>
-   {navigation.filter(m=>m.group===group).map(m=><Link key={m.slug} onClick={()=>menu.current?.close()} href={'/'+m.slug} aria-current={active===m.slug?'page':undefined} className={'nav-link'+(active===m.slug?' selected':'')}><CitySymbol name={icons[m.slug]}/>{label(m)} {badges[m.slug]>0&&<b className="badge badge-red">{badges[m.slug]}</b>}</Link>)}
+   {navigation.filter(m=>m.group===group).map(m=><Link key={m.slug} onClick={()=>menu.current?.close()} href={'/'+m.slug} aria-current={active===m.slug||(active==='quick-log'&&m.slug==='settings')?'page':undefined} className={'nav-link'+(active===m.slug||(active==='quick-log'&&m.slug==='settings')?' selected':'')}><CitySymbol name={icons[m.slug]}/>{label(m)} {badges[m.slug]>0&&<b className="badge badge-red">{badges[m.slug]}</b>}</Link>)}
   </nav>)}</div>
  </>;
  return <div className={'shell city-ui'+(dark?' theme-dark':'')}>

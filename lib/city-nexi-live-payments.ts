@@ -57,6 +57,10 @@ export async function beginNexiPayment(config:NexiCheckoutConfig,nonce:string,su
   return withCityTenant(config.actor,config.org,'finance',async(db,org)=>{
     const attempt=await lockAttempt(db,org,orderId);
     if (!attempt || attempt.closed_at) throw new CityAccessError(409,'Η προσπάθεια έχει ήδη ολοκληρωθεί.');
+    const active=await readPublicRequest(db,org,nonce);
+    if(!active || active.requestId!==attempt.request_id || attempt.amount_cents!==amount ||
+        BigInt(active.snapshot.amountCents)-BigInt(active.paidCents)!==cents)
+      throw new CityAccessError(409,'Το αίτημα ή το υπόλοιπο έχει αλλάξει. Ελέγξτε την κατάσταση της πληρωμής.');
     if (attempt.checkout_url) return trustedCheckoutUrl(config,attempt.checkout_url);
     const checkout=await openNexiCheckout(config,orderId,amount);
     await db.query(`

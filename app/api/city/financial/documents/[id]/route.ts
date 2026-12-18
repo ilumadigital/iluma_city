@@ -46,6 +46,8 @@ async function documentResponse(req:NextRequest,{params}:DocumentParams,submitte
         const balance = BigInt(request.snapshot.amountCents)-BigInt(request.paidCents);
         if (balance<=BigInt(0)) throw new CityAccessError(409,'Το αίτημα έχει εξοφληθεί.');
         const cents = financialAmount(fields.get('amount'),'Ποσό προς πληρωμή');
+        if (cents!==balance || fields.getAll('amount').length!==1)
+          throw new CityAccessError(409,'Το ποσό διαφέρει από το υπόλοιπο του αιτήματος.');
         const attempt=req.nextUrl.searchParams.get('testAttempt');
         const orderId=nexiSandboxOrderId(org,id,Number(cents),attempt===null?undefined:financialId(attempt));
         if (action==='sandbox-receipt') {

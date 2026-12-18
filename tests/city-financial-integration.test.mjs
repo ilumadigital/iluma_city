@@ -398,6 +398,20 @@ try {
   assert.equal(linked[0].cents,'50000');
   assert.equal(linked[0].financial_payment_id,partial.paymentId);
   assert.equal((await workspace()).totals[0].collected_cents,'61500');
+  if(asOf.today>='2026-12-07'){
+    await inContext(async db=>{
+      await db.query('SAVEPOINT annual_direct');
+      await db.query(`INSERT INTO city_crm.invoice_receipts
+        (organization_id,id,client_id,invoice_mark,amount_cents,received_on,created_by)
+        VALUES ($1,$2,$3,'999999',550,'2026-12-07',$4)`,[org,randomUUID(),created,admin]);
+      const yearRows=await annualLedger(db,org,2026);
+      const customer=yearRows.find(r=>r.client_id===created&&r.currency==='EUR');
+      assert.equal(customer.bank,'61500');
+      assert.equal(customer.invoices,'550');
+      assert.equal((await readReport(db,org,'year',2026,0,false)).months.find(m=>m.month===12).collections,'62050');
+      await db.query('ROLLBACK TO SAVEPOINT annual_direct');
+    },admin);
+  }
   const otherInvoice={...claim,mark:'1000991'};
   await assert.rejects(inContext(db=>recordInvoiceAllocation(db,org,admin,otherInvoice,randomUUID(),partial.paymentId,1n),admin),{status:409});
   await inContext(db=>unlinkInvoiceAllocation(db,org,admin,claim.mark,allocationId,'Synthetic correction'),admin);
@@ -799,6 +813,10 @@ try {
     WHERE p.organization_id=$1 AND p.reference=$2
   `,[org,'Nexi '+liveOrder+' / fixture-live-operation']));
   assert.equal(await invoiceCount('Nexi'),1);
+  if(asOf.today>='2026-12-10'){
+    const ledger=await inContext(db=>annualLedger(db,org,2026));
+    assert.equal(ledger.find(r=>r.client_id===created&&r.currency==='EUR').nexi,'100');
+  }
   assert.deepEqual(booked.rows,[{amount_cents:'100',received_on:'2026-12-10',recipient:'demo@example.test'}]);
   console.log('PASS Nexi Live checkout validation, verified capture, concurrent reconciliation and receipt queue');
 

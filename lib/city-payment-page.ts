@@ -1,3 +1,4 @@
+import {legalName} from './city-identity';
 import 'server-only';
 import { financialLogo } from './city-financial-logo';
 import { randomBytes } from 'node:crypto';
@@ -74,23 +75,24 @@ export function cardAmountPreview(request: PaymentRequestView, submitted?: FormD
   }).format(Number(amount) / 100));
   const title = 'Πληρωμή με κάρτα';
   const details = `
-    <p>${canStartSandbox ? 'Δοκιμή ποσού με δυνατότητα συνέχειας στο Nexi Sandbox.' : 'Δοκιμή επιλογής ποσού. Η προεπισκόπηση δεν χρεώνει κάρτα.'}</p>
-    <p>${e(snapshot.clientName)} · ${e(request.number)}</p>
+    <p>${canStartSandbox ? 'Δοκιμή ποσού με δυνατότητα συνέχειας στο Nexi Sandbox.' : 'Προεπισκόπηση πληρωτέου ποσού. Η προεπισκόπηση δεν χρεώνει κάρτα.'}</p>
+    <p>${e(legalName(snapshot.clientName))} · ${e(request.number)}</p>
     <p><strong>${e(snapshot.projectTitle || snapshot.itemLabel)}</strong></p>
     <p>${e(snapshot.itemLabel)}</p>`;
   if (balance <= BigInt(0)) {
     return paymentHtml(title, details + '<p>Το αίτημα έχει εξοφληθεί.</p>', submitted ? 409 : 200,'same-origin');
   }
 
-  let amountInput = centsInput(String(balance));
+  const amountInput = centsInput(String(balance));
   let outcome = '';
   let status = 200;
   let checkout = '';
   if (submitted) {
     const value = submitted.get('amount');
-    amountInput = typeof value === 'string' ? value.slice(0, 20) : '';
     try {
       const amount = financialAmount(value, 'Ποσό προς πληρωμή');
+      if (amount!==balance || submitted.getAll('amount').length!==1)
+        throw new FinancialInputError('Το ποσό πρέπει να ισούται με το τρέχον πληρωτέο υπόλοιπο.');
       if (canStartSandbox && amount<=BigInt(nexiSandboxAmountLimitCents)) {
         checkout = `<form method="post">
           <input type="hidden" name="amount" value="${centsInput(String(amount))}">
@@ -100,13 +102,7 @@ export function cardAmountPreview(request: PaymentRequestView, submitted?: FormD
       } else if (canStartSandbox) {
         checkout = '<p>Το ανώτατο ποσό της δοκιμής είναι '+money(BigInt(nexiSandboxAmountLimitCents))+'.</p>';
       }
-      if (amount < balance) {
-        outcome = `<p>Μετά από αυτή την πληρωμή θα απομένουν <strong>${money(balance - amount)}</strong>.</p>`;
-      } else if (amount > balance) {
-        outcome = `<p>Το ποσό υπερβαίνει το υπόλοιπο. Θα πιστωθούν <strong>${money(amount - balance)}</strong> για επόμενη κατανομή.</p>`;
-      } else {
-        outcome = '<p>Το ποσό καλύπτει ολόκληρο το υπόλοιπο.</p>';
-      }
+      outcome = '<p>Το ποσό καλύπτει ολόκληρο το υπόλοιπο.</p>';
     } catch (issue) {
       if (!(issue instanceof FinancialInputError)) throw issue;
       outcome = '<p role="alert">' + e(issue.message) + '</p>';
@@ -118,9 +114,7 @@ export function cardAmountPreview(request: PaymentRequestView, submitted?: FormD
   return paymentHtml(title, `${details}
     <dl><div class="balance"><dt>Ανεξόφλητο υπόλοιπο</dt><dd>${money(balance)}</dd></div></dl>
     <form method="post">
-      <label>Ποσό προς πληρωμή (${e(snapshot.currency)})
-        <input name="amount" inputmode="decimal" maxlength="20" required value="${e(amountInput)}">
-      </label>
+      <input type="hidden" name="amount" value="${e(amountInput)}">
       <button type="submit">Έλεγχος ποσού</button>
     </form>
     ${outcome}${checkout}`, status,'same-origin');

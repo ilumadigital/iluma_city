@@ -90,7 +90,7 @@ export function CityClients() {
       });
       if (!response.ok) throw new Error(failure(response.status));
       createKey.current=null;setForm(blank);setShowNew(false);
-      await refresh();setMessage('Ο πελάτης αποθηκεύτηκε στην PostgreSQL.');
+      await refresh();setMessage('Ο πελάτης αποθηκεύτηκε.');
     } catch(caught) {
       setError(caught instanceof Error?caught.message:'Σφάλμα δημιουργίας');
     } finally {setBusy(false);}
@@ -185,7 +185,7 @@ export function CityClients() {
 
     </div>
     <section className="panel">
-      <header><h2>Πελατολόγιο ILUMA</h2><p>Πραγματικοί πελάτες, συνδεδεμένα Leads και ασφαλές ιστορικό.</p></header>
+      <header><h2>Πελατολόγιο ILUMA</h2><p>Αναζήτηση με επωνυμία, διακριτικό τίτλο ή ΑΦΜ.</p></header>
       <div className="panel-body">
         <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap'}}>
           <button type="button" className="button button-green" disabled={busy}
