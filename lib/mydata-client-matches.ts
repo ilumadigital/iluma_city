@@ -1,3 +1,4 @@
+import { invoiceFields, type FieldIssues } from './mydata-diagnostics.ts';
 import type { MydataInvoice, MydataPage } from './mydata-parser.ts';
 import { receiptCents, receivedCents, type InvoiceReceipts } from './city-receipt-amounts.ts';
 
@@ -86,6 +87,7 @@ export async function collectMydataPages(first: MydataPage,
   const visited = new Set<string>();
   let page = first;
   let pageCount = 0;
+  const fieldIssues: FieldIssues = {};
   let excludedMalformed = 0;
   let unreadableCredits = 0;
   let unreadableInvoices = 0;
@@ -94,6 +96,10 @@ export async function collectMydataPages(first: MydataPage,
   let identical = 0, conflicting = 0;
   for (;;) {
     pageCount++;
+    for (const key of invoiceFields) {
+      const count = page.field_issues?.[key];
+      if (count) fieldIssues[key] = (fieldIssues[key] ?? 0) + count;
+    }
     excludedMalformed += page.skipped_invoice_elements;
     identical += page.identical_invoice_elements ?? 0;
     conflicting += page.conflicting_invoice_elements ?? 0;
@@ -103,6 +109,7 @@ export async function collectMydataPages(first: MydataPage,
       const prior = invoices.get(invoice.mark);
       if (!prior) invoices.set(invoice.mark, invoice);
       else if (JSON.stringify(prior) !== JSON.stringify(invoice)) conflicting++;
+      else { identical++; excludedMalformed++; }
       if (invoice.cancelled_by_mark) cancellations.set(invoice.mark, invoice.cancelled_by_mark);
     }
     for (const item of page.cancellations) cancellations.set(item.invoice_mark, item.cancellation_mark);
@@ -123,12 +130,22 @@ export async function collectMydataPages(first: MydataPage,
       break;
     }
   }
-  return { invoices: [...invoices.values()], cancellations, pageCount, complete, excludedMalformed, unreadableCredits, unreadableInvoices, identical, conflicting, stop };
+  return { invoices: [...invoices.values()], cancellations, pageCount, complete, fieldIssues, excludedMalformed, unreadableCredits, unreadableInvoices, identical, conflicting, stop };
 }
 
 function byDateAndMark(a: MydataInvoice, b: MydataInvoice) {
   return a.issue_date.localeCompare(b.issue_date) ||
     a.mark.length - b.mark.length || a.mark.localeCompare(b.mark);
+}
+
+export function crossSourceConflicts(sent: MydataInvoice[], received: MydataInvoice[]) {
+  const byMark = new Map(sent.map(row => [row.mark, row]));
+  let conflicts = 0;
+  for (const row of received) {
+    const prior = byMark.get(row.mark);
+    if (prior && JSON.stringify(prior) !== JSON.stringify(row)) conflicts++;
+  }
+  return conflicts;
 }
 
 export function mergeMydataPeriod(

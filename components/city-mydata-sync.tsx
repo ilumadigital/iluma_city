@@ -51,7 +51,7 @@ const issues: Record<string, string> = {
   response: 'Η απάντηση της ΑΑΔΕ δεν ήταν η αναμενόμενη.',
   read_error: 'Η ανάκτηση δεδομένων διακόπηκε.',
 };
-export function MydataSync() {
+export function MydataSync({onInspect}: {onInspect: (attempt: string) => void}) {
   const [data, set] = useState<State>(),
     [error, fail] = useState(''),
     [busy, lock] = useState(false),
@@ -127,6 +127,12 @@ export function MydataSync() {
         <button className="button button-outline" disabled={busy} onClick={() => load()}>
           Ανανέωση κατάστασης
         </button>
+        {incomplete && (plan.last_issue === 'unreadable' || plan.last_issue === 'conflict') && plan.attempt_at && (
+          <button type="button" className="button button-outline" disabled={busy}
+            onClick={() => onInspect(plan.attempt_at!)}>
+            Έλεγχος ίδιας περιόδου (31 ημέρες)
+          </button>
+        )}
         {data && (
           <button
             className="button button-outline"

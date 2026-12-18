@@ -1,3 +1,4 @@
+import type { FieldIssues, InvoiceField } from './mydata-diagnostics.ts';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 
 export const MAX_MYDATA_XML_BYTES = 8 * 1024 * 1024;
@@ -58,6 +59,7 @@ export type MydataPage = {
   total_invoice_elements: number; skipped_invoice_elements: number;
   unreadable_credit_elements: number;
   unreadable_invoice_elements: number;
+  field_issues?: FieldIssues;
   identical_invoice_elements?: number;
   conflicting_invoice_elements?: number;
 };
@@ -80,7 +82,8 @@ function mark(input: unknown): string | null {
     ? value.replace(/^0+/, '') : null;
 }
 function money(input: unknown): string | null {
-  const value = text(input);
+  // Strip only redundant decimal notation. Never round a sub-cent value.
+  const value = text(input).replace(/^\+(?=\d)/,'').replace(/(\.\d{2})0+$/,'$1');
   if (!/^-?[0-9]{1,13}(?:\.[0-9]{1,2})?$/.test(value)) return null;
   return value;
 }
@@ -103,7 +106,7 @@ function vatNumber(input: unknown, country: string | null): string | null {
   return valid && /[1-9A-Z]/.test(value) ? value : null;
 }
 
-function parseInvoice(input: unknown): MydataInvoice | null {
+function parseInvoice(input: unknown, issues: FieldIssues): MydataInvoice | null {
   const item = obj(input);
   const issuer = obj(item.issuer);
   const counterpart = obj(item.counterpart);
@@ -113,14 +116,27 @@ function parseInvoice(input: unknown): MydataInvoice | null {
   const issuerCountry = countryCode(issuer.country);
   const issuerVat = vatNumber(issuer.vatNumber, issuerCountry);
   const issuerName = text(issuer.name);
-  const issueDate = text(header.issueDate);
+  // Preserve the invoice's calendar day even when xs:date includes a zone.
+  const issueDate = text(header.issueDate).replace(
+    /^(\d{4}-\d{2}-\d{2})(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))$/, '$1'
+  );
   const type = text(header.invoiceType);
   const net = money(summary.totalNetValue);
   const vat = money(summary.totalVatAmount);
   const gross = money(summary.totalGrossValue);
-  if (!invoiceMark || !issuerVat ||
-      !isIssueDate(issueDate) ||
-      !type || type.length > 12 || !net || !vat || !gross) return null;
+  const validDate = isIssueDate(issueDate);
+  const validType = type.length > 0 && type.length <= 12;
+  if (!invoiceMark || !issuerVat || !validDate || !validType || !net || !vat || !gross) {
+    const count = (field: InvoiceField) => { issues[field] = (issues[field] ?? 0) + 1; };
+    if (!invoiceMark) count('mark');
+    if (!issuerVat) count('issuerVat');
+    if (!validDate) count('issueDate');
+    if (!validType) count('invoiceType');
+    if (!net) count('net');
+    if (!vat) count('vat');
+    if (!gross) count('gross');
+    return null;
+  }
   const country = countryCode(counterpart.country);
   const partyName = text(counterpart.name);
   const related = list(header.correlatedInvoices).map(mark);
@@ -165,9 +181,10 @@ export function parseRequestedDoc(value: unknown): MydataPage {
   let identical = 0, conflicting = 0;
   const invoices: MydataInvoice[] = [];
   let unreadableCredits = 0;
+  const fieldIssues: FieldIssues = {};
   let unreadableInvoices = 0;
   for (const raw of invoicesRaw) {
-    const invoice = parseInvoice(raw);
+    const invoice = parseInvoice(raw, fieldIssues);
     if (!invoice) {
       unreadableInvoices++;
       const type = text(obj(obj(raw).invoiceHeader).invoiceType);
@@ -202,6 +219,7 @@ export function parseRequestedDoc(value: unknown): MydataPage {
     skipped_invoice_elements:invoicesRaw.length-invoices.length,
     unreadable_credit_elements:unreadableCredits,
     unreadable_invoice_elements:unreadableInvoices,
+    field_issues:fieldIssues,
     identical_invoice_elements:identical,
     conflicting_invoice_elements:conflicting
   };

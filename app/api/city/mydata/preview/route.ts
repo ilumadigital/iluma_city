@@ -5,7 +5,7 @@ import { getVerifiedCityUserId } from '@/lib/city-session';
 import { fetchMydataPage } from '@/lib/city-mydata';
 import { decryptMydataCredentials } from '@/lib/city-settings-crypto';
 import { MydataReadError, safeMydataError } from '@/lib/mydata-read-errors';
-import { calculateMydataCollectibles, collectMydataPages, matchMydataInvoices, mergeMydataPeriod,
+import { calculateMydataCollectibles, collectMydataPages, crossSourceConflicts, matchMydataInvoices, mergeMydataPeriod,
   uniqueBillingClients, billingVatKey, isBillableInvoice, isIssuedBy, type BillingClient, type MydataSource } from '@/lib/mydata-client-matches';
 import { readInvoiceReceipts, receiptToken } from '@/lib/city-invoice-receipts';
 import type { InvoiceReceipts } from '@/lib/city-receipt-amounts';
@@ -82,19 +82,25 @@ export async function GET(req:NextRequest) {
     });
     const readBatch = async (source: MydataSource, query: Parameters<typeof fetchMydataPage>[0] = args) => {
       const first = await fetchMydataPage({...query,source,deadline},credentials);
-      return collectMydataPages(first,continuation => fetchMydataPage({...query,source,continuation,deadline},credentials),deadline);
+      return collectMydataPages(first,continuation => fetchMydataPage({...query,source,continuation,deadline},credentials),deadline,
+        {pageLimit:12,keepPartial:true});
     };
     if (req.nextUrl.searchParams.get('view') === 'period') {
       const [transmitted, received] = await Promise.allSettled([readBatch('transmitted'),readBatch('received')]);
       if (transmitted.status === 'rejected' && received.status === 'rejected') throw transmitted.reason;
       const status = (result: typeof transmitted) => result.status === 'fulfilled'
-        ? {complete:result.value.complete, pages:result.value.pageCount, skipped:result.value.excludedMalformed, error:null}
+        ? {complete:result.value.complete, pages:result.value.pageCount, error:null,
+            skipped:result.value.unreadableInvoices + result.value.conflicting,
+            unreadable:result.value.unreadableInvoices, fields:result.value.fieldIssues,
+            identical:result.value.identical, conflicting:result.value.conflicting}
         : {complete:false,pages:0,skipped:0,error:safeMydataError(result.reason).message};
       const invoices=mergeMydataPeriod({
           transmitted:transmitted.status === 'fulfilled' ? transmitted.value : undefined,
           received:received.status === 'fulfilled' ? received.value : undefined
         },fromIso,toIso);
       const sources={transmitted:status(transmitted),received:status(received)};
+      const crossConflicts = transmitted.status==='fulfilled' && received.status==='fulfilled'
+        ? crossSourceConflicts(transmitted.value.invoices, received.value.invoices) : 0;
       const clients=await readClients();
       const byVat=uniqueBillingClients(clients);
       const issuer=credentials.issuerVat;
@@ -110,8 +116,8 @@ export async function GET(req:NextRequest) {
         let settlementRows = invoices.filter(invoice=>invoice.issue_date<=asOf);
         if (matched.some(({invoice})=>invoice.issue_date<=asOf&&isBillableInvoice(invoice))) {
           const complete = (result: typeof transmitted) => result.status==='fulfilled' &&
-            result.value.complete && result.value.unreadableCredits===0;
-          balancesComplete = [transmitted,received].every(complete);
+            result.value.complete && !result.value.conflicting && result.value.unreadableCredits===0;
+          balancesComplete = !crossConflicts && [transmitted,received].every(complete);
           if (balancesComplete && toIso<asOf) {
             const nextDay = new Date(Date.parse(toIso+'T00:00:00Z')+86400000).toISOString().slice(0,10);
             const query = {mark:'0',dateFrom:dateParam(nextDay)!,dateTo:dateParam(asOf)!,invoiceType:'5.1' as const};
@@ -124,7 +130,8 @@ export async function GET(req:NextRequest) {
                 transmitted:laterTransmitted.status==='fulfilled' ? laterTransmitted.value : undefined,
                 received:laterReceived.status==='fulfilled' ? laterReceived.value : undefined
               };
-              balancesComplete = [laterTransmitted,laterReceived].every(complete);
+              balancesComplete = [laterTransmitted,laterReceived].every(complete) &&
+                !crossSourceConflicts(later.transmitted?.invoices ?? [], later.received?.invoices ?? []);
               const cancellations = new Map([
                 ...(later.transmitted?.cancellations ?? []),...(later.received?.cancellations ?? [])
               ]);
@@ -155,7 +162,7 @@ export async function GET(req:NextRequest) {
         }
       }
       return json({
-        invoices,sources,receipts,clients,balancesComplete,asOf,issuer_vat:issuer??null
+        invoices,sources,crossConflicts,receipts,clients,balancesComplete,asOf,issuer_vat:issuer??null
       });
     }
     const page = await fetchMydataPage(args,credentials);
