@@ -1,6 +1,7 @@
 'use client';
 
 import {office,Sms} from './city-office';
+import {receiptCents} from '@/lib/city-receipt-amounts';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { agreementTotals, centsInput, financialCurrencies, installmentPlan, type FinancialCurrency,
@@ -141,7 +142,7 @@ function AgreementForm({client,draft,save,onClose,busy}:{
       intent:submitter instanceof HTMLButtonElement&&submitter.value==='finalize'?'finalize':'draft'})) onClose();
   }
   return <form className={warn?'checked-agreement':''} onInvalid={()=>flag(true)} ref={agreementForm} onSubmit={submit}>
-    <h3>{draft?'Επεξεργασία πρόχειρου':'Νέα οικονομική συμφωνία'}</h3>
+    <h3>{draft?.settlement?'Απόφαση διακανονισμού':draft?'Επεξεργασία πρόχειρου':'Νέα οικονομική συμφωνία'}</h3>
     <p>Βήμα {step} από 3 · Στοιχεία → Ποσά και δόσεις → Έλεγχος</p>
     {warn&&!selected&&<p role="alert" style={{color:'#bf3030'}}>Επίλεξε πελάτη.</p>}
     <div hidden={step!==1}>
@@ -221,7 +222,7 @@ function AgreementForm({client,draft,save,onClose,busy}:{
         onClick={()=>void previewOutput('pdf')}>Προεπισκόπηση PDF</button>
       <button className="button button-outline" type="button" disabled={busy||previewBusy||!selected||!preview}
         onClick={()=>void previewOutput('email')}>Προεπισκόπηση email</button>
-      <button className="button button-outline" type="submit" value="draft" disabled={busy||previewBusy||!selected||!preview}>Αποθήκευση πρόχειρου</button>
+      <button className="button button-outline" type="submit" value="draft" hidden={!!draft?.finalized_at} disabled={busy||previewBusy||!selected||!preview}>Αποθήκευση πρόχειρου</button>
       <button className="button button-green" type="submit" value="finalize" disabled={!!draft?.settlement&&!resolution||busy||previewBusy||!selected||!preview}>Οριστικοποίηση και δημιουργία αιτήματος</button>
       <button className="button button-outline" type="button" onClick={onClose}>Κλείσιμο</button>
     </ActionBar>
@@ -288,7 +289,37 @@ function agreementStatus(row: FinancialReceivable) {
   return row.paid_cents==='0'?'Ενεργή':'Μερική εξόφληση';
 }
 
+function PendingEditor({agreement,rows,focus,save,busy,close}:{
+  agreement:FinancialAgreement;rows:FinancialReceivable[];focus:string;save:Save;busy:boolean;close:()=>void
+}){
+  const [values,set]=useState(()=>rows.filter(r=>!r.request_id&&r.paid_cents==='0').map(r=>({
+    id:r.id,label:r.label,amount:centsInput(r.amount_cents),dueOn:r.due_on||'',description:r.description
+  })));
+  const total=rows.filter(r=>!r.request_id&&r.paid_cents==='0').reduce((s,r)=>s+BigInt(r.amount_cents),BigInt(0));
+  const sum=values.reduce((s,r)=>s+(receiptCents(r.amount)??BigInt(0)),BigInt(0));
+  return <form onSubmit={async e=>{
+    e.preventDefault();
+    if(await save({action:'revise_pending',clientId:agreement.client_id,id:agreement.id,version:agreement.version,rows:values}))close()
+  }}>
+    <h4>Ημερομηνίες και επεξεργασία δόσεων</h4>
+    <p>Η ημερομηνία είναι προθεσμία πληρωμής. Για αποστολή χρησιμοποίησε το «Αποστολή πληρωμής τώρα».</p>
+    {values.map((v,i)=>{
+      const update=(patch:Partial<typeof v>)=>set(list=>list.map(x=>x.id===v.id?{...x,...patch}:x));
+      return <fieldset key={v.id} className="city-financial-form">
+        <label>Ονομασία<input required maxLength={120} value={v.label} onChange={e=>update({label:e.target.value})}/></label>
+        <label>Προθεσμία<input autoFocus={focus===v.id} type="date" value={v.dueOn} onChange={e=>update({dueOn:e.target.value})}/></label>
+        <label>Ποσό ({agreement.currency})<input required readOnly={values.length===1} inputMode="decimal" value={v.amount} onChange={e=>update({amount:e.target.value})}/></label>
+        <label>Περιγραφή<textarea maxLength={1000} value={v.description} onChange={e=>update({description:e.target.value})}/></label>
+      </fieldset>
+    })}
+    <p aria-live="polite">Σύνολο σε αναμονή {euro(String(total),agreement.currency)} · Διαφορά {euro(String(total-sum),agreement.currency)}</p>
+    <button className="button button-green" disabled={busy||sum!==total}>Αποθήκευση χωρίς αποστολή</button>
+    <button className="button button-outline" type="button" onClick={close}>Ακύρωση</button>
+  </form>
+}
+
 export function CityFinancial({client}:{client?:Customer}) {
+  const [editing,editPending]=useState('');
   const [archive,toggleArchive]=useState(false);
   const [data,setData] = useState<FinancialWorkspace|null>(null);
   const [version,setVersion] = useState(0);
@@ -394,13 +425,14 @@ export function CityFinancial({client}:{client?:Customer}) {
         {agreement.settlement&&<p role="status">Εκκρεμεί διακανονισμός · {agreement.settlement}</p>}
         {client&&<button className="button button-outline" type="button" onClick={async()=>{if(confirm(archive?'Επαναφορά της συμφωνίας;':'Απόκρυψη από τις συμφωνίες και τα υπόλοιπα; Διατηρούνται '+agreement.draft_plan.length+' δόσεις, προσφορά, έργο και ιστορικό. Δεν ακυρώνονται εξωτερικές πράξεις.'))try{await office('archive',{id:agreement.id,hide:!archive});refresh()}catch(e){setError(String(e))}}}>{archive?'Επαναφορά':'Αρχειοθέτηση demo'}</button>}
         <details open={!!client}><summary>Προεπισκόπηση · ΦΠΑ {euro(agreement.vat_cents,agreement.currency)}</summary>
-        {!agreement.finalized_at&&agreement.draft_plan.map((d,i)=><p key={i}>{d.label} · {euro(d.amountCents,agreement.currency)}</p>)}
+        {(!agreement.finalized_at||agreement.settlement)&&agreement.draft_plan.map((d,i)=><p key={i}>{d.label} · {euro(d.amountCents,agreement.currency)}</p>)}
         {agreement.description&&<p>{agreement.description}</p>}
-        {agreement.finalized_at?<div className="scroll-x"><table>
+        {client&&!archive&&data.receivables.some(r=>r.id===editing&&r.agreement_id===agreement.id)&&<PendingEditor key={editing} agreement={agreement} focus={editing} rows={data.receivables.filter(r=>r.agreement_id===agreement.id)} save={save} busy={busy} close={()=>editPending('')}/>}
+        {agreement.finalized_at&&!agreement.settlement?<div className="scroll-x"><table>
           <thead><tr><th>Δόση</th><th>Λήξη</th><th>Ποσό</th><th>Υπόλοιπο</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
           <tbody>{data.receivables.filter(row=>row.agreement_id===agreement.id).map(row=><tr key={row.id}>
             <td><b>{row.label}</b>{row.movements&&<small>{row.movements}</small>}{row.milestone&&<small>{row.milestone}</small>}</td>
-            <td>{dateLabel(row.due_on)}{row.activate_on&&!row.request_id&&<small>Παλαιά ημερομηνία · χειροκίνητα {dateLabel(row.activate_on)}</small>}</td>
+            <td>{dateLabel(row.due_on)}{row.issued_on&&<small>Έναρξη {dateLabel(row.issued_on)}</small>}{row.activate_on&&!row.request_id&&<small>Παλαιά ημερομηνία · χειροκίνητα {dateLabel(row.activate_on)}</small>}</td>
             <td>{euro(row.amount_cents,agreement.currency)}</td><td>{euro(String(remaining(row)),agreement.currency)}</td>
             <td>{row.held?'Επισφαλές · εκτός πρόβλεψης':agreementStatus(row)}{row.email_status&&<small>{emailStatus[row.email_status]}</small>}</td>
             <td>{client&&!archive&&<ActionBar>
@@ -416,14 +448,15 @@ export function CityFinancial({client}:{client?:Customer}) {
                 type="button" className="button button-outline" disabled={busy}
                 title={'Αποστολή στο '+data.testPaymentLinkRecipient}
                 onClick={()=>void save({documentId:row.document_id},true)}>Επαναποστολή δοκιμαστικού link</button>}
+              {!row.request_id&&row.paid_cents==='0'&&<button type="button" className="button button-outline" disabled={busy} onClick={()=>editPending(row.id)}>Ορισμός ημερομηνίας / Επεξεργασία</button>}
               {!row.request_id&&remaining(row)>BigInt(0)&&<button type="button" className="button button-outline" disabled={busy}
-                onClick={()=>void save({action:'activate',clientId:agreement.client_id,receivableId:row.id})}>Ενεργοποίηση με email</button>}
+                onClick={()=>{if(confirm('Να σταλεί αίτημα για '+row.label+' · '+euro(String(remaining(row)),agreement.currency)+';'))void save({action:'activate',clientId:agreement.client_id,receivableId:row.id})}}>Αποστολή πληρωμής τώρα</button>}
               {!row.request_id&&remaining(row)>BigInt(0)&&<button type="button" className="button button-outline" disabled={busy} onClick={()=>void save({action:'activate',noEmail:true,clientId:agreement.client_id,receivableId:row.id})}>Ενεργοποίηση χωρίς email · SMS χωριστά</button>}
               {remaining(row)>BigInt(0)&&<button className="button button-outline" type="button" disabled={busy}
                 onClick={()=>editReceipt({kind:'collect',target:row,agreement})}>Είσπραξη</button>}
             </ActionBar>}</td>
           </tr>)}</tbody>
-        </table></div>:client&&!archive&&<button className="button button-outline" type="button" onClick={()=>editAgreement(agreement)}>Επεξεργασία πρόχειρου</button>}</details>
+        </table></div>:client&&!archive&&<button className="button button-outline" type="button" onClick={()=>editAgreement(agreement)}>{agreement.settlement?'Απόφαση διακανονισμού':'Επεξεργασία πρόχειρου'}</button>}</details>
       </article>)}
       {data.more&&<button type="button" className="button button-outline" disabled={loading||busy}
         onClick={()=>{setError('');setLoading(true);setOffset(data.agreements.length);}}>Φόρτωση περισσότερων</button>}

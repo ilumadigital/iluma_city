@@ -28,7 +28,7 @@ const agreementFields = `
 const receivableFields = `
   r.id,r.agreement_id,r.ordinal,r.label,r.amount_cents::text,
   r.due_on::text,r.activate_on::text,r.milestone,r.description,r.notes,
-  q.id AS request_id,EXISTS(SELECT 1 FROM city_crm.collection_holds h WHERE h.organization_id=q.organization_id AND h.request_id=q.id AND h.restored_at IS NULL) AS held,
+  q.id AS request_id,(q.issued_at AT TIME ZONE 'Europe/Athens')::date::text AS issued_on,EXISTS(SELECT 1 FROM city_crm.collection_holds h WHERE h.organization_id=q.organization_id AND h.request_id=q.id AND h.restored_at IS NULL) AS held,
   (SELECT nonce FROM city_crm.financial_public_links l WHERE l.organization_id=q.organization_id AND l.request_id=q.id
     AND l.revoked_at IS NULL AND expires_at>now()) AS link_nonce,
   (SELECT id FROM city_crm.financial_documents WHERE organization_id=r.organization_id AND request_id=q.id) AS document_id,
@@ -240,17 +240,20 @@ async function issueRequest(context: Context, receivableId: string,noEmail=false
   return request.id;
 }
 
-async function saveAgreement(context: Context, action: Extract<FinancialAction, {action:'save'}>) {
+async function saveAgreement(context: Context, action: Extract<FinancialAction, {action:'save'}>, hold:boolean) {
   const {db,org,clientId} = context;
   const input = action.agreement;
   const before = action.id ? await getAgreement(context,action.id) : null;
-  if (before && (before.finalized_at || before.version !== action.version))
+  if (before && before.version !== action.version)
     throw new CityAccessError(409,'Η συμφωνία άλλαξε ή έχει ήδη οριστικοποιηθεί. Ανανέωσε τη σελίδα.');
   if(action.id){
     await db.query('SELECT id FROM city_crm.financial_agreements WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,action.id]);
     const events=(await db.query("SELECT kind,state FROM city_crm.office_events WHERE organization_id=$1 AND target=$2",[org,action.id])).rows;
     if(events.some(e=>e.kind==='archive'&&e.state==='hidden'))throw new CityAccessError(409,'Κάνε πρώτα επαναφορά.');
-    if(action.intent==='finalize'&&events.some(e=>e.kind==='settlement'&&e.state==='pending')){
+    const pending=events.some(e=>e.kind==='settlement'&&e.state==='pending');
+    if(before?.finalized_at&&(!pending||action.intent!=='finalize'))throw new CityAccessError(409,'Η συμφωνία έχει ήδη οριστικοποιηθεί.');
+    if(action.intent==='finalize'&&pending){
+      if(before){input.agreedOn=before.agreed_on;input.startsOn=before.starts_on??before.agreed_on}
       if(!action.resolution)throw new CityAccessError(409,'Επίλεξε απόφαση διακανονισμού.');
       const offer=(await db.query('SELECT acceptance,amount_cents,vat_cents FROM city_crm.proposals WHERE organization_id=$1 AND agreement_id=$2',[org,action.id])).rows[0];
       if(!offer||input.totalCents!==String(offer.amount_cents)||input.vatCents!==String(offer.vat_cents)||input.currency!=='EUR')throw new CityAccessError(409,'Διατήρησε τα ποσά της προσφοράς.');
@@ -266,7 +269,7 @@ async function saveAgreement(context: Context, action: Extract<FinancialAction, 
       UPDATE city_crm.financial_agreements
       SET contract_url=$19,title=$3,category=$4,description=$5,offer_reference=$6,agreed_on=$7,starts_on=$8,ends_on=$9,
         notes=$10,recipient_email=$11,currency=$12,net_cents=$13,vat_cents=$14,total_cents=$15,vat_included=$16,
-        draft_plan=$17,finalized_at=CASE WHEN $18 THEN now() END,version=version+1
+        draft_plan=$17,finalized_at=CASE WHEN $18 THEN coalesce(finalized_at,now()) END,version=version+1
       WHERE organization_id=$1 AND client_id=$2 AND id=$20
       RETURNING id
     `, [org,clientId,...fields,action.id])
@@ -279,7 +282,7 @@ async function saveAgreement(context: Context, action: Extract<FinancialAction, 
     `, [org,clientId,...fields]);
 
   let requestId = null;
-  if (action.intent==='finalize') {
+  if (action.intent==='finalize'&&!hold) {
     const { rows: [first] } = await db.query<{ id: string }>(`
       WITH inserted AS (
         INSERT INTO city_crm.financial_receivables (organization_id,client_id,agreement_id,ordinal,
@@ -389,10 +392,45 @@ async function changeLink(context: Context, action: Extract<FinancialAction,{act
   return {agreementId:row.agreement_id,before,after:{...after,requestId:row.request_id}};
 }
 
+async function revisePending(context:Context,action:Extract<FinancialAction,{action:'revise_pending'}>){
+  const {db,org,clientId}=context;
+  const a=await getAgreement(context,action.id);
+  if(!a.finalized_at||a.version!==action.version)throw new CityAccessError(409,'Ανανέωσε τη συμφωνία.');
+  const plan=a.draft_plan.slice();
+  let difference=BigInt(0);
+  const seen=new Set<string>();
+  const before=[];
+  for(const item of action.rows){
+    const row=await getReceivable(context,item.id);
+    if(row.agreement_id!==a.id||seen.has(row.id)||row.request_id||BigInt(row.paid_cents)!==BigInt(0))
+      throw new CityAccessError(409,'Μόνο ανενεργές δόσεις χωρίς πληρωμή μπορούν να αλλάξουν.');
+    seen.add(row.id);
+    before.push(row);
+    difference+=BigInt(item.amountCents)-BigInt(row.amount_cents);
+    const original=plan[row.ordinal-1];
+    const digits=item.amountCents.padStart(3,'0');
+    plan[row.ordinal-1]={...original,label:item.label,dueOn:item.dueOn,description:item.description,
+      amountCents:item.amountCents,basis:'fixed',value:digits.slice(0,-2)+'.'+digits.slice(-2),activateOn:null};
+  }
+  if(difference!==BigInt(0))throw new CityAccessError(400,'Το άθροισμα των εκκρεμών δόσεων πρέπει να παραμείνει ίδιο.');
+  for(const item of action.rows){
+    const changed=await db.query(`UPDATE city_crm.financial_receivables SET label=$3,due_on=$4,description=$5,amount_cents=$6,activate_on=NULL
+      WHERE organization_id=$1 AND id=$2`,[org,item.id,item.label,item.dueOn,item.description,item.amountCents]);
+    if(!changed.rowCount)throw new CityAccessError(409,'Η δόση έχει ήδη συνδεθεί με οικονομική κίνηση.');
+  }
+  const changed=await db.query('UPDATE city_crm.financial_agreements SET draft_plan=$3,version=version+1 WHERE organization_id=$1 AND id=$2 AND version=$4',[org,a.id,JSON.stringify(plan),a.version]);
+  if(!changed.rowCount)throw new CityAccessError(409,'Ανανέωσε τη συμφωνία.');
+  return {agreementId:a.id,before,after:{rows:action.rows}};
+}
+
 async function activate(context: Context, action: Extract<FinancialAction,{action:'activate'}>) {
   const row = await getReceivable(context,action.receivableId);
   if (BigInt(row.paid_cents)>=BigInt(row.amount_cents) && !row.request_id)
     throw new CityAccessError(409,'Η δόση έχει εξοφληθεί.');
+  if(!row.request_id&&!action.noEmail){
+    const details=await documentContext(context,row.id);
+    if(!(details.recipientEmail||details.clientEmail))throw new CityAccessError(409,'Συμπλήρωσε email στην καρτέλα του πελάτη.');
+  }
   const requestId = row.request_id ?? await issueRequest(context,row.id,action.noEmail);
   return {agreementId:row.agreement_id,before:row,after:{receivableId:row.id,requestId}};
 }
@@ -411,7 +449,7 @@ export async function dueFinancialInstallments(db: PoolClient,org: string) {
 }
 
 export async function applyFinancialAction(
-  db: PoolClient, org: string, user: string, key: string, action: FinancialAction
+  db: PoolClient, org: string, user: string, key: string, action: FinancialAction, issuance:'issue'|'await-settlement'='issue'
 ) {
   const {clientId} = action;
   // Serialize mutations of a client's financial positions, and bind retries to the original payload.
@@ -435,7 +473,8 @@ export async function applyFinancialAction(
   const context = {db,org,user,clientId};
   let result;
   switch (action.action) {
-    case 'save': result = await saveAgreement(context,action); break;
+    case 'save': result = await saveAgreement(context,action,issuance==='await-settlement'); break;
+    case 'revise_pending': result=await revisePending(context,action);break;
     case 'activate': result = await activate(context,action); break;
     case 'change_link': result = await changeLink(context,action); break;
     case 'collect': result = await collect(context,action); break;

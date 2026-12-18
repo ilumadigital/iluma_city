@@ -58,7 +58,7 @@ export function OfficeSettings() {
           }}
         >
           <label>
-            Θέμα email
+            Θέμα email προσφοράς
             <input name="subject" required maxLength={180} defaultValue={s.template.subject} />
           </label>
           <label>

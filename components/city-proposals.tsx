@@ -5,7 +5,8 @@ import type { Proposal } from '@/lib/city-proposals';
 import { statementMoney } from '@/lib/city-client-statement';
 import { centsInput } from '@/lib/city-financial-fields';
 import { Sms, MailEditor } from './city-office';
-import { pricing, choices, rich, defaultMail, type Term } from '@/lib/city-offer-options';
+import { offerPreview } from '@/lib/city-offer-page';
+import { pricing, mailFor, defaultMail, type Term } from '@/lib/city-offer-options';
 import { receiptCents } from '@/lib/city-receipt-amounts';
 
 const path = '/api/city/proposals';
@@ -16,6 +17,7 @@ const statuses: Record<string, string> = {
   open: 'Ενεργή',
 };
 const blank = () => ({
+  mail: defaultMail,
   key: crypto.randomUUID(),
   client_id: '',
   client: '',
@@ -30,6 +32,9 @@ const blank = () => ({
   items: [{ label: '', amount: '' }],
 });
 export function CityProposals() {
+  const [step, go] = useState(0);
+  const [previewMode, mode] = useState<'email' | 'page'>('email');
+  const stages = ['Πελάτης και τίτλος', 'Κείμενα', 'Υπηρεσίες και ΦΠΑ', 'Όροι', 'Προεπισκόπηση'];
   const [draft, set] = useState<ReturnType<typeof blank> | null>(null);
   const [items, show] = useState<Proposal[]>([]);
   const [notice, message] = useState('');
@@ -37,7 +42,7 @@ export function CityProposals() {
   const [live, enable] = useState(false);
   const [busy, lock] = useState(false);
   const [template, base] = useState(defaultMail);
-  let price;
+  let price: ReturnType<typeof pricing> | undefined;
   try {
     if (draft) price = pricing(draft.items, draft.rate);
   } catch {}
@@ -45,6 +50,20 @@ export function CityProposals() {
     price && draft?.target && receiptCents(draft.target) !== null
       ? receiptCents(draft.target)! - price.total
       : BigInt(0);
+  const sample =
+    draft && price
+      ? {
+          ...draft,
+          items: draft.items.map((i) => ({ label: i.label, cents: String(receiptCents(i.amount)) })),
+          content: { intro: draft.intro, sections: draft.sections, rate: draft.rate },
+          vat_cents: String(price.vat),
+          amount_cents: String(price.total),
+        }
+      : null;
+  const email =
+    sample && step === 4 && draft?.mail.body.trim() && draft.mail.subject.trim()
+      ? mailFor({ ...sample, link: 'https://example.invalid/preview' }, draft.mail)
+      : null;
   const [revision, load] = useState(0);
   useEffect(() => {
     const a = new AbortController();
@@ -92,13 +111,21 @@ export function CityProposals() {
     }
   }
   return (
-    <section className="panel">
+    <section className="panel offer-workspace">
       <header>
         <h2>Προσφορές</h2>
       </header>
       <div className="panel-body city-financial">
         <div className="city-client-actions">
-          <button className="button button-green" disabled={!!draft || busy} onClick={() => set(blank())}>
+          <button
+            className="button button-green"
+            disabled={!!draft || busy}
+            onClick={() => {
+              go(0);
+              message('');
+              set({ ...blank(), mail: template });
+            }}
+          >
             + Νέα προσφορά
           </button>
           <button
@@ -114,249 +141,336 @@ export function CityProposals() {
         {notice && <p role="status">{notice}</p>}
         {draft && (
           <form
+            className="offer-steps"
             onSubmit={(e) => {
               e.preventDefault();
-              if (!draft.previous || confirm('Η προηγούμενη έκδοση θα αποσυρθεί. Συνέχεια;'))
-                void submit(draft);
+              if (!draft.client_id) {
+                message('Επίλεξε πελάτη από τα αποτελέσματα.');
+                return;
+              }
+              if (step === 1 && (!draft.mail.subject.trim() || !draft.mail.body.trim())) {
+                message('Συμπλήρωσε θέμα και μήνυμα.');
+                return;
+              }
+              if (
+                step === 2 &&
+                (!price || difference !== BigInt(0) || (draft.target && receiptCents(draft.target) === null))
+              ) {
+                message('Έλεγξε τα ποσά και τον συντελεστή ΦΠΑ.');
+                return;
+              }
+              if (step < 4) {
+                message('');
+                go(step + 1);
+                return;
+              }
+              if (!draft.previous || confirm('Η προηγούμενη έκδοση θα αποσυρθεί. Συνέχεια;')) void submit(draft);
             }}
           >
             <fieldset disabled={busy}>
               <legend>{draft.previous ? 'Αναθεώρηση' : 'Στοιχεία προσφοράς'}</legend>
-              <div className="city-financial-form">
-                {draft.previous ? (
-                  <strong>{draft.client}</strong>
-                ) : (
-                  <WorkLookup
-                    type="client"
-                    value={draft.client}
-                    onPick={(h) => set({ ...draft, client_id: h?.id || '', client: h?.name || '' })}
-                  />
+              <ol className="offer-progress">
+                {stages.map((name, i) => (
+                  <li key={name} aria-current={step === i ? 'step' : undefined}>
+                    <button
+                      type="button"
+                      disabled={i > step}
+                      onClick={() => {
+                        go(i);
+                        message('');
+                      }}
+                    >
+                      <span>{i < step ? '✓' : i + 1}</span> {name}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+              <div className="offer-step" key={step}>
+                <small>Βήμα {step + 1} από 5</small>
+                <h2>{stages[step]}</h2>
+                {step === 0 && (
+                  <>
+                    {' '}
+                    <div className="city-financial-form">
+                      {draft.previous ? (
+                        <strong>{draft.client}</strong>
+                      ) : (
+                        <WorkLookup
+                          type="client"
+                          value={draft.client}
+                          onPick={(h) => set({ ...draft, client_id: h?.id || '', client: h?.name || '' })}
+                        />
+                      )}
+                      <label>
+                        Τίτλος
+                        <input
+                          required
+                          maxLength={160}
+                          value={draft.title}
+                          onChange={(e) => set({ ...draft, title: e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        Ισχύει έως
+                        <input
+                          required
+                          type="date"
+                          value={draft.expires_on}
+                          onChange={(e) => set({ ...draft, expires_on: e.target.value })}
+                        />
+                      </label>
+                    </div>
+                    <p>Επίλεξε καρτέλα με έγκυρο email για την αυτόματη αποστολή της πρώτης πληρωμής.</p>
+                  </>
                 )}
-                <label>
-                  Τίτλος
-                  <input
-                    required
-                    maxLength={160}
-                    value={draft.title}
-                    onChange={(e) => set({ ...draft, title: e.target.value })}
-                  />
-                </label>
-                <label>
-                  Ισχύει έως
-                  <input
-                    required
-                    type="date"
-                    value={draft.expires_on}
-                    onChange={(e) => set({ ...draft, expires_on: e.target.value })}
-                  />
-                </label>
+                {step === 1 && (
+                  <>
+                    <p>
+                      Το μήνυμα προηγείται των στοιχείων του έργου στο email. Οι αλλαγές αφορούν μόνο αυτή την
+                      προσφορά.
+                    </p>
+                    <label>
+                      Θέμα email
+                      <input
+                        required
+                        maxLength={180}
+                        value={draft.mail.subject}
+                        onChange={(e) => set({ ...draft, mail: { ...draft.mail, subject: e.target.value } })}
+                      />
+                    </label>
+                    <label>
+                      Μήνυμα email · {'{πελάτης} {τίτλος} {link}'}
+                      <textarea
+                        rows={4}
+                        required
+                        maxLength={2500}
+                        value={draft.mail.body}
+                        onChange={(e) => set({ ...draft, mail: { ...draft.mail, body: e.target.value } })}
+                      />
+                    </label>
+                    <h3>Στο email και στη σελίδα προσφοράς</h3>
+                    <label>
+                      Εισαγωγή
+                      <textarea
+                        rows={5}
+                        maxLength={1200}
+                        value={draft.intro}
+                        onChange={(e) => set({ ...draft, intro: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Περιγραφή
+                      <textarea
+                        rows={5}
+                        value={draft.description}
+                        maxLength={900}
+                        onChange={(e) => set({ ...draft, description: e.target.value })}
+                      />
+                    </label>
+                  </>
+                )}
+                {step === 2 && (
+                  <>
+                    {' '}
+                    {draft.items.map((row, i) => (
+                      <div className="city-financial-form" key={i}>
+                        <label>
+                          Υπηρεσία {i + 1}
+                          <input
+                            required
+                            maxLength={100}
+                            value={row.label}
+                            onChange={(e) =>
+                              set({
+                                ...draft,
+                                items: draft.items.map((r, j) => (i === j ? { ...r, label: e.target.value } : r)),
+                              })
+                            }
+                          />
+                        </label>
+                        <label>
+                          Αξία προ ΦΠΑ (€)
+                          <input
+                            required
+                            inputMode="decimal"
+                            value={row.amount}
+                            onChange={(e) =>
+                              set({
+                                ...draft,
+                                items: draft.items.map((r, j) => (i === j ? { ...r, amount: e.target.value } : r)),
+                              })
+                            }
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className="button button-outline"
+                          disabled={draft.items.length === 1}
+                          onClick={() => set({ ...draft, items: draft.items.filter((_, j) => j !== i) })}
+                        >
+                          Αφαίρεση
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      className="button button-outline"
+                      disabled={draft.items.length >= 12}
+                      onClick={() => set({ ...draft, items: [...draft.items, { label: '', amount: '' }] })}
+                    >
+                      + Υπηρεσία
+                    </button>
+                    <div className="city-financial-form">
+                      <label>
+                        ΦΠΑ (%) · π.χ. 24
+                        <input
+                          required
+                          inputMode="decimal"
+                          value={draft.rate}
+                          onChange={(e) => set({ ...draft, rate: e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        Επιθυμητό τελικό ποσό (€) · προαιρετικό
+                        <input
+                          inputMode="decimal"
+                          value={draft.target}
+                          placeholder={price ? centsInput(String(price.total)) : ''}
+                          onChange={(e) => set({ ...draft, target: e.target.value })}
+                        />
+                      </label>
+                    </div>
+                    {price ? (
+                      <p>
+                        Καθαρή αξία {statementMoney(price.net)} · ΦΠΑ {statementMoney(price.vat)} ·{' '}
+                        <b>Σύνολο {statementMoney(price.total)}</b>
+                      </p>
+                    ) : (
+                      <p>Συμπλήρωσε καθαρές αξίες και συντελεστή ΦΠΑ με έως δύο δεκαδικά.</p>
+                    )}
+                    {difference !== BigInt(0) && (
+                      <p role="alert">
+                        Διαφορά στόχου {statementMoney(difference)} · διόρθωσε τις καθαρές αξίες. Ο συντελεστής
+                        παραμένει σταθερός.
+                      </p>
+                    )}
+                  </>
+                )}
+                {step === 3 && (
+                  <>
+                    {' '}
+                    <h3>Όροι ανά κατηγορία</h3>
+                    <p>Χρησιμοποίησε **έντονη γραφή** και αλλαγές γραμμής.</p>
+                    {draft.sections.map((t, i) => {
+                      const update = (patch: Partial<Term>) =>
+                        set({
+                          ...draft,
+                          sections: draft.sections.map((v, j) => (i === j ? { ...v, ...patch } : v)),
+                        });
+                      return (
+                        <fieldset key={i}>
+                          <label>
+                            Κατηγορία {i + 1}
+                            <input
+                              required
+                              maxLength={100}
+                              placeholder="π.χ. Υποχρεώσεις πελάτη"
+                              value={t.title}
+                              onChange={(e) => update({ title: e.target.value })}
+                            />
+                          </label>
+                          <textarea
+                            required
+                            maxLength={3000}
+                            rows={4}
+                            value={t.body}
+                            onChange={(e) => update({ body: e.target.value })}
+                          />
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={t.required}
+                              onChange={(e) => update({ required: e.target.checked })}
+                            />{' '}
+                            Υποχρεωτική αποδοχή
+                          </label>
+                          <button
+                            className="button button-outline"
+                            type="button"
+                            onClick={() => set({ ...draft, sections: draft.sections.filter((_, j) => i !== j) })}
+                          >
+                            Αφαίρεση κατηγορίας
+                          </button>
+                        </fieldset>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      className="button button-outline"
+                      disabled={draft.sections.length >= 12}
+                      onClick={() =>
+                        set({ ...draft, sections: [...draft.sections, { title: '', body: '', required: true }] })
+                      }
+                    >
+                      + Κατηγορία όρων
+                    </button>
+                  </>
+                )}
+                {step === 4 && sample && email && (
+                  <>
+                    <div className="city-client-actions">
+                      {(['email', 'page'] as const).map((v) => (
+                        <button
+                          type="button"
+                          key={v}
+                          className={'button ' + (previewMode === v ? 'button-green' : 'button-outline')}
+                          onClick={() => mode(v)}
+                        >
+                          {v === 'email' ? 'Email' : 'Σελίδα πελάτη'}
+                        </button>
+                      ))}
+                    </div>
+                    {previewMode === 'email' && (
+                      <p>
+                        <b>{email.subject}</b>
+                      </p>
+                    )}
+                    <p>Πραγματικά στοιχεία προσφοράς · ενδεικτικός σύνδεσμος. Η δημιουργία δεν στέλνει email.</p>
+                    <iframe
+                      title="Προεπισκόπηση προσφοράς"
+                      sandbox=""
+                      srcDoc={previewMode === 'email' ? email.html : offerPreview(sample)}
+                    />
+                  </>
+                )}
               </div>
-              {draft.items.map((row, i) => (
-                <div className="city-financial-form" key={i}>
-                  <label>
-                    Υπηρεσία {i + 1}
-                    <input
-                      required
-                      maxLength={100}
-                      value={row.label}
-                      onChange={(e) =>
-                        set({
-                          ...draft,
-                          items: draft.items.map((r, j) => (i === j ? { ...r, label: e.target.value } : r)),
-                        })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Αξία προ ΦΠΑ (€)
-                    <input
-                      required
-                      inputMode="decimal"
-                      value={row.amount}
-                      onChange={(e) =>
-                        set({
-                          ...draft,
-                          items: draft.items.map((r, j) => (i === j ? { ...r, amount: e.target.value } : r)),
-                        })
-                      }
-                    />
-                  </label>
+              <div className="city-client-actions">
+                {step > 0 && (
                   <button
                     type="button"
                     className="button button-outline"
-                    disabled={draft.items.length === 1}
-                    onClick={() => set({ ...draft, items: draft.items.filter((_, j) => j !== i) })}
+                    onClick={() => {
+                      go(step - 1);
+                      message('');
+                    }}
                   >
-                    Αφαίρεση
+                    Πίσω
                   </button>
-                </div>
-              ))}
-              <button
-                type="button"
-                className="button button-outline"
-                disabled={draft.items.length >= 12}
-                onClick={() => set({ ...draft, items: [...draft.items, { label: '', amount: '' }] })}
-              >
-                + Υπηρεσία
-              </button>
-              <div className="city-financial-form">
-                <label>
-                  ΦΠΑ (%) · π.χ. 24
-                  <input
-                    required
-                    inputMode="decimal"
-                    value={draft.rate}
-                    onChange={(e) => set({ ...draft, rate: e.target.value })}
-                  />
-                </label>
-                <label>
-                  Επιθυμητό τελικό ποσό (€) · προαιρετικό
-                  <input
-                    inputMode="decimal"
-                    value={draft.target}
-                    placeholder={price ? centsInput(String(price.total)) : ''}
-                    onChange={(e) => set({ ...draft, target: e.target.value })}
-                  />
-                </label>
-                <label>
-                  Εισαγωγή
-                  <textarea
-                    maxLength={1200}
-                    value={draft.intro}
-                    onChange={(e) => set({ ...draft, intro: e.target.value })}
-                  />
-                </label>
-                <label>
-                  Περιγραφή
-                  <textarea
-                    value={draft.description}
-                    maxLength={900}
-                    onChange={(e) => set({ ...draft, description: e.target.value })}
-                  />
-                </label>
+                )}
+                <button type="submit" className="button button-green">
+                  {step === 4 ? 'Δημιουργία προσφοράς' : 'Συνέχεια →'}
+                </button>
+                <button type="button" className="button button-outline" onClick={() => set(null)}>
+                  Ακύρωση
+                </button>
               </div>
-              {price ? (
-                <p>
-                  Καθαρή αξία {statementMoney(price.net)} · ΦΠΑ {statementMoney(price.vat)} ·{' '}
-                  <b>Σύνολο {statementMoney(price.total)}</b>
-                </p>
-              ) : (
-                <p>Συμπλήρωσε καθαρές αξίες και συντελεστή ΦΠΑ με έως δύο δεκαδικά.</p>
-              )}
-              {difference !== BigInt(0) && (
-                <p role="alert">
-                  Διαφορά στόχου {statementMoney(difference)} · διόρθωσε τις καθαρές αξίες. Ο συντελεστής
-                  παραμένει σταθερός.
-                </p>
-              )}
-              <h3>Όροι ανά κατηγορία</h3>
-              <p>Χρησιμοποίησε **έντονη γραφή** και αλλαγές γραμμής.</p>
-              {draft.sections.map((t, i) => {
-                const update = (patch: Partial<Term>) =>
-                  set({
-                    ...draft,
-                    sections: draft.sections.map((v, j) => (i === j ? { ...v, ...patch } : v)),
-                  });
-                return (
-                  <fieldset key={i}>
-                    <label>
-                      Κατηγορία {i + 1}
-                      <input
-                        required
-                        maxLength={100}
-                        placeholder="π.χ. Υποχρεώσεις πελάτη"
-                        value={t.title}
-                        onChange={(e) => update({ title: e.target.value })}
-                      />
-                    </label>
-                    <textarea
-                      required
-                      maxLength={3000}
-                      rows={4}
-                      value={t.body}
-                      onChange={(e) => update({ body: e.target.value })}
-                    />
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={t.required}
-                        onChange={(e) => update({ required: e.target.checked })}
-                      />{' '}
-                      Υποχρεωτική αποδοχή
-                    </label>
-                    <button
-                      className="button button-outline"
-                      type="button"
-                      onClick={() => set({ ...draft, sections: draft.sections.filter((_, j) => i !== j) })}
-                    >
-                      Αφαίρεση κατηγορίας
-                    </button>
-                  </fieldset>
-                );
-              })}
-              <button
-                type="button"
-                className="button button-outline"
-                disabled={draft.sections.length >= 12}
-                onClick={() =>
-                  set({ ...draft, sections: [...draft.sections, { title: '', body: '', required: true }] })
-                }
-              >
-                + Κατηγορία όρων
-              </button>
-              {price && (
-                <details>
-                  <summary>Προεπισκόπηση πελάτη · χωρίς ενεργό σύνδεσμο</summary>
-                  <h2>{draft.title}</h2>
-                  <p>
-                    {draft.client} · έως {draft.expires_on}
-                  </p>
-                  <p dangerouslySetInnerHTML={{ __html: rich(draft.intro) }} />
-                  {draft.items.map((r, i) => (
-                    <p key={i}>
-                      {r.label} · {r.amount} €
-                    </p>
-                  ))}
-                  <b>
-                    ΦΠΑ {draft.rate}% · {statementMoney(price.vat)} · Σύνολο {statementMoney(price.total)}
-                  </b>
-                  <p dangerouslySetInnerHTML={{ __html: rich(draft.description) }} />
-                  {draft.sections.map((t, i) => (
-                    <div key={i}>
-                      <h3>{t.title}</h3>
-                      <p dangerouslySetInnerHTML={{ __html: rich(t.body) }} />
-                      <label>
-                        <input type="checkbox" disabled /> Αποδέχομαι · {t.title}{' '}
-                        {t.required ? '(υποχρεωτικό)' : '(προαιρετικό)'}
-                      </label>
-                    </div>
-                  ))}
-                  {choices(price.total).map((plan) => (
-                    <p key={plan.length}>
-                      {plan.length === 1 ? 'Εφάπαξ' : plan.length + ' δόσεις'} ·{' '}
-                      {plan.map((i) => statementMoney(BigInt(i.amountCents))).join(' + ')}
-                    </p>
-                  ))}
-                  {price.total > 300000 && (
-                    <p>Δυνατότητα αιτήματος ειδικού διακανονισμού με έγκριση της ILUMA</p>
-                  )}
-                </details>
-              )}
-              <button
-                disabled={!price || difference !== BigInt(0) || !draft.client_id}
-                className="button button-green"
-              >
-                Δημιουργία προσφοράς
-              </button>{' '}
-              <button type="button" className="button button-outline" onClick={() => set(null)}>
-                Ακύρωση
-              </button>
             </fieldset>
           </form>
         )}
         <p>
-          Η αποδοχή δημιουργεί προσχέδιο συμφωνίας και κάρτα έργου. Κάθε σύνδεσμος επιτρέπει στον κάτοχό του
-          να απαντήσει. Κοινοποίησέ τον μόνο στον παραλήπτη.
+          Η αποδοχή οριστικοποιεί τη συμφωνία και δημιουργεί κάρτα έργου. Η πρώτη πληρωμή ζητείται άμεσα, εκτός αν
+          εκκρεμεί διακανονισμός. Κάθε σύνδεσμος επιτρέπει στον κάτοχό του να απαντήσει. Κοινοποίησέ τον μόνο στον
+          παραλήπτη.
         </p>
         {items.map((o) => (
           <details
@@ -411,8 +525,7 @@ export function CityProposals() {
             {o.responded_by && (
               <p>
                 Απάντηση από {o.responded_by} ·{' '}
-                {o.resolved_at &&
-                  new Date(o.resolved_at).toLocaleString('el-GR', { timeZone: 'Europe/Athens' })}
+                {o.resolved_at && new Date(o.resolved_at).toLocaleString('el-GR', { timeZone: 'Europe/Athens' })}
               </p>
             )}
             <div className="city-client-actions">
@@ -428,7 +541,7 @@ export function CityProposals() {
               )}
               {o.link && admin && o.email && !o.delivery_started && (
                 <MailEditor
-                  initial={template}
+                  initial={o.content?.mail ?? template}
                   offer={{ ...o, link: o.link, email: o.email }}
                   submit={submit}
                   busy={busy || !!draft || !live}
@@ -452,25 +565,6 @@ export function CityProposals() {
                   >
                     Αντιγραφή συνδέσμου
                   </button>
-                  <a
-                    className="button button-green"
-                    href={
-                      'mailto:' +
-                      encodeURIComponent(o.email || '') +
-                      '?subject=' +
-                      encodeURIComponent('ILUMA · ' + o.title.replace(/[\r\n]/g, ' ')) +
-                      '&body=' +
-                      encodeURIComponent(
-                        'Καλησπέρα σας,\n\nΜπορείτε να δείτε την προσφορά μας και να απαντήσετε έως ' +
-                          o.expires_on.split('-').reverse().join('/') +
-                          ' στον προσωπικό σύνδεσμο\n' +
-                          o.link +
-                          '\n\nΕυχαριστούμε,\nILUMA',
-                      )
-                    }
-                  >
-                    Σύνταξη email
-                  </a>
                 </>
               )}
               {o.active && !o.link && <p>Η πύλη δεν έχει ρυθμιστεί.</p>}
@@ -479,10 +573,13 @@ export function CityProposals() {
                   <button
                     className="button button-outline"
                     disabled={busy || !!draft}
-                    onClick={() =>
+                    onClick={() => {
+                      go(0);
+                      message('');
                       set({
                         ...blank(),
                         previous: o.id,
+                        mail: o.content?.mail ?? template,
                         title: o.title,
                         client_id: o.client_id,
                         client: o.client,
@@ -493,8 +590,8 @@ export function CityProposals() {
                         sections: o.content?.sections ?? [],
                         target: o.content ? '' : centsInput(o.amount_cents),
                         items: o.items.map((i) => ({ label: i.label, amount: centsInput(i.cents) })),
-                      })
-                    }
+                      });
+                    }}
                   >
                     Νέα έκδοση
                   </button>

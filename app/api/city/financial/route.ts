@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
       const {document,recipient}=await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',
         (db,org)=>previewAgreementProforma(db,org,user,input));
       return format==='pdf' ? pdfResponse(await renderFinancialPdf(document),document.kind,true)
-        : json(previewFinancialEmail(document,recipient));
+        : json(previewFinancialEmail(document,recipient,false,'agreement'));
     }
     const key = financialId(req.headers.get('idempotency-key'));
     if (req.nextUrl.searchParams.get('delivery')==='test-payment-link') {

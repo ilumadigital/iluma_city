@@ -57,6 +57,7 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
    ['team',origin+'/settings','button[data-section="team"]'],
    ['join',origin+'/join','.city-auth-card'],
    ['payment',payment,'.amount-panel'],
+   ['proposals',origin+'/proposals','.offer-workspace button'],
    ['offer',offer,'.offer-details input[name=confirm]']
   ];
   for(const [name,url,selector] of pages){
@@ -68,6 +69,7 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
     if(ready)break;
    }
    assert.ok(ready,name+' did not render');
+   if(name==='proposals') await evaluate("document.querySelector('.offer-workspace button').click()");
    if(name==='invoices') await evaluate("document.querySelector('.city-sync-panel').open=true");
    if(name==='team'){
      await evaluate("document.querySelector('button[data-section=team]').click()");

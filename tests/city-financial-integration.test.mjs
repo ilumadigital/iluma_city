@@ -967,7 +967,7 @@ try {
   const answered=await Promise.allSettled([accept(),accept()]);
   assert.equal(answered.filter(x=>x.status==='fulfilled').length,1,JSON.stringify(answered));
   assert.equal((await inContext(db=>listWork(db,org,user,'finance','board',false))).items.length,1);
-  assert.equal((await inContext(db=>db.query("SELECT id FROM city_crm.financial_agreements WHERE title='Website' AND finalized_at IS NULL AND total_cents=12412"))).rowCount,1);
+  assert.equal((await inContext(db=>db.query("SELECT id FROM city_crm.financial_agreements WHERE title='Website' AND finalized_at IS NOT NULL AND starts_on=agreed_on AND total_cents=12412"))).rowCount,1);
   {
   const meeting={...item,id:randomUUID(),kind:'calendar',stage:'Κερδήθηκε'};
   await work(meeting);
@@ -981,7 +981,7 @@ try {
   assert.equal(linked.card_id,firstCard.id);
   console.log('PASS one Board card for concurrent meeting transfers');
   }
-  console.log('PASS proposal revisions, distinct signatures, single acceptance, draft agreement and board card');
+  console.log('PASS proposal revisions, distinct signatures, single acceptance, final agreement and board card');
   const {signedReference,backstageSummary}=await import('../lib/city-backstage.ts');
   const {readBackstageSummary,submitWebsiteLead}=await import('../integrations/city-server.mjs');
   process.env.CITY_BACKSTAGE_SECRET='b'.repeat(64);
@@ -1082,8 +1082,11 @@ try {
     const board=async (actor=user)=>inContext(db=>listWork(db,org,actor,actor===user?'finance':'sales','board',false),actor);
     const card=(await board()).items.find(i=>i.category==='Προσφορά');
     assert.equal(card.money.length,1);
-    assert.equal(card.money[0].draft,true);
-    assert.deepEqual(projectTotals(card.money),[]);
+    assert.equal(card.money[0].draft,false);
+    assert.equal(projectTotals(card.money)[0][1].due,12412n);
+    const firstOfferRows=(await workspace()).receivables.filter(r=>r.agreement_id===card.money[0].agreement);
+    assert.equal(firstOfferRows.length,1);
+    assert.equal(firstOfferRows[0].email_status,'queued');
     assert.equal((await board(salesperson)).items[0].money,undefined);
     assert.deepEqual(await inContext(db=>projectLines(db,org,[card.id]),salesperson),[]);
     await assert.rejects(work({...card,client_id:null}),{code:'23503'});
@@ -1104,7 +1107,7 @@ try {
     const money=await read();
     const line=money.find(l=>l.kind==='extra');
     assert.deepEqual([line.upfront,line.upfront_paid,line.paid,line.due,line.future],['120000','50000','50000','70000','180000']);
-    assert.deepEqual(projectTotals(money),[['EUR',{total:300000n,paid:50000n,due:70000n,held:0n,future:180000n,extras:300000n}]]);
+    assert.deepEqual(projectTotals(money),[['EUR',{total:312412n,paid:50000n,due:82412n,held:0n,future:180000n,extras:300000n}]]);
     assert.equal(projectTotals([...money,{...line,currency:'USD'}]).length,2);
     await act({action:'reverse',paymentId:receipt.paymentId,reason:'Project reversal',receivedOn:'2026-12-07'});
     assert.equal(projectTotals(await read())[0][1].paid,0n);
@@ -1165,6 +1168,7 @@ try {
     await respond();
     await assert.rejects(respond);
     const agreement=(await workspace()).agreements.find(a=>a.source_offer===offer.id);
+    assert.ok(agreement.finalized_at);
     assert.equal(agreement.settlement,'Custom');
     assert.deepEqual(agreement.draft_plan.map(row=>row.amountCents),['148800','223200']);
     const save={...form,id:agreement.id,version:agreement.version,intent:'finalize',amount:'3720',vat:'720',
@@ -1175,6 +1179,18 @@ try {
     assert.equal(installments.length,2);
     assert.equal(installments.filter(r=>r.request_id).length,1);
     assert.equal(installments[0].email_status,null);
+    const current=(await workspace()).agreements.find(a=>a.id===agreement.id);
+    const pending=installments.find(r=>!r.request_id);
+    const revise=(id,amount)=>act({action:'revise_pending',id:agreement.id,version:current.version,
+      rows:[{id,amount,label:'Balance',dueOn:'2032-01-19'}]});
+    await assert.rejects(revise(installments.find(r=>r.request_id).id,'1488'));
+    await assert.rejects(revise(pending.id,'2233'));
+    await revise(pending.id,'2232');
+    await assert.rejects(revise(pending.id,'2232'));
+    const updated=(await workspace()).receivables.find(r=>r.id===pending.id);
+    assert.equal(updated.label,'Balance');
+    assert.equal(updated.due_on,'2032-01-19');
+    assert.equal(updated.request_id,null);
     assert.equal((await inContext(db=>db.query('SELECT * FROM city_crm.office_events'),salesperson)).rowCount,0);
   }
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');

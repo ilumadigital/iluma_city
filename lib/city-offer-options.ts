@@ -1,9 +1,5 @@
-import {
-  financialAmount,
-  financialText,
-  installmentPlan,
-  FinancialInputError,
-} from './city-financial-fields.ts';
+import { renderBrandedFinancialEmail } from './city-financial-email-template.ts';
+import { financialAmount, financialText, installmentPlan, FinancialInputError } from './city-financial-fields.ts';
 export type Term = { title: string; body: string; required: boolean };
 export const defaultMail = {
   subject: 'ILUMA · {τίτλος}',
@@ -61,7 +57,20 @@ export function rich(text: string) {
     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
     .replaceAll('\n', '<br>');
 }
-export function mailFor(o: { client: string; title: string; link: string }, template: typeof defaultMail) {
+export type OfferMailData = {
+  client: string;
+  title: string;
+  link: string;
+  description?: string;
+  expires_on?: string;
+  items?: Array<{ label: string; cents: string }>;
+  content?: { intro: string; sections: Term[]; rate: string } | null;
+  amount_cents?: string;
+  vat_cents?: string;
+};
+const euros = (n: string) =>
+  new Intl.NumberFormat('el-GR', { style: 'currency', currency: 'EUR' }).format(Number(n) / 100);
+export function mailFor(o: OfferMailData, template: typeof defaultMail) {
   const fill = (s: string) =>
     s.replace(/\{(πελάτης|τίτλος|link)\}/g, (_, k) =>
       k === 'πελάτης' ? o.client : k === 'τίτλος' ? o.title : o.link,
@@ -70,14 +79,55 @@ export function mailFor(o: { client: string; title: string; link: string }, temp
     .replace(/[\r\n]/g, ' ')
     .slice(0, 250);
   const body = fill(financialText(template.body, 2500, 'Email', true));
+  const sections = [];
+  if (o.content?.intro) sections.push({ heading: 'Εισαγωγή', body: o.content.intro });
+  if (o.description) sections.push({ heading: 'Περιγραφή', body: o.description });
+  if (o.items?.length)
+    sections.push({ heading: 'Υπηρεσίες', body: o.items.map((i) => i.label + ' · ' + euros(i.cents)).join('\n') });
+  if (o.amount_cents && o.vat_cents)
+    sections.push({
+      heading: 'Αξία και ΦΠΑ',
+      body:
+        'Καθαρή αξία ' +
+        euros(String(BigInt(o.amount_cents) - BigInt(o.vat_cents))) +
+        ' · ΦΠΑ ' +
+        (o.content ? o.content.rate + '% ' : '') +
+        euros(o.vat_cents) +
+        ' · Σύνολο ' +
+        euros(o.amount_cents),
+    });
+  for (const t of o.content?.sections ?? [])
+    sections.push({ heading: t.title + (t.required ? ' · Υποχρεωτική αποδοχή' : ''), body: t.body });
+  const expires = o.expires_on?.split('-').reverse().join('/') || '—';
+  const heading = 'Προσφορά · ' + o.title;
+  const metadata = 'Για ' + o.client + (o.expires_on ? ' · Ισχύει έως ' + expires : '');
+  const text = [
+    heading,
+    metadata,
+    body,
+    ...sections.map((s) => s.heading + '\n' + s.body),
+    o.link,
+  ].join('\n\n');
   return {
     subject,
-    text: body + '\n' + o.link,
-    html:
-      '<div style="font:16px/1.6 Arial;color:#173b33"><b>ILUMA</b><p>' +
-      rich(body) +
-      '</p><a style="display:inline-block;background:#126048;color:white;padding:12px 20px;border-radius:8px" href="' +
-      rich(o.link) +
-      '">Προβολή προσφοράς</a></div>',
+    text,
+    html: renderBrandedFinancialEmail({
+      subject,
+      headline: heading,
+      greeting: metadata,
+      message: body,
+      sections,
+      preheader: subject,
+      amount_label: 'Σύνολο με ΦΠΑ',
+      amount: o.amount_cents ? euros(o.amount_cents) : undefined,
+      project: o.title,
+      detail_label: 'Πελάτης',
+      detail_value: o.client,
+      date_label: 'Ισχύει έως',
+      date_value: expires,
+      action_url: o.link,
+      action_label: 'Προβολή προσφοράς',
+      closing_note: 'Ευχαριστούμε για το ενδιαφέρον σας.',
+    }),
   };
 }

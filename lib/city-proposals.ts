@@ -22,7 +22,7 @@ export type Proposal = {
   alert_state?: string;
   agreement_id: string | null;
   phone: string | null;
-  content: { rate: string; intro: string; sections: Term[] } | null;
+  content: { mail?:{subject:string;body:string};rate: string; intro: string; sections: Term[] } | null;
   acceptance: ReturnType<typeof response> | null;
   delivery_started: string | null;
   delivery_result: string | null;
@@ -71,10 +71,17 @@ export async function addProposal(db: PoolClient, org: string, input: Record<str
   const title = financialText(input.title, 160, 'Τίτλος', true);
   const description = financialText(input.description, 900, 'Όροι');
   const expires = financialDate(input.expires_on, 'Λήξη', true);
+  const mail=input.mail as Record<string,unknown>|undefined;
+  if(mail){
+    const contact=(await db.query('SELECT email FROM city_crm.clients WHERE organization_id=$1 AND id=$2',[org,client])).rows[0];
+    if(!contact?.email||!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(contact.email))
+      throw new CityAccessError(400,'Συμπλήρωσε έγκυρο email στην καρτέλα του πελάτη για την πρώτη δόση.');
+  }
   const content =
     input.rate === undefined
       ? null
       : {
+          mail:mail?{subject:financialText(mail.subject,180,'Θέμα email',true),body:financialText(mail.body,2500,'Μήνυμα',true)}:undefined,
           rate: financialText(input.rate, 8, 'ΦΠΑ', true),
           intro: financialText(input.intro, 1200, 'Εισαγωγή'),
           sections: terms(input.sections),
@@ -154,18 +161,19 @@ export async function respondProposal(
       offer.content ? form : undefined,
     );
     const option = offer.items.map((i) => i.label + ' · ' + centsInput(i.cents) + ' EUR').join('\n');
-    const draft = (await applyFinancialAction(
+    const today=(await db.query("SELECT (now() AT TIME ZONE 'Europe/Athens')::date::text AS day")).rows[0].day;
+    const accepted = (await applyFinancialAction(
       db,
       org,
       user,
       randomUUID(),
       financialAction({
         action: 'save',
-        intent: 'draft',
+        intent: 'finalize',
         clientId: offer.client_id,
         title: offer.title,
         category: 'Προσφορά',
-        agreedOn: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Athens' }).format(new Date()),
+        agreedOn:today,startsOn:today,
         offerReference: offer.series + ' / ' + offer.revision,
         recipientEmail: offer.email || '',
         description: option + '\n' + offer.description,
@@ -175,8 +183,9 @@ export async function respondProposal(
         vat: centsInput(offer.vat_cents),
         installments: offer.acceptance.plan,
       }),
+      offer.acceptance.request ? 'await-settlement' : 'issue',
     )) as { id: string; version: number };
-    agreement = draft.id;
+    agreement = accepted.id;
     const card = await saveWork(db, org, {
       kind: 'board',
       id: randomUUID(),
@@ -192,10 +201,10 @@ export async function respondProposal(
       action: 'link',
       id: card.id,
       version: card.version,
-      agreement: draft.id,
-      agreementVersion: draft.version,
+      agreement: accepted.id,
+      agreementVersion: accepted.version,
       kind: 'base',
-      deposit: false,
+      deposit: offer.acceptance.plan.length>1,
     });
   }
   await db.query(
