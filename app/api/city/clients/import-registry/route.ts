@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
         const entry = lookup.result;
         const name = entry.name || body.name;
         const details = validateClientDetails({
-          name, city: entry.city ?? null, phone: entry.phone ?? null,
+          name, trade_name: entry.title, city: entry.city ?? null, phone: entry.phone ?? null,
           email: entry.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entry.email) ? entry.email : null
         });
         const dbCountry = identity.country === 'EL' ? 'GR' : identity.country;
@@ -69,14 +69,14 @@ export async function POST(req: NextRequest) {
             throw new CityAccessError(409, 'POSSIBLE_DUPLICATE');
         }
         const saved = before ? await db.query(
-          'UPDATE city_crm.clients SET city=COALESCE(city,$1),email=COALESCE(email,$2),phone=COALESCE(phone,$3),' +
+          'UPDATE city_crm.clients SET trade_name=COALESCE(trade_name,$7),city=COALESCE(city,$1),email=COALESCE(email,$2),phone=COALESCE(phone,$3),' +
           'version=version+1,updated_at=now(),edited_at=now(),edited_by=$4 WHERE id=$5 AND organization_id=$6 ' +
-          'RETURNING id,name,city,email,phone,version',
-          [details.city, details.email, details.phone, userId, before.id, org]
+          'RETURNING id,name,trade_name,city,email,phone,version',
+          [details.city, details.email, details.phone, userId, before.id, org, details.trade_name]
         ) : await db.query(
-          'INSERT INTO city_crm.clients (organization_id,name,city,email,phone,idempotency_key) ' +
-          'VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,name,city,email,phone,version',
-          [org, details.name, details.city, details.email, details.phone, approvalKey]
+          'INSERT INTO city_crm.clients (organization_id,name,city,email,phone,idempotency_key,trade_name) ' +
+          'VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id,name,trade_name,city,email,phone,version',
+          [org, details.name, details.city, details.email, details.phone, approvalKey, details.trade_name]
         );
         const client = saved.rows[0];
         await db.query(

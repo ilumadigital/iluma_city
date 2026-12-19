@@ -13,7 +13,7 @@ import type { VatLookupResult } from '@/lib/city-vat-fields';
 
 type ClientProfile = {
   client:{
-    name:string;email:string|null;phone:string|null;city:string|null;notes:string|null;backstage_reference:string|null;
+    name:string;trade_name:string|null;email:string|null;phone:string|null;city:string|null;notes:string|null;backstage_reference:string|null;
     vat_country:string|null;vat_number:string|null;billing_address:string|null;timologio_customer_code:string|null;
     registry_source:string|null;registry_data:VatLookupResult|null;
   };
@@ -42,6 +42,7 @@ async function readJson<T>(url:string,signal:AbortSignal):Promise<T> {
 function Identity({profile}:{profile:ClientProfile}) {
   const {client,leads}=profile;
   const fields=[
+    ['Διακριτικός τίτλος',client.trade_name],
     ['ΑΦΜ',[client.vat_country,client.vat_number].filter(Boolean).join(' ')],
     ['Κωδικός timologio',client.timologio_customer_code],
     ['Διεύθυνση τιμολόγησης',client.billing_address],['Πόλη',client.city],
@@ -49,7 +50,7 @@ function Identity({profile}:{profile:ClientProfile}) {
     ['Συνδεδεμένα leads',leads.map(lead=>lead.company_name).join(', ')],['Σημειώσεις',client.notes]
   ];
   return <>
-    <dl>{fields.filter(([,value])=>value).map(([label,value])=><div key={label} style={{marginBottom:10}}>
+    <dl className="registry-grid">{fields.filter(([,value])=>value).map(([label,value])=><div key={label} style={{marginBottom:10}}>
       <dt><strong>{label}</strong></dt><dd style={{margin:0,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{value}</dd>
     </div>)}</dl>
     {client.registry_data&&<details><summary>{client.registry_source==='gemi'?'Στοιχεία ΓΕΜΗ':'Στοιχεία VIES'}</summary>

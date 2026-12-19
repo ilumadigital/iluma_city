@@ -1,4 +1,5 @@
 'use client';
+import {legalName,splitIdentity} from '@/lib/city-identity';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { normalizeVat, viesCountries, type RegistryLookup, type VatLookupResult } from '@/lib/city-vat-fields';
@@ -20,13 +21,13 @@ const resultLabel = {
 
 export function CityRegistryDetails({ result }: { result: VatLookupResult }) {
   const fields = [
-    ['Επωνυμία', result.name], ['Διακριτικός τίτλος', result.title], ['Λατινική επωνυμία', result.latinName],
+    ['Επωνυμία', result.name ? legalName(result.name) : null], ['Διακριτικός τίτλος', result.title || splitIdentity(result.name||'').title], ['Λατινική επωνυμία', result.latinName],
     ['Αριθμός ΓΕΜΗ', result.registration], ['EUID', result.euid], ['Έδρα', result.address],
     ['Πόλη', result.city], ['Τ.Κ.', result.postcode], ['Νομική μορφή', result.legalType],
     ['Κατάσταση επιχείρησης', result.companyStatus], ['Ημερομηνία σύστασης', result.incorporatedAt],
     ['Κύριος ΚΑΔ', result.registeredActivity], ['Email', result.email], ['Τηλέφωνο', result.phone], ['Ιστότοπος', result.website]
   ].filter(([, value]) => value);
-  return <><dl>{fields.map(([label, value]) => <div key={label}>
+  return <><dl className="registry-grid">{fields.map(([label, value]) => <div key={label}>
     <dt><b>{label}</b></dt><dd>{value}</dd>
   </div>)}</dl>{result.verification==='official_api'&&<p><small>Πηγή: <a href="https://opendata.businessportal.gr/" target="_blank" rel="noreferrer">ΓΕΜΗ Open Data</a> (ODC-BY-1.0)</small></p>}{result.verification === 'publicity_copy' && result.sourceUrl &&
     <p><a href={result.sourceUrl} rel="noreferrer" target="_blank">Καρτέλα στη Δημοσιότητα ΓΕΜΗ</a>

@@ -108,18 +108,18 @@ export function CityTimologioImport({ onClose, onImported }: {
         <table>
           <thead><tr><th>Επιλογή</th><th>Κωδικός</th><th>Πελάτης</th><th>ΑΦΜ</th><th>Κατάσταση</th></tr></thead>
           <tbody>{plan.map(({ row, client, status, match }) => <tr key={row}>
-            <td>{(status === 'new' || status === 'link') && <input type="checkbox" checked={selected.has(row)}
+            <td data-label="Επιλογή">{(status === 'new' || status === 'link') && <input type="checkbox" checked={selected.has(row)}
               aria-label={`Εισαγωγή γραμμής ${String(rows[row][0])}`} disabled={busy}
               onChange={event => toggle(row, event.target.checked)} />}</td>
-            <td>{client?.code ?? `Γραμμή ${String(rows[row][0])}`}</td>
-            <td>{client?.name ?? '—'}{(client?.address || client?.city) && <small style={{ display: 'block' }}>
+            <td data-label="Κωδικός">{client?.code ?? `Γραμμή ${String(rows[row][0])}`}</td>
+            <td data-label="Πελάτης">{client?.name ?? '—'}{(client?.address || client?.city) && <small style={{ display: 'block' }}>
               {[client.address, client.city].filter(Boolean).join(', ')}
             </small>}</td>
-            <td>{client?.vatNumber
+            <td data-label="ΑΦΜ">{client?.vatNumber
               ? [client.vatCountry, client.vatNumber].filter(Boolean).join(' ')
               : '—'}
               {client?.vatNumber && !client.vatCountry && <small style={{ display: 'block' }}>Χώρα προς συμπλήρωση</small>}</td>
-            <td>{statuses[status]}{match && <small style={{ display: 'block' }}>
+            <td data-label="Κατάσταση">{statuses[status]}{match && <small style={{ display: 'block' }}>
               {match.name}{match.city && ' · ' + match.city}
             </small>}</td>
           </tr>)}</tbody>

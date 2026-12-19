@@ -1,3 +1,4 @@
+import {annualLedger,receipts} from './city-annual-ledger';
 import 'server-only';
 import type {PoolClient} from 'pg';
 export type BalanceRow={hold:string|null;reason:string|null;version:number;id:string;client_id:string;client_name:string;title:string;label:string;
@@ -9,17 +10,16 @@ export async function readReport(db:PoolClient,org:string,mode:'remaining'|'year
  const empty={year,months:[],balances:[],more:false};
  if(mode==='year'){
   const {rows}=await db.query<MonthRow>(`
-   WITH allocated AS (
+   WITH incoming AS (${receipts}), allocated AS (
     SELECT payment_id,sum(amount_cents) AS total FROM city_crm.financial_allocations
     WHERE organization_id=$1 GROUP BY payment_id
    )
-   SELECT extract(month FROM p.received_on)::int AS month,p.currency,count(*)::int AS count,
-    sum(p.amount_cents)::text AS collections,sum(p.amount_cents-coalesce(a.total,0))::text AS unallocated
-   FROM city_crm.financial_payments p LEFT JOIN allocated a ON a.payment_id=p.id
-   WHERE p.organization_id=$1 AND p.reversed_payment_id IS NULL
-    AND p.received_on>=make_date($2::int,1,1) AND p.received_on<make_date($2::int+1,1,1)
-    AND p.received_on<=(now() AT TIME ZONE 'Europe/Athens')::date
-    AND NOT EXISTS(SELECT 1 FROM city_crm.financial_payments x WHERE x.organization_id=$1 AND x.reversed_payment_id=p.id)
+   SELECT extract(month FROM p.day)::int AS month,p.currency,count(*)::int AS count,
+    sum(p.amount)::text AS collections,
+    sum(CASE WHEN p.kind='invoices' THEN 0 ELSE p.amount-coalesce(a.total,0) END)::text AS unallocated
+   FROM incoming p LEFT JOIN allocated a ON a.payment_id=p.id
+   WHERE p.day>=make_date($2::int,1,1) AND p.day<make_date($2::int+1,1,1)
+    AND p.day<=(now() AT TIME ZONE 'Europe/Athens')::date
    GROUP BY 1,2 ORDER BY 1,2`,[org,year]);
   return {...empty,months:rows};
  }
@@ -65,5 +65,5 @@ export async function costReport(db:PoolClient,org:string,year:number){
  JOIN city_crm.financial_receivables r ON r.organization_id=b.organization_id AND r.agreement_id=b.agreement_id
  WHERE b.organization_id=$1 AND b.due_on>=make_date($2,1,1) AND b.due_on<make_date($2+1,1,1)
  ORDER BY c.name,s.title,b.due_on`,[org,year])).rows;
- return {costs,previous:previous.months,services};
+ return {costs,previous:previous.months,services,ledger:await annualLedger(db,org,year)};
 }

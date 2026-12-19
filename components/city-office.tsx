@@ -1,7 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { encoding, endpoint, mobile } from '@/lib/city-bulker';
-import { centsInput } from '@/lib/city-financial-fields';
+import { statementMoney } from '@/lib/city-client-statement';
+import {stages} from '@/lib/city-work-fields';
 import { defaultMail, mailFor } from '@/lib/city-offer-options';
 const api = '/api/city/office';
 export async function office(action: string, values: Record<string, unknown> = {}) {
@@ -108,61 +109,57 @@ export function OfficeSettings() {
   );
 }
 type Task = {
-  target: string;
-  state: string;
-  client: string;
-  name: string;
-  title: string;
-  label: string;
-  currency: string;
-  amount_cents: string;
-  vat: string | null;
-  received_on: string;
-  detail: string;
+  target:string; state:string; client:string; name:string; reason:string;
+  currency:string; amount_cents:string; vat:string|null; received_on:string;
+  vat_number:string|null; billing_address:string|null; city:string|null; phone:string|null; email:string|null;
 };
-export function InvoiceTasks() {
-  const [tasks, reload] = useView<Task[]>('tasks');
-  if (!tasks?.length) return null;
-  return (
-    <section className="panel">
-      <div className="panel-body">
-        <h2>Έκδοση τιμολογίου · {tasks.filter((t) => t.state === 'open').length} εκκρεμή</h2>
-        {tasks.map((t) => (
-          <details key={t.target}>
-            <summary>
-              {t.state === 'done' ? '✓ ' : ''}
-              {t.name} · {centsInput(t.amount_cents)} {t.currency} · {t.received_on}
-            </summary>
-            <p>
-              {t.detail} · {t.title} · {t.label}
-            </p>
-            <p>
-              {t.vat
-                ? 'Καθαρά ' +
-                  centsInput(String(BigInt(t.amount_cents) - BigInt(t.vat))) +
-                  ' · ΦΠΑ ' +
-                  centsInput(t.vat)
-                : 'Δεν προκύπτει ασφαλής επιμερισμός ΦΠΑ. Έλεγξε τη συμφωνία.'}
-            </p>
-            <a href={'/clients/' + t.client + '?view=projects'}>Καρτέλα</a> ·{' '}
-            <a target="_blank" rel="noreferrer" href="https://mydata.aade.gr/timologio">
-              e-Τιμολόγιο
-            </a>
-            <button
-              className="button button-outline"
-              onClick={() =>
-                office('task', { id: t.target, done: t.state !== 'done' })
-                  .then(reload)
-                  .catch((e) => alert(e.message))
-              }
-            >
-              {t.state === 'done' ? 'Επαναφορά' : 'Ολοκλήρωση υπενθύμισης'}
-            </button>
-          </details>
-        ))}
-      </div>
-    </section>
-  );
+const invoiceStages = ['open','progress','done'];
+export function useInvoiceTasks(enabled:boolean, revision:number) {
+  const [tasks,set]=useState<Task[]>([]);
+  const [error,warn]=useState('');
+  useEffect(()=>{
+    if(!enabled)return;
+    const a=new AbortController();
+    async function read(){
+      try {
+        const r=await fetch(api+'?view=tasks',{cache:'no-store',signal:a.signal});
+        if(r.status===403){set([]);return}
+        if(!r.ok)throw Error();
+        const body=await r.json();
+        if(!a.signal.aborted){set(body);warn('')}
+      }catch{if(!a.signal.aborted)warn('Δεν φορτώθηκαν οι εργασίες τιμολόγησης.')}
+    }
+    void read();
+    return ()=>a.abort();
+  },[enabled,revision]);
+  return {tasks:enabled?tasks:[],error:enabled?error:''};
+}
+export function invoiceLane(t:Task){return stages['to-do'][invoiceStages.indexOf(t.state)]}
+export function InvoiceCard({task:t,reload}:{task:Task;reload:()=>void}) {
+  const [busy,wait]=useState(false);
+  const gross=BigInt(t.amount_cents);
+  const money=(n:bigint)=>statementMoney(n,t.currency);
+  return <article className="work-card invoice-card">
+    <strong>Έκδοση τιμολογίου</strong>
+    <a href={'/clients/'+t.client+'?view=projects'}>{t.name}</a>
+    <small>{[t.vat_number&&'ΑΦΜ '+t.vat_number,t.billing_address,t.city,t.email,t.phone].filter(Boolean).join(' · ')}</small>
+    <p>Αιτιολογία · {t.reason}</p>
+    <b>{money(gross)} · {t.received_on.split('-').reverse().join('/')}</b>
+    <small>{t.vat!==null?
+      'Καθαρά '+money(gross-BigInt(t.vat))+' + ΦΠΑ '+money(BigInt(t.vat)):
+      'Χρειάζεται έλεγχος ΦΠΑ ή κατανομής στην καρτέλα.'}</small>
+    <a className="button button-green" target="_blank" rel="noopener noreferrer"
+       href="https://mydata.aade.gr/timologio/Account/LoginFC">e-Τιμολόγιο ↗</a>
+    <select aria-label={'Κατάσταση τιμολόγησης για '+t.name} value={t.state} disabled={busy}
+      onChange={async event=>{
+        wait(true);
+        try{await office('task',{id:t.target,state:event.target.value,previous:t.state})}
+        catch(e){alert(e instanceof Error?e.message:'Αποτυχία αλλαγής.')}
+        finally{wait(false);reload()}
+      }}>
+      {stages['to-do'].map((label,i)=><option key={label} value={invoiceStages[i]}>{label}</option>)}
+    </select>
+  </article>
 }
 export function Sms({
   id,

@@ -1,8 +1,10 @@
 import 'server-only';
+import {splitIdentity} from './city-identity';
 import { CityAccessError } from '@/lib/city-tenant';
 
 export type ClientDetails = {
   name: string;
+  trade_name: string | null;
   email: string | null;
   phone: string | null;
   city: string | null;
@@ -10,14 +12,14 @@ export type ClientDetails = {
   backstage_reference: string | null;
 };
 
-const allowed = new Set(['name','email','phone','city','notes','backstage_reference','version']);
+const allowed = new Set(['name','trade_name','email','phone','city','notes','backstage_reference','version']);
 
 export function validateClientDetails(body: Record<string, unknown>, allowVersion = false): ClientDetails {
   for (const key of Object.keys(body)) {
     if (!allowed.has(key) || (!allowVersion && key === 'version'))
       throw new CityAccessError(400, 'Unknown client field');
   }
-  if (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 200)
+  if (typeof body.name !== 'string' || !splitIdentity(body.name).name || body.name.trim().length > 200)
     throw new CityAccessError(400, 'Invalid client name');
 
   function optional(key: string, max: number): string | null {
@@ -33,8 +35,10 @@ export function validateClientDetails(body: Record<string, unknown>, allowVersio
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
     throw new CityAccessError(400, 'Invalid client email');
 
+  const {name,title}=splitIdentity(body.name);
   return {
-    name: body.name.trim(),
+    name,
+    trade_name: optional('trade_name', 500) || title || null,
     email,
     phone: optional('phone',60),
     city: optional('city',120),
@@ -56,7 +60,7 @@ export function clientVersion(input: unknown): number {
 }
 
 export function sameClientDetails(a: Record<string, unknown>, b: ClientDetails): boolean {
-  return a.name === b.name &&
+  return a.name === b.name && (a.trade_name ?? null) === b.trade_name &&
     (a.email ?? null) === b.email && (a.phone ?? null) === b.phone &&
     (a.city ?? null) === b.city && (a.notes ?? null) === b.notes &&
     (a.backstage_reference ?? null) === b.backstage_reference;

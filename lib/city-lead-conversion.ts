@@ -27,9 +27,9 @@ export async function convertLead(db:PoolClient,org:string,actor:string,id:strin
  if(rowCount)throw new CityAccessError(409,'Υπάρχει πιθανή αντιστοίχιση. Άνοιξε τους πελάτες και σύνδεσε το lead με την κατάλληλη καρτέλα.');
  const key=randomUUID();
  const {rows:[client]}=await db.query(`
-   INSERT INTO city_crm.clients (organization_id,name,email,phone,city,idempotency_key)
-   VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,name,email,phone,city,version
- `,[org,details.name,details.email,details.phone,details.city,key]);
+   INSERT INTO city_crm.clients (organization_id,name,email,phone,city,idempotency_key,trade_name)
+   VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id,name,trade_name,email,phone,city,version
+ `,[org,details.name,details.email,details.phone,details.city,key,details.trade_name]);
  const {rows:[link]}=await db.query(`
    UPDATE city_crm.leads SET client_id=$1,version=version+1,updated_at=now()
     WHERE organization_id=$2 AND id=$3 AND client_id IS NULL AND deleted_at IS NULL

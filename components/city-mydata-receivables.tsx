@@ -57,13 +57,13 @@ export function CityMydataReceivables({invoices,issuer,asOf,clientsByVat,receipt
             <th scope="col">Ανοιχτά τιμολόγια</th><th scope="col">Παλαιότερο ανοιχτό</th>
             <th scope="col">Για έλεγχο</th></tr></thead>
           <tbody>{clients.map(row=><tr key={row.client.id}>
-            <th scope="row"><button type="button" className="button button-outline" onClick={()=>onOpenClient(row.client)}>
+            <th scope="row" data-label="Πελάτης"><button type="button" className="button button-outline" onClick={()=>onOpenClient(row.client)}>
               {row.client.name}
             </button><small style={{display:'block'}}>{row.client.vat_country}{row.client.vat_number}</small></th>
-            <td><strong>{row.openInvoices ? formatCents(row.balance) : '—'}</strong></td>
-            <td>{row.openInvoices || '—'}</td>
-            <td>{row.oldest ? greekDate(row.oldest) : '—'}</td>
-            <td>{row.review || '—'}</td>
+            <td data-label="Υπόλοιπο"><strong>{row.openInvoices ? formatCents(row.balance) : '—'}</strong></td>
+            <td data-label="Ανοιχτά τιμολόγια">{row.openInvoices || '—'}</td>
+            <td data-label="Παλαιότερο ανοιχτό">{row.oldest ? greekDate(row.oldest) : '—'}</td>
+            <td data-label="Για έλεγχο">{row.review || '—'}</td>
           </tr>)}</tbody>
         </table>
       </div>

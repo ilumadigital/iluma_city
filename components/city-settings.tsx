@@ -1,5 +1,6 @@
 'use client';
 
+import {OfficeSettings} from './city-office';
 import {CityAdmin,CitySessions} from './city-admin';
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
@@ -10,7 +11,7 @@ import { CityFinancialHealth } from './city-financial-health';
 import { CityGemiSettings } from './city-gemi-settings';
 import { CityMydataIssuerSetting } from './city-mydata-issuer-setting';
 
-type Section = 'gateway'|'bank'|'documents'|'mydata'|'company'|'team'|'security'|'integrations'|'notifications'|'automation'|'data';
+type Section = 'office'|'gateway'|'bank'|'documents'|'mydata'|'company'|'team'|'security'|'integrations'|'notifications'|'automation'|'data';
 type Status = {
   configured:boolean; updated_at:string|null; external_access:string; issuer_vat:string|null;
   local_invoice_import_enabled:boolean;aade_writes_enabled:boolean;
@@ -21,6 +22,7 @@ const sections:{id:Section;icon:string;label:string;description:string;active:bo
   {id:'gateway',icon:'↔',label:'ILUMA Gateway',description:'Staging API Key και έλεγχος σύνδεσης',active:true},
   {id:'bank',icon:'▣',label:'Τραπεζικοί λογαριασμοί',description:'Οδηγίες τραπεζικής μεταφοράς',active:true},
   {id:'company',icon:'▣',label:'Εταιρεία',description:'Στοιχεία εκδότη, έδρα και επικοινωνία',active:true},
+  {id:'office',icon:'✉',label:'Προσφορές και SMS',description:'Πρότυπο email και Bulker',active:true},
   {id:'team',icon:'◉',label:'Ομάδα και πρόσβαση',description:'Μέλη, προσκλήσεις, ρόλοι και ενημερώσεις',active:true},
   {id:'security',icon:'◇',label:'Ασφάλεια',description:'2FA, πρόσβαση, συνεδρίες',active:true},
   {id:'integrations',icon:'↔',label:'Διασυνδέσεις',description:'BackStage, API και υπηρεσίες',active:true},
@@ -87,7 +89,7 @@ export function CitySettings() {
       <p>Κεντρικό σημείο παραμετροποίησης της πλατφόρμας και των συνδεδεμένων υπηρεσιών.</p>
     </header>
     <div className="panel-body">
-      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,290px),1fr))',gap:24}}>
+      <div className="settings-layout">
         <div style={{display:'grid',gap:8,alignContent:'start'}}>
           {sections.map(section=><button
             key={section.id} data-section={section.id} type="button" onClick={()=>{setActive(section.id);setError('');setNotice('');}}
@@ -105,6 +107,7 @@ export function CitySettings() {
               {!section.active&&<small style={{opacity:.6}}>Προγραμματισμένο</small>}
             </span>
           </button>)}
+          <Link className="button button-outline" href="/quick-log">Quick Logs ↗</Link>
         </div>
 
         <div style={{minWidth:0}}>
@@ -174,6 +177,7 @@ export function CitySettings() {
             {error&&<p role="alert">{error}</p>}
           </>}
 
+          {active==='office'&&<OfficeSettings/>}
           {active==='security'&&<>
             <h3>Ασφάλεια λογαριασμού</h3>
             <p>Η πρόσβαση στα εταιρικά δεδομένα προστατεύεται με Better Auth και 2FA.</p>

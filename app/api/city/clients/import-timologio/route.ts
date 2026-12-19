@@ -128,9 +128,9 @@ export async function POST(req: NextRequest) {
         }
         const pending = approved.filter(row => row.createKey);
         const created = await db.query<{ id: string; idempotency_key: string }>(
-          'INSERT INTO city_crm.clients (organization_id,name,city,idempotency_key) ' +
-          'SELECT $1,r.name,r.city,r."createKey" FROM jsonb_to_recordset($2::jsonb) ' +
-          'AS r(name text,city text,"createKey" text) RETURNING id,idempotency_key',
+          'INSERT INTO city_crm.clients (organization_id,name,city,idempotency_key,trade_name) ' +
+          'SELECT $1,r.name,r.city,r."createKey",r.trade_name FROM jsonb_to_recordset($2::jsonb) ' +
+          'AS r(name text,city text,"createKey" text,trade_name text) RETURNING id,idempotency_key',
           [org, JSON.stringify(pending)]
         );
         const clientIds = new Map(created.rows.map(row => [row.idempotency_key, row.id]));

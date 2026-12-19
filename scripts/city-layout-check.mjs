@@ -49,6 +49,16 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
   await send('Network.setCookies',{cookies:[...cookies].filter(([,v])=>v).map(([name,value])=>({name,value,url:origin,path:'/'}))});
   const pages=[
    ['home',origin+'/home','.city-dash .city-ring'],
+   ['leads',origin+'/leads','.lead-grid tbody tr'],
+   ['clients',origin+'/clients','.client-grid tbody tr'],
+   ['todo',origin+'/to-do','.todo-lanes>section:first-child .invoice-card'],
+   ['monthly',origin+'/monthly','.city-financial button.button-green'],
+   ['renewals',origin+'/renewals','.city-financial button.button-green'],
+   ['remaining',origin+'/remaining','.city-financial input[type=checkbox]'],
+   ['callbacks',origin+'/callbacks','.city-work .city-client-actions'],
+   ['ideas',origin+'/ideas','.city-work .work-lanes'],
+   ['installments',origin+'/clients/'+clientId+'?view=projects','.city-financial-agreement table .installment-actions'],
+   ['year',origin+'/year','.client-ledger'],
    ['client',origin+'/clients/'+clientId,'.city-client-screen .city-tabs'],
    ['bank',origin+'/bank-transfers','.city-financial .mobile-rows'],
    ['quick-log',origin+'/quick-log','select[aria-label="Επιλογή Lead"] option[value]:not([value=""])'],
@@ -61,7 +71,16 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
    ['proposals',origin+'/proposals','.offer-workspace button'],
    ['offer',offer,'.offer-details input[name=confirm]']
   ];
+  // Each full page load fetches a fresh session. Respect the 10 requests/minute
+  // auth limit when exercising the whole workspace with the same signed-in user.
+  let visits=0;
   for(const [name,url,selector] of pages){
+   if(visits===10&&!['offer','payment'].includes(name)){
+     await send('Page.navigate',{url:'about:blank'});
+     await delay(61000);
+     visits=0;
+   }
+   if(!['offer','payment'].includes(name))visits++;
    await send('Page.navigate',{url});
    let ready=false;
    for(let i=0;i<80;i++){
@@ -70,6 +89,16 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
     if(ready)break;
    }
    assert.ok(ready,name+' did not render');
+   const editor=name==='clients'||name==='leads';
+   if(editor){
+     await evaluate("document.querySelector('[data-new-record]').click()");
+     for(let i=0;i<30;i++){
+       if(await evaluate("!!document.querySelector('dialog.city-editor:modal')"))break;
+       await delay(100);
+     }
+     assert.ok(await evaluate("!!document.querySelector('dialog.city-editor:modal input')"),name+' editor');
+   }
+   if(name==='todo')assert.ok(await evaluate("!!document.querySelector('.invoice-card a[href=\"https://mydata.aade.gr/timologio/Account/LoginFC\"]')"));
    const entry=name==='proposals'||name==='agreements';
    if(entry){
      await evaluate('document.querySelector('+JSON.stringify(selector)+').click()');
@@ -78,6 +107,12 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
        await delay(100);
      }
      assert.ok(await evaluate("document.querySelectorAll('dialog.city-entry:modal .entry-steps li').length===3"),name+' wizard');
+   }
+   if(name==='installments')await evaluate("document.querySelector('.installment-actions').open=true");
+   if(name==='monthly'||name==='renewals'){
+     await evaluate("document.querySelector('.city-financial button.button-green').click()");
+     await delay(150);
+     assert.ok(await evaluate("!!document.querySelector('.city-financial form input[name=title]')"));
    }
    if(name==='invoices') await evaluate("document.querySelector('.city-sync-panel').open=true");
    if(name==='team'){
@@ -97,6 +132,10 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
     const result=await evaluate("(async()=>{await document.fonts.ready;await new Promise(r=>setTimeout(r,90));return [innerWidth,document.documentElement.scrollWidth,document.querySelectorAll('.city-dash .city-kpi').length]})()");
     assert.equal(result[0],width);
     assert.ok(result[1]<=width+1,name+' overflow at '+width+'px, rendered '+result[1]+'px');
+    if(editor) assert.ok(await evaluate("((d)=>d.scrollWidth<=d.clientWidth+1)(document.querySelector('dialog.city-editor'))"),name+' editor overflow '+width);
+    if(editor||name==='bank'||name==='year'||name==='todo'||name==='installments'){
+      assert.ok(await evaluate("[...document.querySelectorAll('.canvas tbody tr:not(.editor-row),.client-ledger,.invoice-card')].every(d=>d.scrollWidth<=d.clientWidth+1 && d.getBoundingClientRect().right<=innerWidth+1)"),name+' card overflow '+width);
+    }
     if(entry) assert.ok(await evaluate("((d)=>d.scrollWidth<=d.clientWidth+1)(document.querySelector('dialog.city-entry .entry-body'))"),name+' popup overflow '+width);
     if(name==='offer'){
       assert.ok(await evaluate("document.querySelector('.offer-confirm input').getBoundingClientRect().width===22"));

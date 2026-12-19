@@ -1,3 +1,4 @@
+import { legalName } from '@/lib/city-identity';
 import { randomBytes } from 'node:crypto';
 import { type NextRequest } from 'next/server';
 import { bankAccounts, bankMaxBytes, bankUploadEnabled, submitBankTransfer, validatedBankPdf } from '@/lib/city-bank-transfers';
@@ -47,7 +48,7 @@ export async function GET(req:NextRequest,{params}:{params:Promise<{token:string
         WHERE organization_id=$1 AND request_id=$2 AND state='pending' LIMIT 1
       `,[org,request.requestId]);
       const banner = staging?'<div class="notice"><strong>Δοκιμαστικό περιβάλλον</strong><p>Χρησιμοποιήστε εικονικό καταθετήριο. Μην πραγματοποιήσετε πραγματική μεταφορά.</p></div>':'';
-      const context = '<p class="muted">'+e(s.clientName)+' · '+e(request.number)+'</p><p><strong>'+e(s.projectTitle||s.itemLabel)+'</strong><br>'+e(s.itemLabel)+'</p>';
+      const context = '<p class="muted">'+e(legalName(s.clientName))+' · '+e(request.number)+'</p><p><strong>'+e(s.projectTitle||s.itemLabel)+'</strong><br>'+e(s.itemLabel)+'</p>';
       const back = '<p><a class="secondary" href="'+base+'">← Επιστροφή στο αίτημα</a></p>';
       const bankList = base+'?step=banks';
       const remaining = money(String(balance>BigInt(0)?balance:BigInt(0)));
@@ -70,6 +71,8 @@ export async function GET(req:NextRequest,{params}:{params:Promise<{token:string
           WHERE organization_id=$1 AND request_id=$2 AND closed_at IS NULL
         `,[org,request.requestId]);
         if (attempt) {
+          if (BigInt(attempt.amount_cents)!==balance)
+            return html('Έλεγχος πληρωμής','<p>Το υπόλοιπο έχει αλλάξει. Ελέγξτε την προηγούμενη συναλλαγή.</p><a class="secondary" href="'+nexiResultPath+'?ref='+e(attempt.order_id)+'">Κατάσταση πληρωμής</a>',409);
           const resume=attempt.checkout_url
             ? '<p><a class="primary" href="'+e(trustedCheckoutUrl(card,attempt.checkout_url))+'">Συνέχεια στη Nexi</a></p>'
             : `<form action="${base}/card" method="post">
@@ -80,10 +83,11 @@ export async function GET(req:NextRequest,{params}:{params:Promise<{token:string
           return html('Πληρωμή σε εξέλιξη',context+resume+
             '<p><a class="secondary" href="'+nexiResultPath+'?ref='+e(attempt.order_id)+'">Κατάσταση πληρωμής</a></p>'+back,200,'same-origin');
         }
-        return html('Πληρωμή με κάρτα',context+'<p>Πληρωτέο υπόλοιπο '+remaining+'</p>'+
+        return html('Πληρωμή με κάρτα',context+'<div class="amount-panel"><span class="muted">Πληρωτέο υπόλοιπο</span><strong class="amount-large">'+remaining+'</strong></div>'+
           `<form action="${base}/card" method="post">
-            <label>Ποσό πληρωμής (EUR)<input name="amount" type="text" inputmode="decimal" maxlength="20" value="${e(centsInput(String(balance)))}" required></label>
-            <button type="submit">Έλεγχος ποσού</button>
+            <input type="hidden" name="amount" value="${e(centsInput(String(balance)))}">
+            <input type="hidden" name="submission" value="${randomBytes(16).toString('hex')}">
+            <button type="submit">Πληρωμή ${remaining} με Nexi</button>
           </form>`+back,200,'same-origin');
       }
       if (!['overview','banks','bank','upload'].includes(step)) return unavailable();
@@ -172,10 +176,10 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{token:strin
     const fields = await req.formData();
     const pdf = await validatedBankPdf(fields.get('pdf'));
     const result = await withCityTenant(config.actor,config.org,'finance',(db,org)=>submitBankTransfer(db,org,nonce,fields,pdf));
-    return html(result.created?'Λάβαμε το καταθετήριό σας!':'Δεν δημιουργήθηκε νέο καταθετήριο',
-      (result.created?'<div class="notice" role="status"><strong>Αναμονή επιβεβαίωσης</strong><p>Η οικονομική μας ομάδα θα ελέγξει την τραπεζική μεταφορά. Το υπόλοιπο ενημερώνεται μόνο μετά την επιβεβαίωση.</p></div>':
-        '<p>Υπάρχει ήδη υποβολή για το ίδιο αρχείο ή εκκρεμεί έλεγχος. Ελέγξτε την κατάσταση του αιτήματος.</p>')+
-      '<p class="muted">Αναφορά: '+e(active.number)+'</p>'+back,result.created?201:200);
+    if (!result.created) return html('Δεν δημιουργήθηκε νέο καταθετήριο',
+      '<p>Υπάρχει ήδη υποβολή για το ίδιο αρχείο ή εκκρεμεί έλεγχος. Ελέγξτε την κατάσταση του αιτήματος.</p>'+back);
+    return html('Ευχαριστούμε! Λάβαμε τα στοιχεία σας.',
+      '<div class="notice" role="status"><strong>Αναμονή επιβεβαίωσης</strong><p>Η οικονομική μας ομάδα θα ελέγξει την τραπεζική μεταφορά. Το υπόλοιπο ενημερώνεται μόνο μετά την επιβεβαίωση.</p></div>',201);
   } catch (issue) {
     if (issue instanceof FinancialInputError||issue instanceof CityAccessError)
       return html('Ελέγξτε την υποβολή','<p>'+e(issue.message)+'</p>'+back,issue instanceof CityAccessError?issue.status:400);
@@ -197,35 +201,11 @@ async function postCard(req:NextRequest,nonce:string,token:string) {
     const cents=financialAmount(form.get('amount'),'Πληρωμή');
     if (cents>nexiLiveMaxCents) throw new FinancialInputError('Το ποσό υπερβαίνει το διαθέσιμο όριο.');
     const submission=form.get('submission');
-    if (typeof submission==='string') {
-      const url=await beginNexiPayment(config,nonce,submission,cents);
-      return html('Συνέχεια στη Nexi','<p>Ποσό πληρωμής '+euros(cents)+'</p>'+
-        '<p><a class="primary" href="'+escapeHtml(url)+'">Μετάβαση στη Nexi</a></p>'+back);
-    }
-
-    const active=await withCityTenant(config.actor,config.org,'finance',async(db,org)=>{
-      const item=await readPublicRequest(db,org,nonce);
-      if (item) {
-        const choice=await paymentChoice(db,org,item.requestId);
-        if(choice.bank||choice.card)throw new CityAccessError(409,'Υπάρχει ήδη πληρωμή σε αναμονή. Επιστρέψτε στο αίτημα.');
-      }
-      return item;
-    });
-    if (!active || active.kind!=='proforma' || active.snapshot.currency!=='EUR' ||
-        !nexiCheckoutIncludes(config,active.id))
-      return html('Το αίτημα δεν είναι διαθέσιμο','',404);
-    const balance=BigInt(active.snapshot.amountCents)-BigInt(active.paidCents);
-    if (balance<=BigInt(0)) return html('Το αίτημα έχει εξοφληθεί',back,409);
-    const left=balance-cents;
-    const notice=left>BigInt(0) ? 'Μετά την πληρωμή θα απομείνουν '+euros(left)+'.'
-      : left<BigInt(0) ? 'Το επιπλέον ποσό των '+euros(-left)+' θα πιστωθεί για επόμενη κατανομή.'
-      : 'Με την πληρωμή θα εξοφληθεί το αίτημα.';
-    return html('Επιβεβαίωση ποσού','<p>Ποσό πληρωμής <strong>'+euros(cents)+'</strong></p><p>'+notice+'</p>'+
-      `<form action="${base}/card" method="post">
-        <input type="hidden" name="amount" value="${escapeHtml(centsInput(String(cents)))}">
-        <input type="hidden" name="submission" value="${randomBytes(16).toString('hex')}">
-        <button type="submit">Επιβεβαίωση ποσού</button>
-      </form>`+back,200,'same-origin');
+    if (typeof submission!=='string' || form.getAll('amount').length!==1)
+      throw new FinancialInputError('Ανοίξτε ξανά τη σελίδα πληρωμής.');
+    const url=await beginNexiPayment(config,nonce,submission,cents);
+    return html('Συνέχεια στη Nexi','<p>Ποσό πληρωμής '+euros(cents)+'</p>'+
+      '<p><a class="primary" href="'+escapeHtml(url)+'">Μετάβαση στη Nexi</a></p>'+back);
   } catch (issue) {
     if (issue instanceof FinancialInputError || issue instanceof CityAccessError)
       return html('Ελέγξτε την πληρωμή','<p>'+escapeHtml(issue.message)+'</p>'+back,issue instanceof CityAccessError?issue.status:400);

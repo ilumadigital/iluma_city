@@ -321,6 +321,11 @@ async function collect(context: Context, action: Extract<FinancialAction,{action
       (organization_id,client_id,currency,amount_cents,received_on,method,reference,notes,created_by)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id
   `, [org,clientId,action.currency,action.amountCents,action.receivedOn,action.method,action.reference,action.notes,user]);
+  // Every posted receipt creates exactly one finance-only task in this transaction.
+  await db.query(`INSERT INTO city_crm.office_events(organization_id,kind,target,state,detail)
+    VALUES($1,'invoice',$2,'open',$3) ON CONFLICT DO NOTHING`,
+    [org,payment.id,action.method==='bank_transfer'?'Τραπεζική μεταφορά':
+      action.method==='cash'?'Μετρητά':action.reference.startsWith('Nexi CL')?'Nexi':'Άλλη είσπραξη']);
   let allocated = BigInt(0);
   if (target) {
     const balance = BigInt(target.amount_cents)-BigInt(target.paid_cents);

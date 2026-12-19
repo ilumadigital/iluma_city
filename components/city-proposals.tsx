@@ -511,9 +511,10 @@ export function CityProposals() {
               }
             }}
           >
-            <summary>
-              {o.client} · {o.title} · {statementMoney(BigInt(o.amount_cents))} · Έκδοση {o.revision} ·{' '}
-              {o.state === 'open' && !o.active ? 'Έληξε' : statuses[o.state]}
+            <summary className="offer-row">
+              <span><strong>{o.title}</strong><small>{o.client} · Έκδοση {o.revision}</small></span>
+              <b>{statementMoney(BigInt(o.amount_cents))}</b>
+              <span className="badge">{o.state === 'open' && !o.active ? 'Έληξε' : statuses[o.state]}</span>
             </summary>
             <p>
               Ισχύει έως {o.expires_on.split('-').reverse().join('/')}. {o.description}

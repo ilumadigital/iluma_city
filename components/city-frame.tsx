@@ -9,6 +9,7 @@ import { CityMark,CitySymbol,type SymbolName } from './city-symbol';
 const groups={Overview:'Χώρος εργασίας',Sales:'Πελατολόγιο',Operations:'Οργάνωση',Finance:'Οικονομικά',System:'Σύστημα'};
 const labels:Partial<Record<ModuleSlug,string>>={home:'Επισκόπηση',clients:'Πελάτες',calendar:'Ημερολόγιο',monthly:'Συνδρομές',renewals:'Ανανεώσεις',invoices:'Παραστατικά myDATA',projects:'Συμφωνίες',board:'Έργα · Board',remaining:'Υπόλοιπα',year:'Ετήσια εικόνα',callbacks:'Επικοινωνίες'};
 const icons:Record<ModuleSlug,SymbolName>={home:'layout-dashboard',clients:'users',leads:'contact-round',calendar:'calendar-days',monthly:'repeat',renewals:'refresh-cw',invoices:'receipt-text',proposals:'file-text',projects:'files',remaining:'wallet',year:'calendar-days',callbacks:'circle-user-round','bank-transfers':'landmark',settings:'settings',board:'layout-dashboard',ideas:'file-text','quick-log':'notebook-pen','to-do':'circle-check'};
+const navigation=modules.filter(m=>!['quick-log','board','calendar'].includes(m.slug));
 const label=(m:typeof modules[number])=>labels[m.slug]||m.label;
 const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 type Hit={name:string;id:string;kind:string};
@@ -50,7 +51,7 @@ function Finder(){
    <div className="flex items-center gap-2"><input maxLength={120} value={query} onChange={e=>setQuery(e.target.value)} aria-label="Πελάτης, εργασία, έγγραφο ή ενότητα" placeholder="Πελάτης, εργασία, έγγραφο ή ενότητα"/><button className="button button-outline" onClick={()=>ref.current?.close()}>Κλείσιμο</button></div>
    <p role="status">{notice}</p>
    {hits.map((c,index)=><Link className="nav-link" onClick={()=>ref.current?.close()} key={index} href={destination(c)}><CitySymbol name="users"/>{c.name} · {({lead:'Lead',client:'Πελάτης',document:'Έγγραφο',payment:'Είσπραξη',agreement:'Συμφωνία'} as Record<string,string>)[c.kind]||labels[c.kind as ModuleSlug]||c.kind}</Link>)}
-   {modules.filter(m=>normalize(label(m)+' '+m.label).includes(normalize(term))).map(m=><Link key={m.slug} className="nav-link" onClick={()=>ref.current?.close()} href={'/'+m.slug}><CitySymbol name={icons[m.slug]}/>{label(m)}</Link>)}
+   {navigation.filter(m=>normalize(label(m)+' '+m.label).includes(normalize(term))).map(m=><Link key={m.slug} className="nav-link" onClick={()=>ref.current?.close()} href={'/'+m.slug}><CitySymbol name={icons[m.slug]}/>{label(m)}</Link>)}
   </dialog>
  </>
 }
@@ -67,7 +68,7 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
   <Link href="/home" className="identity" onClick={()=>menu.current?.close()}><CityMark/><b>CITY</b></Link>
   <div className="sidebar-nav">{Object.entries(groups).map(([group,title])=><nav key={group} aria-label={title}>
    <div className="nav-heading">{title}</div>
-   {modules.filter(m=>m.slug!=='quick-log'&&m.group===group).map(m=><Link key={m.slug} onClick={()=>menu.current?.close()} href={'/'+m.slug} aria-current={active===m.slug?'page':undefined} className={'nav-link'+(active===m.slug?' selected':'')}><CitySymbol name={icons[m.slug]}/>{label(m)} {badges[m.slug]>0&&<b className="badge badge-red">{badges[m.slug]}</b>}</Link>)}
+   {navigation.filter(m=>m.group===group).map(m=><Link key={m.slug} onClick={()=>menu.current?.close()} href={'/'+m.slug} aria-current={active===m.slug||(active==='quick-log'&&m.slug==='settings')?'page':undefined} className={'nav-link'+(active===m.slug||(active==='quick-log'&&m.slug==='settings')?' selected':'')}><CitySymbol name={icons[m.slug]}/>{label(m)} {badges[m.slug]>0&&<b className="badge badge-red">{badges[m.slug]}</b>}</Link>)}
   </nav>)}</div>
  </>;
  return <div className={'shell city-ui'+(dark?' theme-dark':'')}>
@@ -99,6 +100,13 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
     {active==='home'&&!!badges['bank-transfers']&&<Link className="button button-outline" href="/bank-transfers">Καταθέσεις προς έλεγχο · {badges['bank-transfers']}</Link>}
     {children}
    </main>
+   <nav className="city-dock" aria-label="Γρήγορη πλοήγηση">
+    {(['home','leads','clients','to-do'] as const).map((slug,i)=>
+      <Link key={slug} href={'/'+slug} aria-current={active===slug?'page':undefined}>
+        <CitySymbol name={icons[slug]}/>{['Αρχική','Leads','Πελάτες','To Do'][i]}
+      </Link>)}
+    <button type="button" onClick={()=>menu.current?.showModal()}><CitySymbol name="menu"/>Μενού</button>
+   </nav>
   </div>
  </div>
 }

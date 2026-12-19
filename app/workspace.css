@@ -1,0 +1,190 @@
+/* Shared admin controls and card lists. Keep semantic table markup for print. */
+.city-dock {display:none}
+@media screen {
+  .city-ui {
+    --accent:#3156d3;
+    --tint:color-mix(in srgb,var(--brand) 7%,var(--surface));
+    --field:color-mix(in srgb,var(--bg) 62%,var(--surface));
+    --edge:color-mix(in srgb,var(--muted) 24%,var(--surface));
+    font-family:-apple-system,BlinkMacSystemFont,CityInter,system-ui,sans-serif;
+    line-height:1.5;
+  }
+  .city-ui .page,.city-ui .canvas,.city-ui .panel-body,.city-ui .city-financial,
+  .city-ui :where(form,fieldset,label,details,section,article,.city-year,.city-client-actions)>* {min-inline-size:0}
+  .city-ui .canvas {width:100%;overflow-wrap:anywhere}
+  .city-ui .toolbar {position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--surface) 90%,transparent);backdrop-filter:blur(20px)}
+  .city-ui :where(input,textarea,select,button,summary,[id]) {scroll-margin-block:85px}
+  .city-ui :where(h1,h2,h3,p) {text-wrap:pretty}
+  .city-ui :is(button,input,select,textarea) {font-family:inherit;max-width:100%}
+  .city-ui :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=range],[type=color]),select,textarea) {
+    appearance:auto;min-width:0!important;min-height:44px;
+    background:var(--field);color:var(--text);border:1px solid var(--edge);
+    border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.4;
+    font-weight:450;transition:border-color .15s,box-shadow .15s;
+  }
+  .city-ui :is(input,textarea)::placeholder {color:var(--muted);opacity:.9}
+  .city-ui :is(input,select,textarea):focus-visible {
+    border-color:var(--brand);outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 18%,transparent)
+  }
+  .city-ui :is(input[type=checkbox],input[type=radio]) {
+    width:19px;height:19px;min-height:0;accent-color:var(--accent);vertical-align:middle;flex:none;margin:0 4px 0 0
+  }
+  .city-ui textarea {resize:vertical;min-height:92px}
+  .city-ui label {color:var(--text);font-size:13px;font-weight:560;min-width:0}
+  .city-ui label>:is(input:not([type=checkbox],[type=radio]),select,textarea) {display:block;width:100%;margin-top:5px}
+  .city-ui .city-client-actions {gap:9px;align-items:center;flex-wrap:wrap}
+  .city-ui .city-client-actions>:is(input,select) {flex:1 1 11rem;max-width:min(100%,26rem)}
+  .city-ui .button {min-height:44px;max-width:100%;line-height:1.32;white-space:normal;overflow-wrap:anywhere;border-radius:12px}
+  .city-ui .button-outline {background:var(--field);border-color:var(--line)}
+  .city-ui .button-green {background:var(--accent);color:white}
+  .city-ui .button-red {background:color-mix(in srgb,#ff4545 10%,var(--surface));color:var(--red,#bc2636)}
+  .city-ui summary {cursor:pointer;font-weight:580;line-height:1.45;padding-block:10px}
+  .city-ui summary:hover,.city-ui .invoice-card a:not(.button),.city-ui .client-ledger a {color:var(--brand)}
+  .city-ui .metrics.three {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .city-ui .metrics .metric {padding:16px 18px}
+  .city-ui .metric .eyebrow {letter-spacing:.045em;font-size:11px}
+  .city-ui .metric strong {font-variant-numeric:tabular-nums}
+  .city-ui .settings-layout {display:grid;grid-template-columns:minmax(230px,300px) minmax(0,1fr);gap:24px}
+  .city-ui .settings-layout button[data-section] {max-width:100%;overflow-wrap:anywhere}
+  .city-ui .settings-layout [data-section][aria-current] {background:var(--tint)!important;border-color:var(--brand)!important}
+  .city-ui .registry-grid,.city-ui .client-ledger dl,.city-ui .identity-fields {
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px
+  }
+  .city-ui .registry-grid>div,.city-ui .client-ledger dl>div {padding:12px;background:var(--field);border-radius:13px}
+  .city-ui :is(.registry-grid,.client-ledger) dt {color:var(--muted);font-size:12px}
+  .city-ui :is(.registry-grid,.client-ledger) dd {margin:3px 0 0;font-weight:620}
+
+  /* Use the available content width, including inside the client profile. */
+  .city-ui .scroll-x {overflow:visible;min-width:0;max-width:100%}
+  .city-ui .canvas table {display:block;min-width:0;width:100%;border:0}
+  .city-ui .canvas table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .city-ui .canvas table tbody {
+    display:grid;width:100%;gap:14px;align-items:start;
+    grid-template-columns:repeat(auto-fill,minmax(min(100%,348px),1fr));
+  }
+  .city-ui .canvas table tbody tr {
+    min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 15px;
+    padding:17px;border-radius:18px;border:1px solid var(--edge);background:var(--surface);
+    box-shadow:0 2px 6px #19327006;align-content:start;scroll-margin-block:90px
+  }
+  .city-ui .canvas table tbody tr:focus-within {border-color:var(--brand)}
+  .city-ui .canvas table tbody tr:only-child,.city-ui .canvas table tr:has(>[colspan]) {grid-column:1/-1}
+  .city-ui .canvas table tbody tr.editor-row {position:absolute;display:contents}
+  .city-ui .canvas .editor-row td {display:contents}
+  .city-ui .canvas table tbody tr:not(.editor-row)>:is(td,th) {
+    display:block;position:static;min-width:0;min-height:0;white-space:normal;text-align:left;
+    padding:0;border:none;background:none;overflow-wrap:anywhere;font-size:14px;line-height:1.45;color:var(--text)
+  }
+  .city-ui .canvas table tbody tr>[data-label]::before {
+    content:attr(data-label);display:block;position:static;width:auto;margin-bottom:3px;
+    font-size:11.5px;line-height:1.35;color:var(--muted);font-weight:510;letter-spacing:0
+  }
+  .city-ui .canvas table tbody tr:not(.editor-row)>:first-child {
+    grid-column:1/-1;font-size:16px;font-weight:640;padding-bottom:11px;border-bottom:1px solid var(--line)
+  }
+  .city-ui .canvas table tbody tr small {display:block;color:var(--muted);font-weight:450;margin-top:3px}
+  .city-ui .canvas table tbody tr>:is([colspan],[data-label="Ενέργειες"],[data-label="Εισπράξεις"]:has(form),
+  [data-label="Διαχείριση"],[data-label="Επικοινωνία"],[data-label="Περιγραφή"],[data-label="IBAN"],
+  [data-label="Προγραμματισμένος παραλήπτης"],[data-label="Δηλωθείσα κατάθεση"],:has(>select)) {grid-column:1/-1}
+  .city-ui .canvas table tbody tr>[data-label="Ενέργειες"]::before {display:none}
+  .city-ui .canvas table tbody tr:not(.editor-row)>td:empty {display:none}
+  .city-ui .canvas table tbody :is(.city-client-actions,.client-grid td[data-label="Ενέργειες"]>div) {
+    display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,132px),1fr));gap:8px;
+    align-items:stretch
+  }
+  .city-ui .canvas table :is(.button,select) {width:100%;padding:10px}
+  .city-ui .canvas table .button {font-size:13px}
+  .city-ui .canvas table :is(.link-lead,.installment-actions) summary {color:var(--brand);min-height:44px}
+  .city-ui .installment-actions {border-top:1px solid var(--line)}
+  .city-ui .canvas table tbody td[data-label="Υπόλοιπο"] {font-weight:660}
+  .city-ui .city-financial-agreement,.city-ui .offer-workspace details[id^=offer-],
+  .city-ui .client-ledger {background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:18px;margin-block:12px}
+  .city-ui .city-financial-agreement h3,.city-ui .annual-clients h3 {font-size:18px;margin:0}
+  .city-ui .city-financial-agreement>.button {margin:0 8px 8px 0}
+  .city-ui .offer-row,.city-ui .client-ledger header,.city-ui .ledger-line {display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+  .city-ui .offer-row {list-style:none;padding:0;min-height:46px}
+  .city-ui .offer-row::-webkit-details-marker {display:none}
+  .city-ui .offer-row>span:first-child,.city-ui .ledger-line span:nth-child(2) {flex:1 1 200px}
+  .city-ui .offer-row strong,.city-ui .client-ledger header {font-size:16px;font-weight:650}
+  .city-ui .offer-row .badge {padding:6px 10px;background:var(--tint);color:var(--brand)}
+  .city-ui .offer-row:after {content:'⌄';color:var(--muted);font-size:20px}
+  .city-ui details[open]>.offer-row:after {transform:rotate(180deg)}
+  .city-ui :is(.offer-row,.ledger-line) small {display:block;color:var(--muted);font-weight:450;font-size:13px}
+  .city-ui .client-ledger header,.city-ui .annual-clients>.city-client-actions {justify-content:space-between}
+  .city-ui .ledger-line {border-top:1px solid var(--line);padding-block:12px}
+  .city-ui .city-work .todo-lanes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible;align-items:start}
+  .city-ui .work-lanes>section {background:var(--field);border-radius:18px;border-color:var(--line)}
+  .city-ui .work-lanes h3 {display:flex;align-items:center;gap:8px}
+  .city-ui .todo-lanes h3:before {content:'';border-radius:50%;width:9px;height:9px;background:#ffab27}
+  .city-ui .todo-lanes section:nth-child(2) h3:before {background:#5579eb}
+  .city-ui .todo-lanes section:nth-child(3) h3:before {background:#1fb77d}
+  .city-ui .work-card {border-radius:15px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow)}
+  .city-ui .invoice-card {gap:9px}
+  .city-ui .invoice-card p {margin:0}
+  .city-ui .invoice-card small {font-size:12px;color:var(--muted)}
+  html:has(.city-editor[open]) {overflow:hidden}
+  .city-ui dialog.city-editor {width:min(580px,94vw);max-width:100%;max-height:92dvh;overscroll-behavior:contain;padding:0;border-radius:24px}
+  .city-ui .city-editor header {display:flex;align-items:center;justify-content:space-between;gap:10px;position:sticky;top:0;background:var(--surface);padding:16px 20px;border-bottom:1px solid var(--line);z-index:1}
+  .city-ui .city-editor h2 {margin:0;font-size:20px}
+  .city-ui .city-editor>div {padding:20px}
+  .city-ui .city-editor form {display:grid;gap:14px;padding:0!important}
+  .city-ui .city-editor form>div {flex-wrap:wrap}
+  .city-ui .city-editor [role=alert] {color:var(--red,#b6272b)}
+  .city-ui .city-editor .identity-fields label:has(textarea) {grid-column:1/-1}
+}
+@media screen and (max-width:930px) {
+  .city-ui .settings-layout,.city-ui .city-work .todo-lanes {grid-template-columns:minmax(0,1fr)}
+  .city-ui .todo-lanes>section {min-height:0}
+  .city-ui .settings-layout>div:first-child {grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+}
+@media screen and (max-width:740px) {
+  .city-ui .canvas {padding:18px 12px calc(90px + env(safe-area-inset-bottom))}
+  .city-ui .city-dock {
+    display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;inset:auto 0 0;
+    padding:6px 6px max(6px,env(safe-area-inset-bottom));z-index:9;gap:3px;
+    background:color-mix(in srgb,var(--surface) 93%,transparent);backdrop-filter:blur(20px);
+    border-top:1px solid var(--line);box-shadow:0 -4px 20px #14265008
+  }
+  .city-ui .city-dock>* {display:grid;place-items:center;gap:3px;background:transparent;color:var(--muted);font:inherit;
+    font-weight:580;font-size:11px;min-height:54px;padding:5px 0;border:none;border-radius:14px}
+  .city-ui .city-dock [aria-current] {color:var(--brand);background:var(--tint)}
+  .city-ui:has(:is(input,textarea,select):focus) .city-dock {display:none}
+  .city-ui .toolbar {gap:6px;padding:0 10px}
+  .city-ui .toolbar .button-icon,.city-ui .city-search {width:44px;height:44px;min-width:0}
+  .city-ui .toolbar-actions {gap:6px;min-width:0}
+  .city-ui .canvas :is(input:not([type=checkbox],[type=radio]),select,textarea),.city-ui .city-finder input {font-size:16px}
+  .city-ui .canvas :is(input,select,textarea,button) {min-inline-size:0!important}
+  .city-ui .canvas :is(div,form)[style*="flex"] {flex-wrap:wrap}
+  .city-ui .metrics,.city-ui .metrics.three {grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .city-ui .metrics.three>:first-child {grid-column:1/-1}
+  .city-ui .metrics .metric {padding:12px}
+  .city-ui .metrics .metric strong {font-size:22px}
+  .city-ui .canvas .panel>header,.city-ui .panel-body,.city-ui .city-financial-agreement,
+  .city-ui .client-ledger,.city-ui .offer-workspace details[id^=offer-] {padding:14px}
+  .city-ui .canvas table tbody tr {padding:13px;gap:11px;border-radius:16px}
+  .city-ui .canvas table tbody tr>.button,.city-ui .city-client-actions>.button {flex:1 1 124px}
+  .city-ui .canvas table tbody tr>[data-label="Κατάσταση"]:has(select) {grid-column:1/-1}
+  .city-ui .canvas :is(.settings-layout,.city-financial-form,.identity-fields) {grid-template-columns:minmax(0,1fr)}
+  .city-ui .canvas .city-financial fieldset {padding-inline:10px}
+  .city-ui .canvas .city-financial form:not(.city-entry form) {padding-inline:10px}
+  .city-ui .city-statement-totals,.city-ui .client-ledger dl {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .city-ui .city-statement-totals>div,.city-ui .client-ledger dl>div {padding:10px}
+  .city-ui .city-statement-totals dd,.city-ui .client-ledger dd {font-size:15px}
+  .city-ui .canvas .offer-row>span:first-child {flex-basis:100%}
+  .city-ui .offer-row:after {margin-left:auto}
+  .city-ui dialog.city-editor {width:100%;margin:auto 0 0;border-radius:22px 22px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+  .city-ui .city-editor header,.city-ui .city-editor>div {padding:16px}
+  .city-ui .city-editor .button {width:auto}
+}
+@media screen and (max-width:420px) {
+  .city-ui .canvas table tbody :is(.city-client-actions,.client-grid td[data-label="Ενέργειες"]>div) {
+    grid-template-columns:repeat(2,minmax(0,1fr))
+  }
+  .city-ui .canvas table tbody .button:only-child,.city-ui .canvas table .installment-actions .city-client-actions>* {grid-column:1/-1}
+  .city-ui .city-client-actions>input:not([type=checkbox]),.city-ui .city-client-actions>select {flex-basis:100%;max-width:100%}
+}
+@media print {
+  .city-ui .city-year .client-ledger {break-inside:avoid}
+  .client-ledger dl {display:flex;flex-wrap:wrap;gap:8pt}
+  .client-ledger dd {margin:0;font-weight:600}
+}

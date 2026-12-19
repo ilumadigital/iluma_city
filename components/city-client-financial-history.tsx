@@ -37,19 +37,19 @@ export function CityClientFinancialHistory({id,view}:{id:string;view:'documents'
     {!!documents?.length&&<div className="scroll-x"><table>
       <thead><tr><th>Έγγραφο</th><th>Τύπος</th><th>Έκδοση</th><th>Ποσό</th></tr></thead>
       <tbody>{documents.map(row=><tr key={row.id}>
-        <td><a href={docLink(row.id)}>{row.number} · PDF</a></td><td>{docType(row.kind)}</td>
-        <td>{timestamp.format(new Date(row.issued_at))}</td>
-        <td>{statementMoney(BigInt(row.amount_cents),row.currency)}</td>
+        <td data-label="Έγγραφο"><a href={docLink(row.id)}>{row.number} · PDF</a></td><td data-label="Τύπος">{docType(row.kind)}</td>
+        <td data-label="Έκδοση">{timestamp.format(new Date(row.issued_at))}</td>
+        <td data-label="Ποσό">{statementMoney(BigInt(row.amount_cents),row.currency)}</td>
       </tr>)}</tbody>
     </table></div>}
     {!!deliveries?.length&&<div className="scroll-x"><table>
       <thead><tr><th>Έγγραφο</th><th>Είδος email</th><th>Προγραμματισμένος παραλήπτης</th><th>Κατάσταση</th><th>Χρόνος</th></tr></thead>
       <tbody>{deliveries.map(row=><tr key={row.id}>
-        <td><a href={docLink(row.document_id)}>{row.number}</a></td>
-        <td>{row.schedule_key!=='initial'?'Υπενθύμιση':docType(row.kind)}</td>
-        <td>{row.recipient}</td>
-        <td>{row.finished_as?labels[row.finished_as]:row.attempts?'Σε επανάληψη':'Σε αναμονή'}{row.test&&<small>Δοκιμαστική αποστολή</small>}</td>
-        <td>{row.sent_at?timestamp.format(new Date(row.sent_at)):row.finished_as?'—':timestamp.format(new Date(row.next_attempt_at))}</td>
+        <td data-label="Έγγραφο"><a href={docLink(row.document_id)}>{row.number}</a></td>
+        <td data-label="Είδος email">{row.schedule_key!=='initial'?'Υπενθύμιση':docType(row.kind)}</td>
+        <td data-label="Προγραμματισμένος παραλήπτης">{row.recipient}</td>
+        <td data-label="Κατάσταση">{row.finished_as?labels[row.finished_as]:row.attempts?'Σε επανάληψη':'Σε αναμονή'}{row.test&&<small>Δοκιμαστική αποστολή</small>}</td>
+        <td data-label="Χρόνος">{row.sent_at?timestamp.format(new Date(row.sent_at)):row.finished_as?'—':timestamp.format(new Date(row.next_attempt_at))}</td>
       </tr>)}</tbody>
     </table></div>}
     {(offset>0||page?.more)&&<div className="city-client-actions">

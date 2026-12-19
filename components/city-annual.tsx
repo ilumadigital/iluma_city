@@ -1,4 +1,5 @@
 'use client';
+import {AnnualClients} from './city-annual-clients';
 import {useRef,useState,type FormEvent} from 'react';
 import {statementMoney} from '@/lib/city-client-statement';
 import type {costReport,MonthRow} from '@/lib/city-financial-reports';
@@ -28,11 +29,12 @@ export function CityAnnual({data,year,reload}:{data:AnnualData;year:number;reloa
   void submit({...Object.fromEntries(new FormData(e.currentTarget)),kind,id:key.current});
  }
  return <div className="city-year">
-  <p>Εισπράξεις συμφωνιών CITY μετά τους αντιλογισμούς, μείον καταχωρισμένα έξοδα. Στα ποσά περιλαμβάνονται ΦΠΑ και διαφημιστικοί προϋπολογισμοί. Καταχώρισε τις αντίστοιχες πληρωμές ως έξοδα μία φορά. Το ταμειακό αποτέλεσμα διαφέρει από το λογιστικό κέρδος.</p>
+  <p>Εισπράξεις CITY και παραστατικών μετά τους αντιλογισμούς, μείον καταχωρισμένα έξοδα. Στα ποσά περιλαμβάνονται ΦΠΑ και διαφημιστικοί προϋπολογισμοί. Καταχώρισε τις αντίστοιχες πληρωμές ως έξοδα μία φορά. Το ταμειακό αποτέλεσμα διαφέρει από το λογιστικό κέρδος.</p>
   <div className="city-client-actions no-print">
     <button className="button button-outline" onClick={()=>window.print()}>Εκτύπωση / PDF</button>
     <a className="button button-outline" href="/invoices">Παραστατικά myDATA</a>
   </div>
+  <AnnualClients rows={data.ledger} until={last}/>
   <form className="no-print" onSubmit={save} onChange={()=>{key.current=''}}>
    <fieldset disabled={busy}><legend>Νέα καταχώριση</legend><div className="city-financial-form">
     <label>Τύπος<select value={kind} onChange={e=>setKind(e.target.value)}><option value="expense">Έξοδο</option><option value="target">Ετήσιος στόχος εισπράξεων</option></select></label>
@@ -78,13 +80,13 @@ export function CityAnnual({data,year,reload}:{data:AnnualData;year:number;reloa
      const entries=data.services.filter(s=>s.service_id===id);
      const first=entries[0],cost=first.cost===null?null:sum(entries.map(r=>r.cost!));
      const money=(amount:bigint|null)=>statementMoney(amount,first.currency);
-     return <tr key={id}><td>{first.name} · {first.title}</td>
-      {Array.from({length:12},(_,i)=>{const month=entries.filter(s=>s.month===i+1);return <td key={i}>{month.length?money(sum(month.map(r=>r.paid))):'—'}</td>})}
-      <td>{money(cost)}</td><td>{money(cost===null?null:sum(entries.map(r=>r.net))-cost)}</td></tr>
+     return <tr key={id}><td data-label="Πελάτης και υπηρεσία">{first.name} · {first.title}</td>
+      {Array.from({length:12},(_,i)=>{const month=entries.filter(s=>s.month===i+1);return <td key={i} data-label={monthName(i+1)}>{month.length?money(sum(month.map(r=>r.paid))):'—'}</td>})}
+      <td data-label="Κόστος">{money(cost)}</td><td data-label="Περιθώριο">{money(cost===null?null:sum(entries.map(r=>r.net))-cost)}</td></tr>
     })}</tbody></table></div>
    <h3>Χρεώσεις συνδρομών και ανανεώσεων</h3>
    <div className="scroll-x"><table><thead><tr><th>Πελάτης</th><th>Υπηρεσία</th><th>Μήνας χρέωσης</th><th>Ποσό</th><th>Εισπράχθηκε</th><th>Ανανέωση</th></tr></thead>
-   <tbody>{data.services.map((s,i)=><tr key={i}><td>{s.name}</td><td>{s.title}</td><td>{monthName(s.month)}</td><td>{statementMoney(BigInt(s.due),s.currency)}</td><td>{statementMoney(BigInt(s.paid),s.currency)}</td><td>{s.kind==='recurring'?'—':s.renewed?'Ολοκληρώθηκε':'Εκκρεμεί'}</td></tr>)}</tbody></table></div></>}
+   <tbody>{data.services.map((s,i)=><tr key={i}><td data-label="Πελάτης">{s.name}</td><td data-label="Υπηρεσία">{s.title}</td><td data-label="Μήνας χρέωσης">{monthName(s.month)}</td><td data-label="Ποσό">{statementMoney(BigInt(s.due),s.currency)}</td><td data-label="Εισπράχθηκε">{statementMoney(BigInt(s.paid),s.currency)}</td><td data-label="Ανανέωση">{s.kind==='recurring'?'—':s.renewed?'Ολοκληρώθηκε':'Εκκρεμεί'}</td></tr>)}</tbody></table></div></>}
   {data.costs.length>0&&<><h3>Ανάλυση εξόδων και στόχων</h3>
    {data.costs.map(c=><p key={c.id}>{c.booked_on.split('-').reverse().join('/')} · {c.title} · {statementMoney(BigInt(c.cents),c.currency)}{' '}
    <button className="button button-outline no-print" disabled={busy} onClick={()=>{if(window.confirm('Ακύρωση καταχώρισης «'+c.title+'»;'))void submit({kind:'void',id:c.id})}}>Ακύρωση</button></p>)}</>}

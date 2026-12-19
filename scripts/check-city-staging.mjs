@@ -89,6 +89,14 @@ assert.equal(enrollment.method,'totp');
 await call('/api/auth/two-factor/verify-totp',{body:{code:authenticatorCode(enrollment.totpURI),trustDevice:false}});
 
 const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Athens'}).format(new Date());
+const identityKey=randomUUID();
+const identity={name:'Example O.E. || Example Agency'};
+const savedIdentity=await (await call('/api/city/clients',{body:identity,key:identityKey,status:201})).json();
+assert.equal(savedIdentity.name,'Example O.E.');
+assert.equal(savedIdentity.trade_name,'Example Agency');
+assert.equal((await (await call('/api/city/clients',{body:identity,key:identityKey})).json()).id,savedIdentity.id);
+const searchReply=await (await call('/api/city/clients?q=Example%20Agency')).json();
+assert.ok(searchReply.clients.some(c=>c.id===savedIdentity.id));
 const agreement = {
   action:'save',intent:'finalize',clientId,title:'Staging agreement',agreedOn:today,
   currency:'EUR',amount:'1000',vat:'0',vatIncluded:true,
@@ -126,11 +134,11 @@ const cardPreview = await call(cardPath);
 assert.equal(cardPreview.headers.get('referrer-policy'),'same-origin');
 const cardForm = await cardPreview.text();
 assert.ok(cardForm.includes('<meta name="referrer" content="same-origin">'));
-assert.match(cardForm, /name="amount"[^>]+value="400\.00"/);
+assert.match(cardForm, /type="hidden" name="amount"[^>]+value="400\.00"/);
 for (const [amount, expected, status] of [
-  ['100,00', /θα απομένουν <strong>[^<]*300,00/, 200],
+  ['100,00', /role="alert"/, 422],
   ['400', /καλύπτει ολόκληρο το υπόλοιπο/, 200],
-  ['450.00', /Θα πιστωθούν <strong>[^<]*50,00/, 200],
+  ['450.00', /role="alert"/, 422],
   ['0', /role="alert"/, 422],
   ['1.001', /role="alert"/, 422],
 ]) {
@@ -197,7 +205,10 @@ const upload = await fetch(first.payment_url+'/deposit',{
   method:'POST',headers:{origin},body:deposit,signal:AbortSignal.timeout(12000)
 });
 if (upload.status!==201) throw new Error('Deposit HTTP '+upload.status+' '+(await upload.text()).match(/<h1>.*?<\/h1>/)?.[0]);
-assert.match(await upload.text(),/Αναμονή επιβεβαίωσης/);
+const confirmationPage=await upload.text();
+assert.match(confirmationPage,/Αναμονή επιβεβαίωσης/);
+assert.match(confirmationPage,/Ευχαριστούμε/);
+assert.doesNotMatch(confirmationPage,/Επιστροφή στο αίτημα/);
 const pendingPage=await fetch(first.payment_url,{signal:AbortSignal.timeout(5000)});
 assert.equal(pendingPage.status,200);
 const pendingBody=await pendingPage.text();
@@ -211,6 +222,8 @@ const bankPath = '/api/city/financial/bank';
 const {submissions} = await (await call(bankPath)).json();
 assert.equal(submissions.length,1);
 assert.equal(submissions[0].state,'pending');
+const getTasks=async()=>await (await call('/api/city/office?view=tasks')).json();
+assert.equal((await getTasks()).length,0);
 assert.deepEqual(await (await call(bankPath+'/'+submissions[0].id)).arrayBuffer(),proofBytes);
 assert.equal((await getWorkspace()).receivables.find(row=>row.id===first.id).paid_cents,'0');
 
@@ -218,6 +231,16 @@ const {paymentId} = await (await call(bankPath,{body:{
   action:'confirm',id:submissions[0].id,receivedOn:today,amount:'100',sendReceipt:true
 }})).json();
 view = await getWorkspace();
+const invoiceJobs=await getTasks();
+assert.equal(invoiceJobs.length,1);
+assert.equal(invoiceJobs[0].target,paymentId);
+assert.equal(invoiceJobs[0].state,'open');
+assert.equal(invoiceJobs[0].amount_cents,'10000');
+assert.equal(invoiceJobs[0].vat,'0');
+for (const state of ['progress','done','open']) {
+  await call('/api/city/office',{body:{action:'task',id:paymentId,state}});
+  assert.equal((await getTasks())[0].state,state);
+}
 const balance = view.receivables.find(row=>row.id===first.id);
 assert.equal(BigInt(balance.amount_cents)-BigInt(balance.paid_cents),30000n);
 const partialPage=await fetch(first.payment_url,{signal:AbortSignal.timeout(5000)});

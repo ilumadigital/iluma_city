@@ -1,8 +1,10 @@
+import {splitIdentity} from './city-identity.ts';
 export const MAX_TIMOLOGIO_CLIENTS = 1000;
 
 export type TimologioClient = {
   code: string;
   name: string;
+  trade_name?: string;
   city: string | null;
   address: string | null;
   vatCountry: string | null;
@@ -71,7 +73,7 @@ export function normalizeTimologioClient(row: unknown): TimologioClient | null {
   if (!Array.isArray(row) || row.length !== 8) return null;
   const [, codeCell, nameCell, type, vatCell, countryCell, addressCell, cityCell] = row as unknown[];
   const code = text(codeCell);
-  const name = typeof nameCell === 'string' ? text(nameCell) : '';
+  const {name,title} = splitIdentity(typeof nameCell === 'string' ? text(nameCell) : '');
   const city = optional(cityCell);
   const address = optional(addressCell);
   const country = normalizedName(text(countryCell));
@@ -85,13 +87,13 @@ export function normalizeTimologioClient(row: unknown): TimologioClient | null {
   const rawVat = optional(vatCell)?.toUpperCase().replace(/[\s.-]/g, '') ?? null;
   const vatNumber = vatCountry === 'GR' ? greekVat(rawVat, vatCell)
     : vatCountry && rawVat?.startsWith(vatCountry) ? rawVat.slice(2) : rawVat;
-  if (!/^[\p{L}\p{N}_-]{1,64}$/u.test(code) || !name || name.length > 200 ||
+  if (!/^[\p{L}\p{N}_-]{1,64}$/u.test(code) || !name || name.length > 200 || title.length > 500 || title.includes('\0') ||
       [name, city, address].some(value => value?.includes('\0')) ||
       (city && city.length > 120) || (address && address.length > 300) ||
       (rawVat && !vatNumber) ||
       (vatNumber && (!/^[A-Z0-9]{2,32}$/.test(vatNumber) || /^0+$/.test(vatNumber))) ||
       (vatCountry === 'GR' && vatNumber && !/^\d{9}$/.test(vatNumber))) return null;
-  return { code, name, city, address, vatCountry, vatNumber };
+  return { code, name, ...(title ? {trade_name:title} : {}), city, address, vatCountry, vatNumber };
 }
 
 export type ExistingBillingClient = {

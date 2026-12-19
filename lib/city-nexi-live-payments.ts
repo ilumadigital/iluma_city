@@ -27,11 +27,14 @@ export async function beginNexiPayment(config:NexiCheckoutConfig,nonce:string,su
         !nexiCheckoutIncludes(config,request.id))
       throw new CityAccessError(404,'Το αίτημα δεν είναι διαθέσιμο.');
     const orderId='CL'+createHash('sha256').update(JSON.stringify([org,request.requestId,submission])).digest('hex').slice(0,24);
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[org+':financial:client:'+request.clientId]);
     if ((await lockPaymentChoice(db,org,request.requestId)).bank)
       throw new CityAccessError(409,'Εκκρεμεί έλεγχος του καταθετηρίου σας. Περιμένετε την επιβεβαίωση πριν ξεκινήσετε πληρωμή με κάρτα.');
     const active=await readPublicRequest(db,org,nonce);
     if (!active || BigInt(active.snapshot.amountCents)<=BigInt(active.paidCents))
       throw new CityAccessError(409,'Το αίτημα έχει εξοφληθεί ή έχει λήξει.');
+    if (cents!==BigInt(active.snapshot.amountCents)-BigInt(active.paidCents))
+      throw new CityAccessError(409,'Το ποσό πρέπει να ισούται με το τρέχον πληρωτέο υπόλοιπο.');
     const {rows:[attempt]}=await db.query<Attempt>(`
       SELECT *,amount_cents::text AS amount_cents FROM city_crm.nexi_live_attempts
       WHERE organization_id=$1 AND request_id=$2 AND (order_id=$3 OR closed_at IS NULL)
@@ -54,6 +57,10 @@ export async function beginNexiPayment(config:NexiCheckoutConfig,nonce:string,su
   return withCityTenant(config.actor,config.org,'finance',async(db,org)=>{
     const attempt=await lockAttempt(db,org,orderId);
     if (!attempt || attempt.closed_at) throw new CityAccessError(409,'Η προσπάθεια έχει ήδη ολοκληρωθεί.');
+    const active=await readPublicRequest(db,org,nonce);
+    if(!active || active.requestId!==attempt.request_id || attempt.amount_cents!==amount ||
+        BigInt(active.snapshot.amountCents)-BigInt(active.paidCents)!==cents)
+      throw new CityAccessError(409,'Το αίτημα ή το υπόλοιπο έχει αλλάξει. Ελέγξτε την κατάσταση της πληρωμής.');
     if (attempt.checkout_url) return trustedCheckoutUrl(config,attempt.checkout_url);
     const checkout=await openNexiCheckout(config,orderId,amount);
     await db.query(`
@@ -113,12 +120,11 @@ export async function settleNexiPayment(db:PoolClient,org:string,actor:string,or
     UPDATE city_crm.nexi_live_attempts SET closed_at=now(),operation_id=$3,checkout_url=NULL
     WHERE organization_id=$1 AND order_id=$2
   `,[org,orderId,capture.operationId]);
-  const receipt=await applyFinancialAction(db,org,actor,attempt.ledger_key,{
+  await applyFinancialAction(db,org,actor,attempt.ledger_key,{
     action:'collect',clientId:target.client_id,receivableId:target.receivable_id,
     method:'other',currency:'EUR',amountCents:attempt.amount_cents,receivedOn,
     reference:'Nexi '+orderId+' / '+capture.operationId,notes:'',sendReceipt:true
-  }) as {paymentId:string};
-  await db.query("INSERT INTO city_crm.office_events(organization_id,kind,target,state,detail) VALUES($1,'invoice',$2,'open','Nexi') ON CONFLICT DO NOTHING",[org,receipt.paymentId]);
+  });
   return 'received';
 }
 

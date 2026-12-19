@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect, type FormEvent } from 'react';
 import Link from 'next/link';
+import {InvoiceCard,invoiceLane,useInvoiceTasks} from './city-office';
 import { ProjectMoney } from './city-project-money';
 import {
   closed,
@@ -192,6 +193,10 @@ export function CityWork({ mode }: { mode: string }) {
         .toLocaleLowerCase('el')
         .includes(q.trim().toLocaleLowerCase('el')),
   );
+  const invoices=useInvoiceTasks(mode==='to-do',refresh);
+  const tasks=invoices.tasks.filter(t=>!archive&&!mine&&!category&&
+    (!day||(t.received_on>=start&&t.received_on<=end))&&
+    ['Έκδοση τιμολογίου',t.name,t.reason,t.vat_number,invoiceLane(t)].join(' ').toLocaleLowerCase('el').includes(q.trim().toLocaleLowerCase('el')));
   const canMove = kanban && edit && !archive && !busy && !draft;
   function move(r: WorkItem, target: number) {
     if (!canMove || !data) return;
@@ -598,9 +603,10 @@ export function CityWork({ mode }: { mode: string }) {
             )}
           </form>
         )}
-        {data && !rows.length && <p>Δεν υπάρχουν εγγραφές σε αυτή την προβολή.</p>}
+        {invoices.error&&<p role="alert">{invoices.error}</p>}
+        {data && !tasks.length && !rows.length && <p>Δεν υπάρχουν εγγραφές σε αυτή την προβολή.</p>}
         {kanban ? (
-          <div className="work-lanes">
+          <div className={mode==='to-do'?'work-lanes todo-lanes':'work-lanes'}>
             {stages[mode].map((stage) => (
               <section
                 key={stage}
@@ -612,8 +618,9 @@ export function CityWork({ mode }: { mode: string }) {
                 }}
               >
                 <h3>
-                  {stage} · {rows.filter((r) => r.stage === stage).length}
+                  {stage} · {rows.filter((r) => r.stage === stage).length+tasks.filter(t=>invoiceLane(t)===stage).length}
                 </h3>
+                {tasks.filter(t=>invoiceLane(t)===stage).map(t=><InvoiceCard key={t.target} task={t} reload={()=>tick(n=>n+1)}/>)}
                 {rows.filter((r) => r.stage === stage).map(card)}
               </section>
             ))}

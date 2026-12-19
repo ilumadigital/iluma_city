@@ -218,11 +218,19 @@ try {
   assert.equal(confirmations.filter(result=>result.status==='rejected'&&result.reason.status===409).length,1);
   assert.equal((await workspace()).totals[0].collected_cents,'61500');
   const invoiceCount=async source=>(await inContext(db=>db.query("SELECT target FROM city_crm.office_events WHERE organization_id=$1 AND kind='invoice' AND detail=$2",[org,source]))).rowCount;
-  assert.equal(await invoiceCount('Κατάθεση'),1);
+  const {invoiceTasks}=await import('../lib/city-invoice-tasks.ts');
+  const tasks=await inContext(db=>invoiceTasks(db,org));
+  assert.equal(tasks.length,2);
+  assert.ok(tasks.every(t=>t.state==='open'));
+  assert.ok(tasks.some(t=>t.target===partial.paymentId && t.vat!==null));
+  assert.ok(tasks.some(t=>t.amount_cents==='11500'));
+  assert.deepEqual(await inContext(db=>invoiceTasks(db,org),salesperson),[]);
   const {readReport}=await import('../lib/city-financial-reports.ts');
   const openReport=await inContext(db=>readReport(db,org,'remaining',2026,0,false));
   assert.equal(openReport.balances.find(row=>row.id===first.id).remaining,'58500');
   const annualReport=await inContext(db=>readReport(db,org,'year',2026,0,false));
+  const {annualLedger}=await import('../lib/city-annual-ledger.ts');
+  assert.deepEqual(await inContext(db=>annualLedger(db,org,2026),salesperson),[]);
   const {clientTimeline}=await import('../lib/city-financial-timeline.ts');
   const timeline=await inContext(db=>clientTimeline(db,org,created));
   assert.ok(timeline.some(r=>r.category==='request'&&r.remaining==='58500'));
@@ -237,7 +245,13 @@ try {
   assert.equal((await inContext(db=>costReport(db,org,2026))).costs.length,0);
   console.log('PASS client timeline and annual expense, reversal and role isolation');
   const {rows:[asOf]}=await inContext(db=>db.query("SELECT (now() AT TIME ZONE 'Europe/Athens')::date::text AS today"));
-  if(asOf.today>='2026-12-07')assert.equal(annualReport.months.find(row=>row.month===12).collections,'61500');
+  if(asOf.today>='2026-12-07'){
+    assert.equal(annualReport.months.find(row=>row.month===12).collections,'61500');
+    const [row]=await inContext(db=>annualLedger(db,org,2026));
+    assert.equal(row.bank,'61500');
+    assert.equal(row.nexi,'0');
+    assert.equal(row.movements.filter(m=>m.kind==='bank').length,2);
+  }
   assert.equal((await inContext(db=>readReport(db,org,'remaining',2026,0,false),salesperson)).balances.length,0);
   const reviewed=(await inContext(db=>listBankSubmissions(db,org,0))).submissions.find(row=>row.id===pending.id);
   assert.ok(reviewed.receipt_id);
@@ -384,6 +398,20 @@ try {
   assert.equal(linked[0].cents,'50000');
   assert.equal(linked[0].financial_payment_id,partial.paymentId);
   assert.equal((await workspace()).totals[0].collected_cents,'61500');
+  if(asOf.today>='2026-12-07'){
+    await inContext(async db=>{
+      await db.query('SAVEPOINT annual_direct');
+      await db.query(`INSERT INTO city_crm.invoice_receipts
+        (organization_id,id,client_id,invoice_mark,amount_cents,received_on,created_by)
+        VALUES ($1,$2,$3,'999999',550,'2026-12-07',$4)`,[org,randomUUID(),created,admin]);
+      const yearRows=await annualLedger(db,org,2026);
+      const customer=yearRows.find(r=>r.client_id===created&&r.currency==='EUR');
+      assert.equal(customer.bank,'61500');
+      assert.equal(customer.invoices,'550');
+      assert.equal((await readReport(db,org,'year',2026,0,false)).months.find(m=>m.month===12).collections,'62050');
+      await db.query('ROLLBACK TO SAVEPOINT annual_direct');
+    },admin);
+  }
   const otherInvoice={...claim,mark:'1000991'};
   await assert.rejects(inContext(db=>recordInvoiceAllocation(db,org,admin,otherInvoice,randomUUID(),partial.paymentId,1n),admin),{status:409});
   await inContext(db=>unlinkInvoiceAllocation(db,org,admin,claim.mark,allocationId,'Synthetic correction'),admin);
@@ -785,6 +813,10 @@ try {
     WHERE p.organization_id=$1 AND p.reference=$2
   `,[org,'Nexi '+liveOrder+' / fixture-live-operation']));
   assert.equal(await invoiceCount('Nexi'),1);
+  if(asOf.today>='2026-12-10'){
+    const ledger=await inContext(db=>annualLedger(db,org,2026));
+    assert.equal(ledger.find(r=>r.client_id===created&&r.currency==='EUR').nexi,'100');
+  }
   assert.deepEqual(booked.rows,[{amount_cents:'100',received_on:'2026-12-10',recipient:'demo@example.test'}]);
   console.log('PASS Nexi Live checkout validation, verified capture, concurrent reconciliation and receipt queue');
 

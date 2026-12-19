@@ -10,6 +10,15 @@ const sheet = [
   [4, 10, 'Ημεδαπή επιχείρηση', 'oops', 'Δοκιμή Λάθους', null, null]
 ];
 const raw = readTimologioRows(sheet);
+for (const delimiter of ['||','//']) {
+  const pasted=[...raw[0]];
+  pasted[2]='Δοκιμή Δέλτα '+delimiter+' Διακριτικός τίτλος';
+  const parsed=normalizeTimologioClient(pasted);
+  assert.equal(parsed.name,'Δοκιμή Δέλτα');
+  assert.equal(parsed.trade_name,'Διακριτικός τίτλος');
+  pasted[2]=delimiter+' Τίτλος';
+  assert.equal(normalizeTimologioClient(pasted),null);
+}
 assert.deepEqual(normalizeTimologioClient(raw[0]), {
   code: '007', name: 'Δοκιμή Δέλτα', city: 'Αθήνα', address: 'Δείγμα 1',
   vatCountry: 'GR', vatNumber: '012340000'

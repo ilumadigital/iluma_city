@@ -364,9 +364,9 @@ function InvoiceList({clientId}:{clientId:string}) {
               const credit = related.credits.get(item.mark);
               const credits = data.receipts?.[item.mark]?.creditMarks ?? related.creditsByInvoice.get(item.mark)?.map(row=>row.mark) ?? [];
               return <tr key={item.mark}>
-              <td>{sourceLabels[item.source]}</td>
-              <td>{item.issue_date}</td>
-              <td>{item.invoice_type} · {[item.series,item.serial].filter(Boolean).join(' / ')||'—'}
+              <td data-label="Πηγή">{sourceLabels[item.source]}</td>
+              <td data-label="Ημερομηνία">{item.issue_date}</td>
+              <td data-label="Παραστατικό">{item.invoice_type} · {[item.series,item.serial].filter(Boolean).join(' / ')||'—'}
                 {['5.1','5.2'].includes(item.invoice_type)&&<small> · Πιστωτικό</small>}
                 {item.cancelled_by_mark&&<small> · Ακυρωμένο</small>}
                 {credit?.status==='linked'&&<small style={{display:'block'}}>Αρχικό ΜΑΡΚ {credit.invoices[0].mark}</small>}
@@ -376,14 +376,14 @@ function InvoiceList({clientId}:{clientId:string}) {
                 </small>}
                 {credits.length>0&&<small style={{display:'block'}}>Πιστωτικά ΜΑΡΚ {credits.join(', ')}</small>}
               </td>
-              <td>{item.issuer_name&&<div>{item.issuer_name}</div>}{[item.issuer_country,item.issuer_vat].filter(Boolean).join(' ')}</td>
-              <td>{item.counterpart_name&&<div>{item.counterpart_name}</div>}
+              <td data-label="Εκδότης">{item.issuer_name&&<div>{item.issuer_name}</div>}{[item.issuer_country,item.issuer_vat].filter(Boolean).join(' ')}</td>
+              <td data-label="Λήπτης">{item.counterpart_name&&<div>{item.counterpart_name}</div>}
                 {[item.counterpart_country,item.counterpart_vat].filter(Boolean).join(' ')||'—'}</td>
-              <td>{client ? <Link href={'/invoices?client='+encodeURIComponent(client.id)}>{client.name}</Link>
+              <td data-label="Πελάτης CITY">{client ? <Link href={'/invoices?client='+encodeURIComponent(client.id)}>{client.name}</Link>
                 : issued ? 'Χωρίς αντιστοίχιση' : '—'}</td>
-              <td>{amount.format(Number(item.net))}</td><td>{amount.format(Number(item.vat))}</td>
-              <td><b>{amount.format(Number(item.gross))}</b></td><td>{item.mark}</td>
-              {filtering&&<td>{data.receipts?.[item.mark] ?
+              <td data-label="Καθαρή">{amount.format(Number(item.net))}</td><td data-label="ΦΠΑ">{amount.format(Number(item.vat))}</td>
+              <td data-label="Σύνολο"><b>{amount.format(Number(item.gross))}</b></td><td data-label="ΜΑΡΚ">{item.mark}</td>
+              {filtering&&<td data-label="Εισπράξεις">{data.receipts?.[item.mark] ?
                 <CityInvoiceReceipts mark={item.mark} receipts={data.receipts[item.mark]}
                   onSaved={applyReceipts}/> : '—'}</td>}
             </tr>;}) : <tr><td colSpan={filtering?11:10}>{invalidLink || (buyer&&!data.issuer_vat) ? '—' : filtering

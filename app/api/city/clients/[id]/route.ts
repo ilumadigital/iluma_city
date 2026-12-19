@@ -56,7 +56,7 @@ async function change(req:NextRequest,context:{params:Promise<{id:string}>},acti
           return {replayed:true};
         }
         const rows=await db.query(
-          'SELECT id,name,email,phone,city,notes,backstage_reference,version,deleted_at FROM city_crm.clients WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL FOR UPDATE',
+          'SELECT id,name,trade_name,email,phone,city,notes,backstage_reference,version,deleted_at FROM city_crm.clients WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL FOR UPDATE',
           [id,org]
         );
         if (!rows.rows.length) throw new CityAccessError(404,'Active Client not found');
@@ -66,11 +66,11 @@ async function change(req:NextRequest,context:{params:Promise<{id:string}>},acti
           throw new CityAccessError(400,'Nothing changed');
         const updated=details
           ? await db.query(
-              'UPDATE city_crm.clients SET name=$1,email=$2,phone=$3,city=$4,notes=$5,backstage_reference=$6,version=version+1,updated_at=now(),edited_at=now(),edited_by=$7 WHERE id=$8 AND organization_id=$9 AND version=$10 AND deleted_at IS NULL RETURNING id,name,email,phone,city,notes,backstage_reference,version,updated_at,deleted_at',
-              [details.name,details.email,details.phone,details.city,details.notes,details.backstage_reference,userId,id,org,version]
+              'UPDATE city_crm.clients SET name=$1,trade_name=$11,email=$2,phone=$3,city=$4,notes=$5,backstage_reference=$6,version=version+1,updated_at=now(),edited_at=now(),edited_by=$7 WHERE id=$8 AND organization_id=$9 AND version=$10 AND deleted_at IS NULL RETURNING id,name,trade_name,email,phone,city,notes,backstage_reference,version,updated_at,deleted_at',
+              [details.name,details.email,details.phone,details.city,details.notes,details.backstage_reference,userId,id,org,version,details.trade_name]
             )
           : await db.query(
-              'UPDATE city_crm.clients SET deleted_at=now(),deleted_by=$1,version=version+1,updated_at=now() WHERE id=$2 AND organization_id=$3 AND version=$4 AND deleted_at IS NULL RETURNING id,name,email,phone,city,notes,backstage_reference,version,updated_at,deleted_at',
+              'UPDATE city_crm.clients SET deleted_at=now(),deleted_by=$1,version=version+1,updated_at=now() WHERE id=$2 AND organization_id=$3 AND version=$4 AND deleted_at IS NULL RETURNING id,name,trade_name,email,phone,city,notes,backstage_reference,version,updated_at,deleted_at',
               [userId,id,org,version]
             );
         if (!updated.rows.length) throw new CityAccessError(409,'Client changed; reload');
@@ -94,7 +94,7 @@ export async function GET(req:NextRequest,context:{params:Promise<{id:string}>})
     const profile=await withCityTenant(userId,req.headers.get('x-city-organization-id'),'read',
       async (db,org,role) => {
         const {rows:[client]}=await db.query(
-          'SELECT c.id,c.name,c.email,c.phone,c.city,c.notes,c.backstage_reference,c.created_at,'+
+          'SELECT c.id,c.name,c.trade_name,c.email,c.phone,c.city,c.notes,c.backstage_reference,c.created_at,'+
           ' b.vat_country,b.vat_number,b.timologio_customer_code,b.billing_address,b.registry_source,b.registry_data'+
           ' FROM city_crm.clients c LEFT JOIN city_crm.client_billing_profiles b'+
           ' ON b.organization_id=c.organization_id AND b.client_id=c.id'+
