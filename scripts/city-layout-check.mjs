@@ -71,7 +71,16 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
    ['proposals',origin+'/proposals','.offer-workspace button'],
    ['offer',offer,'.offer-details input[name=confirm]']
   ];
+  // Each full page load fetches a fresh session. Respect the 10 requests/minute
+  // auth limit when exercising the whole workspace with the same signed-in user.
+  let visits=0;
   for(const [name,url,selector] of pages){
+   if(visits===10&&!['offer','payment'].includes(name)){
+     await send('Page.navigate',{url:'about:blank'});
+     await delay(61000);
+     visits=0;
+   }
+   if(!['offer','payment'].includes(name))visits++;
    await send('Page.navigate',{url});
    let ready=false;
    for(let i=0;i<80;i++){
