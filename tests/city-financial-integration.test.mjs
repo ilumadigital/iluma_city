@@ -146,6 +146,17 @@ try {
   const receiptForPreview=await inContext(db=>getFinancialDocument(db,org,partial.documentId));
   assert.equal(receiptForPreview.snapshot.relatedProforma,proformaForPreview.number);
   assert.equal(receiptForPreview.snapshot.remainingCents,'70000');
+  const invoiceNotice='Το τιμολόγιό σας θα αποσταλεί με ξεχωριστό email εντός 48 ωρών.';
+  const receiptPreview=previewFinancialEmail(receiptForPreview,null);
+  for (const body of [receiptPreview.html,receiptPreview.text]) {
+    assert.equal(body.split(invoiceNotice).length,2);
+    assert.ok(body.indexOf(invoiceNotice)<body.indexOf('Ευχαριστούμε για τη συνεργασία.'));
+  }
+  assert.ok(receiptPreview.html.includes('Ημερομηνία είσπραξης'));
+  assert.ok(receiptPreview.html.indexOf('Ημερομηνία είσπραξης')<receiptPreview.html.indexOf(invoiceNotice));
+  for (const mail of [brandedPreview,previewFinancialEmail(proformaForPreview,null,true)]) {
+    assert.ok(!mail.html.includes(invoiceNotice) && !mail.text.includes(invoiceNotice));
+  }
   const defaults=(await inContext(db=>readDocumentSettings(db,org))).configuration;
   const issuer=documentSettingsInput({...defaults,issuerVat:'GR 123456789',issuerRegistry:' 001234 56789 ',
     issuerAddress:'Synthetic Street 1',issuerPhone:'+30 210 000 0000',issuerEmail:'office@example.test',

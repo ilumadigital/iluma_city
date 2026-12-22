@@ -66,7 +66,7 @@ const template = `<!doctype html>
         </td></tr>
         <!-- action:end -->
         <tr><td class="content ink" style="padding:0 32px 34px;font-size:16px;line-height:1.55;color:#171717;">
-          <p style="margin:0 0 18px;">{{closing_note}}</p>
+          {{invoice_notice}}<p style="margin:0 0 18px;">{{closing_note}}</p>
           <p style="margin:0;">— Η ομάδα της ILUMA</p>
         </td></tr>
         <tr><td class="content" style="padding:0 32px 40px;">
@@ -89,7 +89,7 @@ type EmailFields = {
   subject:string; preheader:string; headline:string; greeting:string; message:string;
   amount_label?:string; amount?:string; project?:string; detail_label?:string; detail_value?:string;
   date_label?:string; date_value?:string; action_url?:string; action_label?:string; closing_note:string;
-  issuer_name?:string; issuer_contact?:string;
+  issuer_name?:string; issuer_contact?:string; invoice_notice?:string;
 };
 
 export function renderBrandedFinancialEmail(fields:EmailFields) {
@@ -101,6 +101,8 @@ export function renderBrandedFinancialEmail(fields:EmailFields) {
     .replace(/<!-- action:start -->[\s\S]*?<!-- action:end -->/, section=>fields.action_url ? section : '')
     .replace(/{{([a-z_]+)}}/g, (_match,key:keyof EmailFields)=>{
       if(key==='sections')return sections;
+      if(key==='invoice_notice')return fields.invoice_notice
+        ? '<p style="margin:0 0 18px;"><strong>'+escapeHtml(fields.invoice_notice)+'</strong></p>' : '';
       if(key==='message')return format(fields.message);
       if(key==='greeting'&&!fields.greeting)return '';
       return Object.hasOwn(values,key)&&typeof values[key]==='string'?escapeHtml(values[key] as string):'';
