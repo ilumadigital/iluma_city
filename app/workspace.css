@@ -277,3 +277,65 @@
   .city-ui .lead-notes {flex-wrap:wrap;gap:6px}
   .city-ui .lead-notes span {order:3;flex-basis:100%}
 }
+
+/* Agreements */
+.city-ui .agreement-nav {display:flex;align-items:center;border-radius:11px;margin:2px 0}
+.city-ui .agreement-nav.selected,.city-ui .agreement-nav:hover {background:var(--soft)}
+.city-ui .agreement-nav .nav-link {margin:0;flex:1}
+.city-ui .agreement-badge {display:grid;place-items:center;min-width:44px;min-height:44px;margin-right:4px}
+.city-ui .agreement-badge:hover b {box-shadow:0 0 0 3px color-mix(in srgb,#d54150 16%,transparent)}
+.city-ui .city-financial {grid-template-columns:minmax(0,1fr)}
+.city-ui .agreement-alert,.city-ui .agreement-reason,.city-ui .agreement-heading,.city-ui .agreement-filters,
+.city-ui .agreement-links {display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.city-ui .agreement-alert,.city-ui .agreement-reason,.city-ui .agreement-decision {
+  background:color-mix(in srgb,#ed9c23 8%,var(--surface));border-radius:14px;padding:15px;
+  border:1px solid color-mix(in srgb,#ed9c23 35%,var(--line));font-size:14px
+}
+.city-ui .agreement-alert>strong {display:grid;place-items:center;border-radius:12px;background:#ffe1e2;color:#ad2538;min-width:44px;height:44px;padding-inline:8px;font-size:21px}
+.city-ui .agreement-alert[data-clear=true] {border-color:var(--edge);background:var(--field)}
+.city-ui .agreement-alert[data-clear=true]>strong {color:#116449;background:#d8f6e8}
+.city-ui .agreement-alert>div,.city-ui .agreement-reason>div,.city-ui .agreement-heading>div:first-child {flex:1 1 230px}
+.city-ui .agreement-alert h3 {margin:0;font-size:16px}
+.city-ui :is(.agreement-alert,.agreement-reason,.agreement-heading,.agreement-decision) p {margin:3px 0;font-size:14px}
+.city-ui :is(.agreement-heading,.agreement-alert) p,.city-ui .agreement-result,.city-ui .agreement-help {color:var(--muted)}
+.city-ui .agreement-filters {gap:8px}
+.city-ui .city-client-actions.agreement-filters input {flex:1 1 235px;max-width:none}
+.city-ui .city-client-actions.agreement-filters select {flex:1 1 240px;max-width:320px;font-size:14px}
+.city-ui .agreement-help,.city-ui .agreement-result {margin:0;font-size:13px}
+.city-ui .agreement-totals summary,.city-ui .city-financial-agreement>details>summary {font-weight:550;font-size:14px;cursor:pointer;color:var(--muted);padding-block:7px}
+.city-ui .city-financial-agreement[data-attention] {border-color:color-mix(in srgb,#ed9c23 50%,var(--line))}
+.city-ui .agreement-price {display:grid;justify-items:end;gap:5px}
+.city-ui .agreement-price strong {font-variant-numeric:tabular-nums;font-size:18px}
+.city-ui .agreement-state {display:inline-flex;font-size:12px;font-weight:650;padding:5px 10px;border-radius:8px;color:var(--muted);background:var(--field)}
+.city-ui .agreement-state[data-state=pending] {background:#fff0d6;color:#894305}
+.city-ui .agreement-state[data-state=final] {background:#def6eb;color:#096247}
+.city-ui .agreement-reason {margin-block:12px;background:var(--field);border-color:var(--line)}
+.city-ui .agreement-request {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+.city-ui .agreement-links {gap:8px 18px;font-size:13px;margin:7px 0}
+.city-ui .agreement-links:empty {display:none}
+.city-ui .agreement-links a {display:inline-flex;align-items:center;gap:6px;min-height:36px;font-weight:600;overflow-wrap:anywhere}
+.city-ui .agreement-links a:hover {text-decoration:underline}
+.city-ui .agreement-links svg {flex:none;width:16px}
+.city-ui .city-financial-agreement>details {border-top:1px solid var(--line);padding-top:5px}
+.city-ui .agreement-context {font-size:14px}
+.city-ui .agreement-decision {display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.city-ui .agreement-help summary {cursor:pointer;color:var(--brand)}
+.city-ui .city-entry fieldset.agreement-options {margin:4px 0;padding:4px 0;border:none}
+.city-ui .agreement-options label {display:flex;align-items:center;gap:6px;min-height:44px;font-size:14px;cursor:pointer}
+.city-ui .agreement-options input[type=radio] {flex:none;width:18px;height:18px;accent-color:var(--brand)}
+.city-ui .city-financial .city-financial-agreement {margin:0}
+.city-ui .agreement-fixed {padding:12px;border-radius:12px;background:var(--field)}
+.city-ui .agreement-fixed p {margin-block:6px}
+@media (max-width:740px) {
+  .city-ui .city-client-actions.agreement-filters select {max-width:none}
+  .city-ui .city-financial {gap:10px}
+  .city-ui .city-client-actions.agreement-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .city-ui .city-client-actions.agreement-filters :is(input,select) {grid-column:1/-1}
+  .city-ui .agreement-filters button:only-of-type {grid-column:1/-1}
+  .city-ui .agreement-alert .button,.city-ui .agreement-reason .button {flex:1 1 100%;width:100%}
+  .city-ui .agreement-price {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;flex:1 1 100%;gap:8px}
+  .city-ui .agreement-alert>div {flex:1 1 140px}
+  .city-ui .agreement-alert,.city-ui .agreement-reason {padding:12px}
+  .city-ui .agreement-links {gap:2px 14px}
+  .city-ui .agreement-links a {min-height:42px}
+}

@@ -74,7 +74,16 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
   <Link href="/home" className="identity" onClick={()=>menu.current?.close()}><CityMark/><b>CITY</b></Link>
   <div className="sidebar-nav">{Object.entries(groups).map(([group,title])=><nav key={group} aria-label={title}>
    <div className="nav-heading">{title}</div>
-   {navigation.filter(m=>m.group===group).map(m=><Link key={m.slug} onClick={()=>menu.current?.close()} href={'/'+m.slug} aria-current={active===m.slug?'page':undefined} className={'nav-link'+(active===m.slug?' selected':'')}><CitySymbol name={icons[m.slug]}/>{label(m)} {badges[m.slug]>0&&<b className="badge badge-red">{badges[m.slug]}</b>}</Link>)}
+   {navigation.filter(m=>m.group===group).map(m=>m.slug==='projects'&&badges.projects>0?
+     <div key={m.slug} className={'agreement-nav'+(active==='projects'?' selected':'')}>
+       <Link className={'nav-link'+(active==='projects'?' selected':'')} aria-current={active==='projects'?'page':undefined}
+         onClick={()=>menu.current?.close()} href="/projects"><CitySymbol name={icons.projects}/>{label(m)}</Link>
+       <Link className="agreement-badge" title="Προβολή εκκρεμών συμφωνιών" aria-label={'Εκκρεμότητες συμφωνιών · '+badges.projects}
+         href="/projects?agreements=pending" onClick={()=>{menu.current?.close();window.dispatchEvent(new Event('city-agreement-pending'))}}>
+         <b className="badge badge-red">{badges.projects}</b>
+       </Link>
+     </div>:
+     <Link key={m.slug} onClick={()=>menu.current?.close()} href={'/'+m.slug} aria-current={active===m.slug?'page':undefined} className={'nav-link'+(active===m.slug?' selected':'')}><CitySymbol name={icons[m.slug]}/>{label(m)} {badges[m.slug]>0&&<b className="badge badge-red">{badges[m.slug]}</b>}</Link>)}
   </nav>)}</div>
  </>;
  return <div className={'shell city-ui'+(dark?' theme-dark':'')}>

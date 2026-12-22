@@ -1,3 +1,4 @@
+import {agreementCountSql} from '@/lib/city-agreement-status';
 import {invoiceTasks} from '@/lib/city-invoice-tasks';
 import { NextResponse, type NextRequest } from 'next/server';
 import { withCityTenant, CityAccessError } from '@/lib/city-tenant';
@@ -51,7 +52,7 @@ async function handle(req: NextRequest, write: boolean) {
  ) docs WHERE day::date BETWEEN (now() AT TIME ZONE 'Europe/Athens')::date-6 AND (now() AT TIME ZONE 'Europe/Athens')::date) AS invoices,
  (SELECT count(*)::int FROM city_crm.financial_bank_submissions WHERE organization_id=$1 AND state='pending') AS "bank-transfers",
  (SELECT count(*)::int FROM city_crm.proposals p WHERE organization_id=$1 AND state IN ('accepted','rejected') AND resolved_at>now()-interval '90 days' AND NOT EXISTS(SELECT 1 FROM city_crm.notice_reads WHERE organization_id=$1 AND recipient=$2 AND notice='proposal:'||p.id)) AS proposals,
- (SELECT count(*)::int FROM city_crm.financial_agreements a JOIN city_crm.proposals p ON p.organization_id=a.organization_id AND p.agreement_id=a.id WHERE a.organization_id=$1 AND (a.finalized_at IS NULL OR EXISTS (SELECT 1 FROM city_crm.office_events e WHERE e.organization_id=$1 AND e.kind='settlement' AND e.target=a.id AND e.state='pending')) AND NOT EXISTS(SELECT 1 FROM city_crm.office_events e WHERE e.organization_id=$1 AND kind='archive' AND target=a.id AND state='hidden')) AS projects`,
+ (${agreementCountSql}) AS projects`,
               [org, user],
             )
           ).rows[0],

@@ -1251,11 +1251,27 @@ try {
     const agreement=(await workspace()).agreements.find(a=>a.source_offer===offer.id);
     assert.ok(agreement.finalized_at);
     assert.equal(agreement.settlement,'Custom');
+    const {agreementCountSql}=await import('../lib/city-agreement-status.ts');
+    const badge=async(actor=user)=>(await inContext(db=>db.query(agreementCountSql,[org]),actor)).rows[0].count;
+    const queue=(view,query='',client=null,offset=0,focus=null)=>inContext(
+      db=>readFinancialWorkspace(db,org,client,offset,{view,query,focus}));
+    const initial=await queue('pending');
+    assert.equal(initial.matches,await badge());
+    assert.equal(initial.matches,initial.counts.pending);
+    assert.equal(await badge(salesperson),0);
+    assert.equal(agreement.attention,'settlement');
+    assert.deepEqual(agreement.original_plan,agreement.draft_plan);
+    assert.ok((await queue('settlement')).agreements.some(a=>a.id===agreement.id));
+    assert.ok(!(await queue('final')).agreements.some(a=>a.id===agreement.id));
     assert.deepEqual(agreement.draft_plan.map(row=>row.amountCents),['148800','223200']);
     const save={...form,id:agreement.id,version:agreement.version,intent:'finalize',amount:'3720',vat:'720',
       vatIncluded:true,installments:[],noEmail:true};
     await assert.rejects(act(save),/διακανονισμού/);
+    assert.equal(await badge(),initial.matches);
     await act({...save,resolution:'fallback'});
+    assert.equal(await badge(),initial.matches-1);
+    assert.equal((await queue('pending')).matches,initial.matches-1);
+    assert.equal((await queue('final','',created,0,agreement.id)).agreements[0].id,agreement.id);
     const installments=(await workspace()).receivables.filter(r=>r.agreement_id===agreement.id);
     assert.equal(installments.length,2);
     assert.equal(installments.filter(r=>r.request_id).length,1);
@@ -1379,6 +1395,43 @@ try {
     assert.equal((await page()).total,0);
     assert.equal((await page('')).leads[0].status,'qualified');
     console.log('PASS lead notes, active queue, Athens contact dates, return once, timer alerts, cancellation and conversion');
+  }
+  {
+    const {agreementCountSql}=await import('../lib/city-agreement-status.ts');
+    const badge=async()=>(await inContext(db=>db.query(agreementCountSql,[org]))).rows[0].count;
+    const start=await badge();
+    const prefix=randomUUID();
+    const queue=(view,offset=0,focus=null,q=prefix)=>inContext(db=>readFinancialWorkspace(db,org,created,offset,{view,focus,query:q}));
+    const save={...form,title:prefix+' older',intent:'draft'};
+    const old=await act(save);
+    assert.equal(await badge(),start);
+    // A legacy draft may have several proposal links. Each agreement counts just once.
+    await owner.query(`INSERT INTO city_crm.proposals
+      (organization_id,series,revision,client_id,title,description,items,amount_cents,vat_cents,expires_on,author,state,resolved_at,agreement_id)
+      SELECT $1,gen_random_uuid(),1,$2,'Test','','[]',300000,0,current_date,$3,'accepted',now(),$4 FROM generate_series(1,2)`,
+      [org,created,user,old.id]);
+    assert.equal(await badge(),start+1);
+    for(let i=0;i<21;i++)await act({...save,title:prefix+' draft '+i});
+    const first=await queue('current'),second=await queue('current',20);
+    assert.equal(first.matches,22);
+    assert.equal(first.agreements[0].id,old.id);
+    assert.equal(first.agreements[0].attention,'proposal');
+    assert.equal(new Set([...first.agreements,...second.agreements].map(a=>a.id)).size,22);
+    assert.equal((await queue('pending')).matches,1);
+    assert.equal((await queue('current',0,null,prefix+' DRAFT 0')).matches,1);
+    assert.equal((await queue('current',0,second.agreements[1].id)).agreements[0].id,second.agreements[1].id);
+    await inContext(db=>db.query(`INSERT INTO city_crm.office_events(organization_id,kind,target,state)
+      VALUES($1,'archive',$2,'hidden')`,[org,old.id]));
+    assert.equal((await queue('archive')).agreements[0].id,old.id);
+    assert.equal((await queue('pending')).matches,0);
+    assert.equal(await badge(),start);
+    await inContext(db=>db.query("UPDATE city_crm.office_events SET state='visible' WHERE organization_id=$1 AND kind='archive' AND target=$2",[org,old.id]));
+    assert.equal(await badge(),start+1);
+    await act({...save,id:old.id,version:old.version,intent:'finalize',noEmail:true});
+    assert.equal(await badge(),start);
+    assert.equal((await queue('pending')).matches,0);
+    assert.equal((await queue('final')).matches,1);
+    console.log('PASS agreement badge, unique pending rows, older drafts, pagination, archive, search, focus and finalization');
   }
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }

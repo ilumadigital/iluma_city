@@ -1,4 +1,6 @@
 import 'server-only';
+import { agreementStatusSql } from './city-agreement-status';
+import type { AgreementCounts, AgreementView } from './city-financial-types';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { FinancialAction } from './city-financial-actions';
@@ -53,28 +55,51 @@ const fromReceivables = `
   LEFT JOIN city_crm.financial_payment_requests q
     ON q.organization_id=r.organization_id AND q.receivable_id=r.id`;
 
-export async function readFinancialWorkspace(db: PoolClient, org: string, clientId: string | null, offset: number) {
+export async function readFinancialWorkspace(db: PoolClient, org: string, clientId: string | null, offset: number,
+  filters: {view?:AgreementView|null;query?:string;focus?:string|null} = {}) {
   // Read the entire view from one PostgreSQL snapshot. Cast money to strings for lossless JSON.
   const pageSize = 20;
   const { rows: [view] } = await db.query<{
-    agreements: FinancialAgreement[];
+    agreements: FinancialAgreement[]; counts: AgreementCounts; matches: number;
     receivables: Array<Omit<FinancialReceivable,'payment_url'> & {link_nonce:string|null}>;
     payments: FinancialPayment[]; totals: FinancialTotals[];
   }>(`
     WITH live AS MATERIALIZED (${liveAllocations}),
+    statuses AS (${agreementStatusSql}),
+    scoped AS MATERIALIZED (
+      SELECT s.*,a.created_at,a.finalized_at IS NULL AND s.settlement IS NULL AS draft,
+        a.finalized_at IS NOT NULL AND s.settlement IS NULL AS complete,
+        ($6='' OR position(lower($6) IN lower(concat_ws(' ',c.name,a.title,a.offer_reference,a.category)))>0) AS matched
+      FROM statuses s JOIN city_crm.financial_agreements a ON a.organization_id=$1 AND a.id=s.id
+      JOIN city_crm.clients c ON c.organization_id=a.organization_id AND c.id=a.client_id
+      WHERE ($2::uuid IS NULL OR a.client_id=$2)
+    ),
+    filtered AS (
+      SELECT s.*,s.id=$7::uuid AS focused FROM scoped s
+      WHERE matched AND CASE
+        WHEN $5::text IS NULL THEN true
+        WHEN $5='archive' THEN archived
+        WHEN $5='pending' THEN attention IS NOT NULL
+        WHEN $5='settlement' THEN attention='settlement'
+        WHEN $5='draft' THEN draft AND NOT archived
+        WHEN $5='final' THEN complete AND NOT archived
+        ELSE NOT archived END
+    ),
+    selected AS (
+      SELECT *,row_number() OVER (ORDER BY focused DESC NULLS LAST,
+        (attention IS NOT NULL) DESC,created_at DESC,id DESC) AS position_in_list
+      FROM filtered ORDER BY position_in_list LIMIT $3 OFFSET $4
+    ),
     agreement_page AS (
-      SELECT ${agreementFields},a.created_at,c.phone,
-        (SELECT id FROM city_crm.proposals WHERE organization_id=$1 AND agreement_id=a.id LIMIT 1) AS source_offer,
+      SELECT ${agreementFields},a.created_at,c.phone,s.source_offer,s.settlement,s.archived,s.attention,s.position_in_list,
+        CASE WHEN s.settlement IS NOT NULL THEN (SELECT acceptance->'plan' FROM city_crm.proposals
+          WHERE organization_id=$1 AND id=s.source_offer) END AS original_plan,
         (SELECT w.title FROM city_crm.project_agreements j JOIN city_crm.work_items w ON w.organization_id=j.organization_id AND w.id=j.card_id WHERE j.organization_id=$1 AND j.agreement_id=a.id AND j.released_at IS NULL) AS project,
-        (SELECT detail FROM city_crm.office_events WHERE organization_id=$1 AND kind='settlement' AND target=a.id AND state='pending') AS settlement,
-        EXISTS(SELECT 1 FROM city_crm.office_events WHERE organization_id=$1 AND kind='archive' AND target=a.id AND state='hidden') AS archived,
         COALESCE((SELECT sum(a2.amount_cents) FROM live a2
           JOIN city_crm.financial_receivables r ON r.organization_id=a2.organization_id AND r.id=a2.receivable_id
           WHERE r.agreement_id=a.id),0)::text AS paid_cents
-      FROM city_crm.financial_agreements a
+      FROM selected s JOIN city_crm.financial_agreements a ON a.organization_id=$1 AND a.id=s.id
       JOIN city_crm.clients c ON c.organization_id=a.organization_id AND c.id=a.client_id
-      WHERE a.organization_id=$1 AND ($2::uuid IS NULL OR a.client_id=$2)
-      ORDER BY a.created_at DESC,a.id DESC LIMIT $3 OFFSET $4
     ),
     installments AS (
       SELECT ${receivableFields},
@@ -120,11 +145,19 @@ export async function readFinancialWorkspace(db: PoolClient, org: string, client
       FROM contract_totals FULL OUTER JOIN receipt_totals USING (currency)
     )
     SELECT
-      COALESCE((SELECT jsonb_agg(a ORDER BY a.created_at DESC,a.id DESC) FROM agreement_page a),'[]') AS agreements,
+      (SELECT jsonb_build_object(
+        'current',count(*) FILTER(WHERE NOT archived),
+        'pending',count(*) FILTER(WHERE attention IS NOT NULL),
+        'settlement',count(*) FILTER(WHERE attention='settlement'),
+        'draft',count(*) FILTER(WHERE draft AND NOT archived),
+        'final',count(*) FILTER(WHERE complete AND NOT archived),
+        'archive',count(*) FILTER(WHERE archived)) FROM scoped) AS counts,
+      (SELECT count(*)::int FROM filtered) AS matches,
+      COALESCE((SELECT jsonb_agg(to_jsonb(a)-'position_in_list' ORDER BY a.position_in_list) FROM agreement_page a),'[]') AS agreements,
       COALESCE((SELECT jsonb_agg(r ORDER BY r.ordinal) FROM installments r),'[]') AS receivables,
       COALESCE((SELECT jsonb_agg(p ORDER BY p.created_at DESC,p.id DESC) FROM payments p),'[]') AS payments,
       COALESCE((SELECT jsonb_agg(t ORDER BY t.currency) FROM totals t),'[]') AS totals
-    `, [org,clientId,pageSize+1,offset]);
+    `, [org,clientId,pageSize+1,offset,filters.view??null,filters.query??'',filters.focus??null]);
   const agreements = view.agreements.slice(0,pageSize);
   const showing = new Set(agreements.map(agreement => agreement.id));
   return {
@@ -255,9 +288,13 @@ async function saveAgreement(context: Context, action: Extract<FinancialAction, 
     if(action.intent==='finalize'&&pending){
       if(before){input.agreedOn=before.agreed_on;input.startsOn=before.starts_on??before.agreed_on}
       if(!action.resolution)throw new CityAccessError(409,'Επίλεξε απόφαση διακανονισμού.');
-      const offer=(await db.query('SELECT acceptance,amount_cents,vat_cents FROM city_crm.proposals WHERE organization_id=$1 AND agreement_id=$2',[org,action.id])).rows[0];
+      const offer=(await db.query('SELECT acceptance,amount_cents,vat_cents FROM city_crm.proposals WHERE organization_id=$1 AND agreement_id=$2 ORDER BY resolved_at DESC,id LIMIT 1',[org,action.id])).rows[0];
       if(!offer||input.totalCents!==String(offer.amount_cents)||input.vatCents!==String(offer.vat_cents)||input.currency!=='EUR')throw new CityAccessError(409,'Διατήρησε τα ποσά της προσφοράς.');
-      if(action.resolution==='fallback')input.draftPlan=offer.acceptance.plan;
+      if(action.resolution==='fallback'){
+        if(!Array.isArray(offer.acceptance?.plan)||!offer.acceptance.plan.length)
+          throw new CityAccessError(409,'Λείπει το αρχικό πλάνο του πελάτη. Έλεγξε την προσφορά.');
+        input.draftPlan=offer.acceptance.plan;
+      }
       await db.query("UPDATE city_crm.office_events SET state=$3,actor=current_setting('app.city_user_id') WHERE organization_id=$1 AND kind='settlement' AND target=$2",[org,action.id,action.resolution]);
     }
   }

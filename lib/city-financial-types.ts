@@ -1,6 +1,12 @@
 import type { FinancialCurrency, FinancialInstallmentDraft, FinancialMethod } from './city-financial-fields';
 
+export const agreementViews = ['current', 'pending', 'settlement', 'draft', 'final', 'archive'] as const;
+export type AgreementView = (typeof agreementViews)[number];
+export type AgreementCounts = Record<AgreementView, number>;
+
 export type FinancialAgreement = {
+  attention?: 'proposal' | 'settlement' | null;
+  original_plan?: FinancialInstallmentDraft[] | null;
   contract_url?:string;source_offer?:string;project?:string;settlement?:string;archived?:boolean;phone?:string;
   id: string;
   client_id: string;
@@ -72,6 +78,8 @@ export type FinancialTotals = {
 
 export type FinancialWorkspace = {
   agreements: FinancialAgreement[];
+  counts: AgreementCounts;
+  matches: number;
   receivables: FinancialReceivable[];
   payments: FinancialPayment[];
   totals: FinancialTotals[];
