@@ -1,10 +1,13 @@
 'use client';
 import {legalName,splitIdentity} from '@/lib/city-identity';
+import Link from 'next/link';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { normalizeVat, viesCountries, type RegistryLookup, type VatLookupResult } from '@/lib/city-vat-fields';
 
-export type Reply = RegistryLookup & { canImport?:boolean; cached: boolean; requestedAt: string; approvalId: string | null };
+export type ClientMatch = {id:string;name:string;trade_name?:string;city?:string;phone?:string;email?:string};
+export type Reply = RegistryLookup & { existing?:ClientMatch; archived?:boolean; manualAvailable?:boolean; canImport?:boolean; cached: boolean; requestedAt: string; approvalId: string | null };
+const manualMessage='Δεν βρέθηκε εγγραφή στο ΓΕΜΗ ούτε ενεργή εγγραφή στο VIES. Μπορείς να καταχωρίσεις τα στοιχεία χειροκίνητα.';
 const regions = new Intl.DisplayNames('el', { type: 'region' });
 export const resultLabel = {
   valid: 'Ενεργό για ενδοκοινοτικές συναλλαγές',
@@ -62,7 +65,7 @@ export function CityVatLookup({ initialCountry, initialVat, onClose, onImported 
     try {
       const response = await fetch('/api/city/clients/vat-lookup', {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({...identity,action:source})
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({...identity,action:source,mode:'search'})
       });
       if (!response.ok) {
         setError('Η αναζήτηση δεν ολοκληρώθηκε.');
@@ -122,10 +125,16 @@ export function CityVatLookup({ initialCountry, initialVat, onClose, onImported 
     {reply && <>
       <h4>{reply.source==='gemi'?'ΓΕΜΗ Open Data':'VIES'}</h4>
       {reply.cached&&<small>Αποθηκευμένο αποτέλεσμα · {new Date(reply.requestedAt).toLocaleString('el-GR')}</small>}
-      <p role="status">{resultLabel[reply.result.status]}</p>
+      <p role="status">{reply.manualAvailable?manualMessage:resultLabel[reply.result.status]}</p>
       <p>ΑΦΜ {reply.identity.country}{reply.identity.vat}</p>
+      {reply.existing&&<ExistingCard client={reply.existing}/>}
+      {reply.archived&&<p>Το ΑΦΜ ανήκει σε αρχειοθετημένο πελάτη.</p>}
+      {reply.manualAvailable&&<ManualCreate reply={reply} onSaved={client=>{
+        setReply({...reply,existing:client,manualAvailable:false});
+        onImported('Ο πελάτης καταχωρίστηκε χειροκίνητα.');
+      }}/>}
       <CityRegistryDetails result={reply.result} />
-      {reply.canImport!==false && reply.approvalId && <form onSubmit={importApproved}>
+      {!reply.archived && reply.canImport!==false && reply.approvalId && <form onSubmit={importApproved}>
         <p>Η εισαγωγή δημιουργεί πελάτη ή συμπληρώνει κενά στοιχεία του υπάρχοντος πελάτη με το ίδιο ΑΦΜ.</p>
         {!reply.result.name && <label>Επωνυμία
           <input required value={name} onChange={event => setName(event.target.value)} maxLength={200} disabled={busy} />
@@ -149,34 +158,96 @@ export function CityVatPage(){
  </div></section>;
 }
 
-export type Approval={country:string;vat:string;source:'gemi'|'vies';approvalId:string};
+export type Approval={country:string;vat:string} & ({source:'gemi'|'vies';approvalId:string}|{source:'manual'});
+export type ExistingMatch = {client:ClientMatch;identity:{country:string;vat:string}};
+
+function ExistingCard({client}:{client:ClientMatch}){
+ return <div className="vat-notice">
+   <strong>Υπάρχων πελάτης · {client.name}</strong>
+   <Link href={'/clients/'+client.id} target="_blank" rel="noopener noreferrer">Άνοιγμα καρτέλας ↗</Link>
+ </div>;
+}
+
+export function ManualAddress(){
+ return <label>Διεύθυνση τιμολόγησης<input name="billing_address" maxLength={300} autoComplete="off"/></label>;
+}
+
+export function ManualClientFields({lead}:{lead?:{company_name:string;city?:string|null;phone?:string|null;website_details?:Record<string,unknown>|null}}){
+ return <>
+   <div className="identity-fields">
+     <label>Επωνυμία ή ονοματεπώνυμο *<input name="name" required pattern=".*\S.*" maxLength={200} defaultValue={lead?.company_name}/></label>
+     <label>Διακριτικός τίτλος<input name="trade_name" maxLength={500}/></label>
+     <label>Πόλη<input name="city" maxLength={120} defaultValue={lead?.city||''}/></label>
+     <label>Τηλέφωνο<input name="phone" type="tel" maxLength={60} defaultValue={lead?.phone||''}/></label>
+     <label>Email<input name="email" type="email" maxLength={254} defaultValue={String(lead?.website_details?.email||'')}/></label>
+     <ManualAddress/>
+   </div>
+   <small>Το ΑΦΜ θα αποθηκευτεί με ένδειξη «Χειροκίνητη καταχώριση».</small>
+ </>;
+}
+
+function ManualCreate({reply,onSaved}:{reply:Reply;onSaved:(client:ClientMatch)=>void}){
+ const [open,setOpen]=useState(false),[busy,lock]=useState(false),[error,fail]=useState('');
+ const key=useRef('');
+ async function save(e:FormEvent<HTMLFormElement>){
+   e.preventDefault();
+   if(busy)return;
+   const {billing_address,...fields}=Object.fromEntries(new FormData(e.currentTarget));
+   lock(true);fail('');
+   try{
+     key.current ||= crypto.randomUUID();
+     const r=await fetch('/api/city/clients',{method:'POST',
+       headers:{'Content-Type':'application/json','Idempotency-Key':key.current},
+       body:JSON.stringify({...fields,registry:{...reply.identity,source:'manual',address:billing_address}})});
+     const data=await r.json();
+     if(!r.ok)throw Error(data.error||'Η αποθήκευση απέτυχε.');
+     onSaved(data);
+   }catch(e){fail(e instanceof Error?e.message:'Η αποθήκευση απέτυχε.')}
+   finally{lock(false)}
+ }
+ return open?<form className="auto-vat" onSubmit={save} onChange={()=>{key.current=''}}>
+   <ManualClientFields/>
+   {error&&<p role="alert">{error}</p>}
+   <button className="button button-green" disabled={busy}>Αποθήκευση πελάτη</button>
+ </form>:<button className="button button-outline" type="button" onClick={()=>setOpen(true)}>Χειροκίνητη καταχώριση</button>;
+}
 // null = incomplete or rejected. undefined = no optional VAT supplied.
-export function AutomaticVat({required=false,disabled,change}:{
+export function AutomaticVat({required=false,disabled,change,onExisting}:{
+ onExisting?:(match:ExistingMatch|null)=>void;
  required?:boolean;disabled:boolean;change:(approval:Approval|null|undefined,details?:VatLookupResult)=>void
 }){
  const [vat,setVat]=useState(''),[country,setCountry]=useState('EL'),[provider,pick]=useState<'gemi'|'vies'>('gemi');
  const [reply,show]=useState<Reply>(),[message,notify]=useState(''),[attempt,retry]=useState(0);
+ const [manual,setManual]=useState(false);
  const callback=useRef(change);
  callback.current=change;
+ const match=useRef(onExisting);
+ match.current=onExisting;
  const source=country==='EL'?provider:'vies';
  function invalidate(value:string){
-  show(undefined);notify('');change(value.trim()||required?null:undefined);
+  setManual(false);show(undefined);notify('');onExisting?.(null);change(value.trim()||required?null:undefined);
  }
  useEffect(()=>{
   if(!vat.trim())return;
   const identity=normalizeVat(country,vat);
   if(!identity){notify(country==='EL'?'Συμπλήρωσε 9 ψηφία.':'Έλεγξε τον αριθμό ΦΠΑ.');return}
   const abort=new AbortController();
-  notify('Έλεγχος στο μητρώο…');
+  notify(country==='EL'?'Έλεγχος πελατολογίου και μητρώων…':'Έλεγχος πελατολογίου και VIES…');
   const timer=setTimeout(async()=>{
    try{
     const response=await fetch('/api/city/clients/vat-lookup',{method:'POST',headers:{'Content-Type':'application/json'},
-     body:JSON.stringify({...identity,action:source}),signal:abort.signal,cache:'no-store'});
+     body:JSON.stringify({...identity,action:source,mode:'entry'}),signal:abort.signal,cache:'no-store'});
     if(!response.ok)throw Error();
     const data:Reply=await response.json();
     if(abort.signal.aborted)return;
-    show(data);notify(resultLabel[data.result.status]);
-    if(data.approvalId)callback.current({...identity,source,approvalId:data.approvalId},data.result);
+    show(data);
+    if(data.archived){notify('Το ΑΦΜ ανήκει σε αρχειοθετημένο πελάτη.');return}
+    if(data.existing){
+      notify('Υπάρχει ήδη καρτέλα με αυτό το ΑΦΜ.');
+      match.current?.({client:data.existing,identity});return;
+    }
+    notify(data.manualAvailable?manualMessage:(data.source==='gemi'?'ΓΕΜΗ · ':'VIES · ')+resultLabel[data.result.status]);
+    if(data.approvalId)callback.current({...identity,source:data.source,approvalId:data.approvalId},data.result);
    }catch{if(!abort.signal.aborted)notify('Δεν ολοκληρώθηκε ο έλεγχος ΑΦΜ.')}
   },500);
   return ()=>{clearTimeout(timer);abort.abort()};
@@ -195,7 +266,11 @@ export function AutomaticVat({required=false,disabled,change}:{
    </select></label>}
   </div>
   <small role="status">{message}</small>
-  {message&&!reply?.approvalId&&message!=='Έλεγχος στο μητρώο…'&&normalizeVat(country,vat)&&
+  {reply?.existing&&<ExistingCard client={reply.existing}/>}
+  {reply?.manualAvailable&&!manual&&<button type="button" disabled={disabled} className="button button-outline" onClick={()=>{
+    setManual(true);change({...reply.identity,source:'manual'});
+  }}>Χειροκίνητη καταχώριση</button>}
+  {message&&!reply?.approvalId&&!reply?.manualAvailable&&!reply?.archived&&!reply?.existing&&!message.startsWith('Έλεγχος πελατολογίου')&&normalizeVat(country,vat)&&
    <button type="button" className="button button-outline" disabled={disabled} onClick={()=>{invalidate(vat);retry(n=>n+1)}}>Νέος έλεγχος</button>}
   {reply?.approvalId&&<CityRegistryDetails result={reply.result}/>}
  </div>;

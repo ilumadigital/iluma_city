@@ -1,9 +1,10 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { vatClient, vatKey } from '@/lib/city-approved-vat';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
-import { canImportRegistry, normalizeVat, type RegistryLookup, type VatIdentity, type VatLookupResult, type VatProvider } from '@/lib/city-vat-fields';
+import { canImportRegistry, normalizeVat, registryMiss, type RegistryLookup, type VatIdentity, type VatLookupResult, type VatProvider } from '@/lib/city-vat-fields';
 import { checkGemi } from '@/lib/city-gemi';
 import { checkVies } from '@/lib/city-vat-providers';
 
@@ -41,7 +42,7 @@ type Stored = { result: RegistryLookup | VatLookupResult | null; request_id: str
 
 async function lookUpRegistry(userId: string, org: string, identity: VatIdentity, source: VatProvider) {
   // Concurrent requests and restarts reuse the reservation before contacting VIES.
-  const hash = createHash('sha256').update(identity.country + ':' + identity.vat).digest('hex');
+  const hash = vatKey(identity);
   const requestId = randomUUID();
   const claim = await withCityTenant(userId, org, 'read', async (db, organizationId) => {
     await db.query("SELECT set_config('app.city_registry','on',true)");
@@ -96,12 +97,22 @@ export async function POST(req: NextRequest) {
     if (!body || !identity || (body.action !== undefined && body.action !== 'vies' && body.action !== 'gemi') || (body.action==='gemi' && identity.country!=='EL'))
       return json({ code: 'INVALID_LOOKUP' }, 400);
     const org = await withCityTenant(userId, req.headers.get('x-city-organization-id'), 'read',
-      async (_db, organizationId, role) => {
+      async (db, organizationId, role) => {
         if (!['owner','admin','sales'].includes(role)) throw new CityAccessError(403, 'Requires CITY owner/admin');
-        return {id:organizationId,canImport:role!=='sales'};
+        const client = body.mode === 'entry' || body.mode === 'search' ? await vatClient(db,organizationId,identity) : null;
+        return {id:organizationId,canImport:role!=='sales',client};
       });
-    const data=await lookUpRegistry(userId, org.id, identity, body.action==='gemi'?'gemi':'vies');
-    return json({...data,canImport:org.canImport});
+    // The standalone registry search can still enrich an existing profile.
+    if (org.client && body.mode === 'entry')
+      return json(org.client.archived ? {archived:true} : {existing:org.client});
+    let data=await lookUpRegistry(userId, org.id, identity, body.action==='gemi'?'gemi':'vies');
+    let manualAvailable=false;
+    if ((body.mode==='entry' || body.mode==='search') && identity.country==='EL' && registryMiss(data)) {
+      data=await lookUpRegistry(userId, org.id, identity, data.source==='gemi'?'vies':'gemi');
+      manualAvailable=!org.client && registryMiss(data);
+    }
+    return json({...data,canImport:org.canImport,manualAvailable,
+      existing:org.client && !org.client.archived ? org.client : undefined,archived:org.client?.archived});
   } catch (error) {
     if (error instanceof CityAccessError && error.status < 500) return json({ code: 'CITY_ACCESS' }, error.status);
     return json({ code: 'LOOKUP_UNAVAILABLE' }, 503);
