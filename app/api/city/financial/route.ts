@@ -45,7 +45,10 @@ export async function GET(req: NextRequest) {
     const query = req.nextUrl.searchParams.get('q')?.trim().slice(0,200) || '';
     const focus = req.nextUrl.searchParams.get('focus');
     const workspace=await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',
-      (db,org) => readFinancialWorkspace(db,org,clientId,Number(offsetText),{view,query,focus:focus?financialId(focus):null}));
+      async (db,org,role) => ({
+        ...await readFinancialWorkspace(db,org,clientId,Number(offsetText),{view,query,focus:focus?financialId(focus):null}),
+        canSendSms: role==='owner'||role==='admin',
+      }));
     return json({...workspace,testPaymentLinkRecipient:testPaymentLinkConfig()?.recipient??null});
   } catch (error) {
     return failure(error);

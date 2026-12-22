@@ -332,7 +332,7 @@ export function CityFinancial({client}:{client?:Customer}) {
             <td data-label="Ποσό">{euro(row.amount_cents,agreement.currency)}</td><td data-label="Υπόλοιπο">{euro(String(remaining(row)),agreement.currency)}</td>
             <td data-label="Κατάσταση">{row.held?'Επισφαλές · εκτός πρόβλεψης':agreementStatus(row)}{row.email_status&&<small>{emailStatus[row.email_status]}</small>}</td>
             <td data-label="Ενέργειες">{client&&!archive&&<details className="installment-actions"><summary>Ενέργειες δόσης</summary><ActionBar>
-              {row.payment_url&&row.request_id&&!row.held&&remaining(row)>BigInt(0)&&<Sms kind="payment" phone={agreement.phone} title={agreement.title+' · '+row.label} link={row.payment_url} id={row.request_id}/>}
+              {data.canSendSms&&row.payment_url&&row.request_id&&!row.held&&remaining(row)>BigInt(0)&&<Sms kind="payment" phone={agreement.phone} title={agreement.title+' · '+row.label} link={row.payment_url} id={row.request_id}/>}
               {row.payment_url&&remaining(row)>BigInt(0)&&<a className="button button-outline" href={row.payment_url} target="_blank" rel="noreferrer">Σύνδεσμος πληρωμής</a>}
               {data.publicLinks&&!row.held&&row.request_id&&remaining(row)>BigInt(0)&&<button type="button" className="button button-outline" disabled={busy}
                 onClick={()=>void save({action:'change_link',clientId:agreement.client_id,receivableId:row.id,

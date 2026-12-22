@@ -1,0 +1,85 @@
+/* Offer actions and message composition share the workspace theme. */
+.city-ui .offer-hint {font-size:13px;color:var(--muted);max-width:84ch;line-height:1.55}
+.city-ui .offer-workspace details[id^="offer-"] {padding:16px 20px; box-shadow:0 2px 6px #15113104}
+.city-ui .offer-workspace details[open][id^="offer-"] {border-color:color-mix(in srgb,var(--brand) 24%,var(--line))}
+.city-ui .offer-row>b {font-size:17px;font-variant-numeric:tabular-nums}
+.city-ui .offer-content {border-top:1px solid var(--line);margin:14px 0;padding-top:16px}
+.city-ui .offer-content p:empty,.city-ui .offer-actions:empty {display:none}
+.city-ui .offer-facts {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:14px 18px;border-radius:14px;background:var(--field);margin-bottom:10px}
+.city-ui .offer-facts>div {display:grid;gap:3px}
+.city-ui .offer-facts small {font-size:12px;color:var(--muted)}
+.city-ui .offer-facts strong,.city-ui .offer-item b {font-weight:620;font-size:14px}
+.city-ui .offer-item {display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding:10px 4px;font-size:14px}
+.city-ui .offer-item b {white-space:nowrap}
+.city-ui .offer-item+.offer-item {border-top:1px solid var(--line)}
+.city-ui .offer-actions,.city-ui .msg-save,.city-ui .msg-footer {display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.city-ui .offer-actions .button {min-height:42px}
+.city-ui .offer-actions.secondary {border-top:1px solid var(--line);margin-top:16px;padding-top:13px}
+.city-ui .offer-actions.secondary>.button:last-child {margin-left:auto}
+.city-ui .msg-launch {display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.city-ui .msg-launch.button-outline {color:var(--brand);background:var(--tint);border-color:transparent}
+.city-ui .office-prefs,.city-ui .msg-box,.city-ui .msg-body {display:grid;align-items:start;gap:18px;min-width:0}
+.city-ui .settings-layout .office-prefs {padding:0;margin:0;border:0;box-shadow:none;background:none;grid-template-columns:minmax(0,1fr)}
+.city-ui .msg-box {border:1px solid var(--line);border-radius:20px;padding:clamp(16px,2.2vw,26px);background:var(--surface);grid-template-columns:minmax(0,1fr)}
+.city-ui .msg-title {display:flex;align-items:center;gap:14px;min-width:0}
+.city-ui .msg-title>span:first-child {display:grid;place-items:center;flex:none;width:42px;height:42px;background:var(--soft);color:var(--brand);border-radius:14px}
+.city-ui .msg-title>span svg {width:22px;height:22px}
+.city-ui .msg-title>div {flex:1;min-width:0;overflow-wrap:anywhere}
+.city-ui .msg-title :is(h2,h3) {font-size:19px;letter-spacing:-.03em;line-height:1.28;margin:0 0 3px;padding:0;border:0;text-align:left;color:var(--text);font-weight:680}
+.city-ui :is(.msg-dialog,.office-prefs) small {display:block;font-size:13px;font-weight:450;line-height:1.48;color:var(--muted)}
+.city-ui :is(.msg-dialog,.office-prefs) label {display:grid;gap:7px;line-height:1.45;font-weight:600;font-size:14px;color:var(--text);margin:0;min-width:0}
+.city-ui :is(.msg-dialog,.office-prefs) :is(input:not([type=checkbox]),textarea) {width:100%;border:1px solid var(--edge);background:var(--field);color:var(--text);border-radius:12px;padding:12px 14px;min-height:46px;font:inherit;font-size:15px;line-height:1.5;font-weight:450;resize:vertical;min-width:0;margin:0}
+.city-ui :is(.msg-dialog,.office-prefs) :is(input,textarea):focus-visible {outline:3px solid var(--soft);border-color:var(--brand)}
+.city-ui .msg-switch {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
+.city-ui .msg-switch label {display:flex;align-items:center;gap:11px;cursor:pointer;min-height:44px}
+.city-ui .msg-switch input[type=checkbox] {appearance:none;display:block;flex:none;height:26px;min-height:26px;width:45px;padding:3px;margin:0;background:var(--edge);border:0;border-radius:20px;cursor:pointer}
+.city-ui .msg-switch input:before {content:'';display:block;width:20px;height:20px;background:white;border-radius:50%;box-shadow:0 1px 5px #0f172a25}
+.city-ui .msg-switch input[type=checkbox]:checked {background:var(--brand)}
+.city-ui .msg-switch input:checked:before {transform:translateX(19px)}
+.city-ui .msg-pill {font-size:12px;font-weight:650;padding:5px 10px;background:var(--field);color:var(--muted);border-radius:20px}
+.city-ui .msg-pill[data-ok=true],.city-ui .msg-delivery[data-ok=true] {background:color-mix(in srgb,#1ab680 12%,var(--surface));color:color-mix(in srgb,#009060 75%,var(--text))}
+.city-ui .msg-save {justify-content:flex-end;font-size:14px;color:var(--muted)}
+.city-ui .msg-save span {margin-right:auto}
+html:has(dialog.msg-dialog[open]) {overflow:hidden}
+.city-ui dialog.msg-dialog {--pad:24px;width:min(520px,calc(100% - 32px));max-width:100%;max-height:calc(100dvh - 40px);margin:auto;border:1px solid var(--line);border-radius:24px;box-shadow:0 24px 88px #0f143737;overflow:hidden;padding:0;background:var(--surface);color:var(--text);text-align:left;font-size:14px}
+.city-ui dialog.msg-dialog[open] {display:flex;flex-direction:column}
+.city-ui dialog.msg-dialog[data-mail=true] {width:min(720px,calc(100% - 32px))}
+.msg-dialog::backdrop {background:#11143160;backdrop-filter:blur(5px)}
+.city-ui .msg-dialog .msg-title {padding:20px var(--pad);border-bottom:1px solid var(--line)}
+.city-ui .msg-dialog .msg-title button {display:grid;place-items:center;flex:none;color:var(--muted);background:var(--field);border:0;border-radius:50%;font:22px/1 system-ui;width:40px;height:40px;cursor:pointer}
+.city-ui .msg-dialog .msg-body {min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:22px var(--pad);gap:15px;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}
+.city-ui .msg-dialog .msg-footer {border-top:1px solid var(--line);justify-content:flex-end;padding:16px var(--pad)}
+.city-ui .msg-dialog .msg-footer .button {min-height:44px}
+.city-ui .msg-dialog iframe {width:100%;height:clamp(250px,51dvh,620px);border:1px solid var(--line);border-radius:14px;background:#fff}
+.city-ui .msg-preview,.city-ui .msg-delivery,.city-ui .msg-note {padding:16px 18px;background:var(--field);border-radius:15px;font-size:14px;line-height:1.48}
+.city-ui .msg-delivery {display:grid;gap:4px}
+.city-ui .msg-preview>div:first-child {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.city-ui .msg-preview .msg-bubble {white-space:pre-wrap;overflow-wrap:anywhere;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:17px 17px 17px 4px;margin:10px 0;color:var(--text)}
+.city-ui .msg-preview .msg-pill {background:var(--surface)}
+.city-ui .msg-preview .msg-pill[data-ok=false] {color:color-mix(in srgb,#d7800d 72%,var(--text))}
+.city-ui .msg-suggest {font-size:13px;font-weight:600;background:none;padding:6px 0 0;color:var(--brand);text-align:left;border:0;min-height:44px;cursor:pointer}
+.city-ui .msg-dialog [role=alert] {color:color-mix(in srgb,#e03242 80%,var(--text))}
+@media (prefers-reduced-motion:no-preference) {
+ .city-ui .msg-switch input:before {transition:transform .18s ease-out}
+ dialog.msg-dialog[open] {animation:msg-pop .19s ease-out}
+ @keyframes msg-pop {from {transform:translateY(12px);opacity:.2}}
+}
+@media (max-width:720px),(pointer:coarse) {
+ .city-ui :is(.msg-dialog,.office-prefs) :is(input:not([type=checkbox]),textarea) {font-size:16px}
+}
+@media (max-width:620px) {
+ .city-ui .offer-workspace details[id^="offer-"] {padding:14px}
+ .city-ui .offer-facts {padding:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .city-ui .offer-facts>div:first-child {grid-column:1/-1}
+ .city-ui .offer-actions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr))}
+ .city-ui .offer-actions.secondary>.button:last-child {margin:0}
+ .city-ui .offer-actions .button {padding-inline:7px;font-size:13px;min-height:44px;height:100%}
+ .city-ui .office-prefs .msg-title {flex-wrap:wrap;gap:10px}
+ .city-ui .office-prefs .msg-title>div {flex-basis:125px}
+ .city-ui .office-prefs :is(.msg-save,.msg-switch) .button {width:100%}
+ .city-ui dialog.msg-dialog[open] {--pad:17px;width:100%;margin:auto 0 0;max-height:calc(100dvh - max(14px,env(safe-area-inset-top)));border-radius:23px 23px 0 0}
+ .city-ui .msg-dialog .msg-title {padding-block:14px;gap:10px}
+ .city-ui .msg-dialog .msg-title h2 {font-size:17px}
+ .city-ui .msg-dialog .msg-footer {display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.3fr);padding-bottom:max(16px,env(safe-area-inset-bottom))}
+ .city-ui .msg-dialog .msg-footer .button {font-size:14px;padding-inline:6px;min-width:0;white-space:normal}
+}

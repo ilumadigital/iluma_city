@@ -36,15 +36,17 @@ def write_atomic(path, data):
             temp.unlink(missing_ok=True)
 
 
-def provision():
+def provision(bulker=False):
     path = PRIVATE / '.env.city-settings'
     require(not path.is_symlink() and path.stat().st_uid == 0 and
             stat.S_IMODE(path.stat().st_mode) == 0o600, 'Invalid CITY settings permissions')
     secret = sys.stdin.buffer.read(257).strip()
-    require(re.fullmatch(rb'0x[0-9a-zA-Z_-]{20,128}', secret), 'Missing or invalid production Turnstile secret')
+    name = b'CITY_BULKER_AUTH_KEY' if bulker else b'CITY_TURNSTILE_SECRET'
+    rule = rb'[0-9a-zA-Z_-]{20,128}' if bulker else rb'0x[0-9a-zA-Z_-]{20,128}'
+    require(re.fullmatch(rule, secret), 'Missing or invalid production credential')
     existing = path.read_bytes()
-    cleaned = re.sub(rb'(?m)^CITY_TURNSTILE_SECRET=.*\n?', b'', existing)
-    updated = cleaned.rstrip(b'\n') + b'\nCITY_TURNSTILE_SECRET=' + secret + b'\n'
+    cleaned = re.sub(rb'(?m)^' + name + rb'=.*\n?', b'', existing)
+    updated = cleaned.rstrip(b'\n') + b'\n' + name + b'=' + secret + b'\n'
     if updated != existing:
         write_atomic(path, updated)
 
@@ -196,8 +198,10 @@ if __name__ == '__main__':
     os.umask(0o077)
     if sys.argv[1:] == ['provision']:
         provision()
+    elif sys.argv[1:] == ['provision-bulker']:
+        provision(bulker=True)
     elif sys.argv[1:] == ['release']:
         release()
         print('CITY gate, Turnstile, private API and PWA routes verified')
     else:
-        raise SystemExit('Expected provision or release')
+        raise SystemExit('Expected provision, provision-bulker or release')
