@@ -38,9 +38,9 @@ export async function listWork(
   LEFT JOIN city_crm.clients c ON c.organization_id=w.organization_id AND c.id=w.client_id AND c.deleted_at IS NULL
   LEFT JOIN city_crm.leads l ON l.organization_id=w.organization_id AND l.id=w.lead_id AND l.deleted_at IS NULL
   WHERE w.organization_id=$1 AND w.archived=$3 AND (w.kind=$2 OR
-    ($2='home' AND w.kind IN ('calendar','callbacks','to-do') AND
+    ($2='home' AND w.kind IN ('calendar','to-do') AND
      (w.due_at::date<=(now() AT TIME ZONE 'Europe/Athens')::date OR w.priority=1))
-    OR ($2='calendar' AND w.kind IN ('callbacks','to-do') AND w.due_at IS NOT NULL))
+    OR ($2='calendar' AND w.kind IN ('to-do') AND w.due_at IS NOT NULL))
   ORDER BY w.lane_position NULLS LAST,w.due_at NULLS LAST,w.priority,w.changed_at DESC,w.id`,
     [org, mode, archive],
   );
@@ -73,7 +73,7 @@ export async function saveWork(db: PoolClient, org: string, raw: Record<string, 
     raw.version < 0
   )
     throw new CityAccessError(400, 'Έλεγξε την προτεραιότητα ή την έκδοση.');
-  const date = financialText(raw.due_at, 16, 'Ημερομηνία', ['calendar', 'callbacks'].includes(raw.kind));
+  const date = financialText(raw.due_at, 16, 'Ημερομηνία', raw.kind==='calendar');
   if (date) {
     if (!/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d$/.test(date))
       throw new CityAccessError(400, 'Έλεγξε την ώρα.');

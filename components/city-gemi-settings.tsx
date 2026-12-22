@@ -1,4 +1,5 @@
 'use client';
+import {useLiveVersion} from './city-live';
 import { useEffect, useState, type FormEvent } from 'react';
 const path='/api/city/settings/gemi';
 const errors:Record<string,string>={
@@ -16,7 +17,8 @@ export function CityGemiSettings(){
     if(!response.ok) throw Error('Οι ρυθμίσεις ΓΕΜΗ δεν είναι διαθέσιμες.');
     setStatus(await response.json());
   }
-  useEffect(()=>{void load().catch(()=>setError('Οι ρυθμίσεις ΓΕΜΗ δεν είναι διαθέσιμες.'));},[]);
+  const liveRevision=useLiveVersion('settings');
+  useEffect(()=>{void load().catch(()=>setError('Οι ρυθμίσεις ΓΕΜΗ δεν είναι διαθέσιμες.'));},[liveRevision]);
   async function run(method:'PUT'|'POST'){
     if(busy)return;
     setBusy(true);setError('');setNotice('');

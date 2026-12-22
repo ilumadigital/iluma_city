@@ -1,4 +1,5 @@
 'use client';
+import {useLiveVersion} from './city-live';
 
 import {campaignParts} from '@/lib/city-recurring-fields';
 import Link from 'next/link';
@@ -51,11 +52,12 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
   const retry=useRef<string|null>(null);
+  const liveRevision=useLiveVersion('subscriptions payments agreements clients');
   useEffect(()=>{
     const controller=new AbortController();
     const params=new URLSearchParams({mode,filter,offset:String(offset)});
     if (client) params.set('client',client.id);
-    setPage(null);setError('');
+    setError('');
     void fetch(path+'?'+params,{cache:'no-store',signal:controller.signal})
       .then(async response=>{
         const result=await response.json();
@@ -64,7 +66,7 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
       })
       .catch(issue=>{if (!controller.signal.aborted) setError(issue.message);});
     return ()=>controller.abort();
-  },[mode,filter,offset,refresh,client?.id]);
+  },[liveRevision,mode,filter,offset,refresh,client?.id]);
 
   async function save(values:Record<string,unknown>,message:string) {
     if (busy) return false;

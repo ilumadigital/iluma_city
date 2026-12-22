@@ -44,6 +44,7 @@ async function lookUpRegistry(userId: string, org: string, identity: VatIdentity
   const hash = createHash('sha256').update(identity.country + ':' + identity.vat).digest('hex');
   const requestId = randomUUID();
   const claim = await withCityTenant(userId, org, 'read', async (db, organizationId) => {
+    await db.query("SELECT set_config('app.city_registry','on',true)");
     const reserved = await db.query<{ requested_at: Date }>(
       'INSERT INTO city_crm.client_vat_checks (organization_id,provider,subject_key,request_id) ' +
       'VALUES ($1,$2,$3,$4) ON CONFLICT (organization_id,provider,subject_key) DO UPDATE ' +
@@ -73,6 +74,7 @@ async function lookUpRegistry(userId: string, org: string, identity: VatIdentity
   }
   const lookup = { identity, source, result: source==='gemi' ? await checkGemi({userId,org},identity) : await checkVies(identity) };
   await withCityTenant(userId, org, 'read', async (db, organizationId) => {
+    await db.query("SELECT set_config('app.city_registry','on',true)");
     await db.query('UPDATE city_crm.client_vat_checks SET result=$5::jsonb ' +
       'WHERE organization_id=$1 AND provider=$2 AND subject_key=$3 AND request_id=$4',
     [organizationId, source, hash, requestId, JSON.stringify(lookup)]);
@@ -95,10 +97,11 @@ export async function POST(req: NextRequest) {
       return json({ code: 'INVALID_LOOKUP' }, 400);
     const org = await withCityTenant(userId, req.headers.get('x-city-organization-id'), 'read',
       async (_db, organizationId, role) => {
-        if (role !== 'owner' && role !== 'admin') throw new CityAccessError(403, 'Requires CITY owner/admin');
-        return organizationId;
+        if (!['owner','admin','sales'].includes(role)) throw new CityAccessError(403, 'Requires CITY owner/admin');
+        return {id:organizationId,canImport:role!=='sales'};
       });
-    return json(await lookUpRegistry(userId, org, identity, body.action==='gemi'?'gemi':'vies'));
+    const data=await lookUpRegistry(userId, org.id, identity, body.action==='gemi'?'gemi':'vies');
+    return json({...data,canImport:org.canImport});
   } catch (error) {
     if (error instanceof CityAccessError && error.status < 500) return json({ code: 'CITY_ACCESS' }, error.status);
     return json({ code: 'LOOKUP_UNAVAILABLE' }, 503);

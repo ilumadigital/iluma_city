@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import {useLiveVersion} from './city-live';
 import {TeamPanel} from './city-team';
 import { authClient } from '@/lib/auth-client';
 type Status = {
@@ -11,6 +12,7 @@ const path = '/api/city/settings/overview';
 export function CityAdmin({ mode }: { mode: string }) {
   const [status, set] = useState<Status>(),
     [notice, message] = useState('');
+  const version=useLiveVersion('work team settings');
   useEffect(() => {
     const a = new AbortController();
     void fetch(path, { signal: a.signal, cache: 'no-store' })
@@ -23,7 +25,7 @@ export function CityAdmin({ mode }: { mode: string }) {
         if (!a.signal.aborted) message('Απαιτείται πρόσβαση διαχειριστή και ενεργό CRM.');
       });
     return () => a.abort();
-  }, []);
+  }, [version]);
   if (!status) return <p role="status">{notice || 'Ανάκτηση…'}</p>;
   if (mode === 'data')
     return (

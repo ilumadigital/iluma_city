@@ -61,7 +61,7 @@ export async function logContact(
     outcome === 'Booked' ? 'booked' : outcome === 'No Answer' ? 'retry' : outcome === 'No' ? 'lost' : null;
   const sync = !!next && body.sync === true;
   const due =
-    outcome === 'Booked' || outcome === 'No Answer' ? financialText(body.due_at, 16, 'Ημερομηνία') : '';
+    outcome === 'Booked' ? financialText(body.due_at, 16, 'Ημερομηνία') : '';
   const lead = (
     await client.query(
       'SELECT id,company_name,client_id,status FROM city_crm.leads WHERE organization_id=$1 AND id=$2 AND deleted_at IS NULL FOR UPDATE',
@@ -98,13 +98,13 @@ export async function logContact(
       );
     }
     if (due) {
-      const meeting = outcome === 'Booked';
+
       await saveWork(client, organizationId, {
         id: entry.id,
         version: 0,
-        kind: meeting ? 'calendar' : 'callbacks',
+        kind: 'calendar',
         title: lead.company_name.slice(0, 160),
-        stage: meeting ? 'Ραντεβού' : 'Προγραμματισμένη',
+        stage: 'Ραντεβού',
         priority: 2,
         lead_id: leadId,
         client_id: lead.client_id,

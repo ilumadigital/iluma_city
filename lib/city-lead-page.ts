@@ -14,10 +14,7 @@ export async function leadPage(db: PoolClient, org: string, query: string, statu
  ), enriched AS (
  SELECT p.*,website.details AS website_details,
  (SELECT max(a.occurred_at) FROM city_crm.activities a WHERE a.organization_id=$1 AND a.lead_id=p.id
- AND a.deleted_at IS NULL AND a.kind IN ('call','message')) AS last_contact,
- (SELECT to_char(min(w.due_at),'YYYY-MM-DD"T"HH24:MI') FROM city_crm.work_items w
- WHERE w.organization_id=$1 AND w.lead_id=p.id AND NOT w.archived AND w.kind='callbacks'
- AND w.stage NOT IN ('Επικοινωνήσαμε','Κλειστή')) AS next_callback
+ AND a.deleted_at IS NULL AND a.kind IN ('call','message')) AS last_contact
  FROM page p LEFT JOIN city_crm.website_lead_submissions website
  ON website.organization_id=$1 AND website.lead_id=p.id)
  SELECT count(*)::int AS total,count(*) FILTER(WHERE status='to_call')::int AS to_call,
@@ -25,5 +22,5 @@ export async function leadPage(db: PoolClient, org: string, query: string, statu
  coalesce((SELECT json_agg(e ORDER BY e.created_at DESC,e.id) FROM enriched e),'[]') AS leads FROM filtered`,
     [org, query, status, offset],
   );
-  return { organization_id: org, ...result, more: offset + 100 < result.total };
+  return { organization_id: org, now: Date.now(), ...result, more: offset + 100 < result.total };
 }

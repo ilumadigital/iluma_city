@@ -1,5 +1,8 @@
 'use client';
+import {useCityLive} from './city-live';
 
+import {PushSettings} from './city-push-settings';
+import {CalendarSettings} from './city-calendar-settings';
 import {OfficeSettings} from './city-office';
 import {CityAdmin,CitySessions} from './city-admin';
 import Link from 'next/link';
@@ -26,13 +29,18 @@ const sections:{id:Section;icon:string;label:string;description:string;active:bo
   {id:'team',icon:'◉',label:'Ομάδα και πρόσβαση',description:'Μέλη, προσκλήσεις, ρόλοι και ενημερώσεις',active:true},
   {id:'security',icon:'◇',label:'Ασφάλεια',description:'2FA, πρόσβαση, συνεδρίες',active:true},
   {id:'integrations',icon:'↔',label:'Διασυνδέσεις',description:'BackStage, API και υπηρεσίες',active:true},
-  {id:'notifications',icon:'◎',label:'Ειδοποιήσεις',description:'Πρότυπα και χρονισμός email',active:true},
+  {id:'notifications',icon:'◎',label:'Ειδοποιήσεις',description:'Push συσκευής και πρότυπα email',active:true},
   {id:'automation',icon:'↻',label:'Οικονομικοί αυτοματισμοί',description:'Ρύθμιση worker και κατάσταση ουράς email',active:true},
   {id:'data',icon:'▦',label:'Δεδομένα',description:'Εξαγωγή επαφών και εισαγωγές',active:true}
 ];
 
 export function CitySettings() {
   const [active,setActive]=useState<Section>('mydata');
+  useEffect(()=>{
+    const params=new URLSearchParams(location.search);
+    if(params.has('calendar'))setActive('integrations');
+    if(params.has('push'))setActive('notifications');
+  },[]);
   const [status,setStatus]=useState<Status|null>(null);
   const [username,setUsername]=useState('');
   const [subscriptionKey,setSubscriptionKey]=useState('');
@@ -55,6 +63,7 @@ export function CitySettings() {
       setError(caught instanceof Error?caught.message:'Αδυναμία φόρτωσης');
     } finally {setLoading(false);}
   },[]);
+  useCityLive('settings',fetchStatus);
   useEffect(()=>{void fetchStatus();},[fetchStatus]);
 
   async function saveMydata(event:FormEvent<HTMLFormElement>) {
@@ -107,7 +116,7 @@ export function CitySettings() {
               {!section.active&&<small style={{opacity:.6}}>Προγραμματισμένο</small>}
             </span>
           </button>)}
-          <Link className="button button-outline" href="/quick-log">Quick Logs ↗</Link>
+
         </div>
 
         <div style={{minWidth:0}}>
@@ -187,7 +196,8 @@ export function CitySettings() {
             <CitySessions/>
           </>}
           {['data','team','integrations'].includes(active)&&<CityAdmin mode={active} key={active}/>}
-          {active==='integrations'&&<CityGemiSettings/>}
+          {active==='integrations'&&<><CalendarSettings/><CityGemiSettings/></>}
+          {active==='notifications'&&<PushSettings/>}
           {active==='notifications'&&<CityFinancialSettings section="templates" onCompany={()=>setActive('company')}/>}
           {(active==='documents'||active==='company')&&<CityFinancialSettings key={active}
             section={active==='company'?'company':'templates'} onCompany={()=>setActive('company')}/>}

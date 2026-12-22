@@ -11,7 +11,8 @@ export function validGemiKey(value: unknown): value is string {
 }
 async function reserve({userId,org}:Context) {
   return withCityTenant(userId,org,'read',async(db,organizationId,role)=>{
-    if (role!=='owner' && role!=='admin') throw new CityAccessError(403,'CITY_ACCESS');
+    if (!['owner','admin','sales'].includes(role)) throw new CityAccessError(403,'CITY_ACCESS');
+    await db.query("SELECT set_config('app.city_registry','on',true)");
     const {rows:[row]} = await db.query<{encrypted_payload:string}>(
       "SELECT encrypted_payload FROM city_crm.integration_credentials WHERE organization_id=$1 AND provider='gemi'",[organizationId]);
     if (!row) throw new CityAccessError(409,'GEMI_NOT_CONFIGURED');

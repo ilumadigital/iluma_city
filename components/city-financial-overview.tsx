@@ -1,4 +1,5 @@
 'use client';
+import {useLiveVersion} from './city-live';
 
 import { CityDashboard } from './city-dashboard';
 import Link from 'next/link';
@@ -60,7 +61,7 @@ function Summary({data}:{data:FinancialOverview}) {
       <Link className="button button-outline" href="/renewals">Εξοφλημένες προς ανανέωση ({data.awaitingRenewals})</Link>
       <Link className="button button-outline" href="/bank-transfers">Καταθετήρια σε έλεγχο ({data.pendingTransfers})</Link>
       <Link className="button button-outline" href="/invoices">Παραστατικά myDATA</Link>
-      <Link className="button button-outline" href="/leads">Leads για κλήση ({data.leadsToCall})</Link>
+      <Link className="button button-outline" href="/leads">Νέα leads ({data.leadsToCall})</Link>
     </div>
   </>;
 }
@@ -73,6 +74,7 @@ export function CityFinanceOverview({calendarOnly=false}:{calendarOnly?:boolean}
   const params=new URLSearchParams({days:String(days),range});
   if (date&&range!=='list') params.set('date',date);
   const query=params.toString();
+  const liveRevision=useLiveVersion('leads payments receipts costs bank clients agreements subscriptions proposals mydata office');
   useEffect(()=>{
     const controller=new AbortController();
     void fetch('/api/city/financial/overview?'+query,{cache:'no-store',signal:controller.signal})
@@ -83,7 +85,7 @@ export function CityFinanceOverview({calendarOnly=false}:{calendarOnly?:boolean}
       })
       .catch(issue=>{if (!controller.signal.aborted) setState({error:issue.message,query});});
     return ()=>controller.abort();
-  },[query]);
+  },[liveRevision,query]);
   const current=state?.query===query?state:null;
   const data=current?.data;
 

@@ -11,6 +11,7 @@
     "auth:migrate": "npx auth@1.7.27 migrate --config ./scripts/city-auth-cli.ts",
     "auth:check": "npx auth@1.7.27 check schema --config ./scripts/city-auth-cli.ts",
     "auth:create-admin": "npx auth@1.7.27 create-admin --config ./scripts/city-auth-cli.ts",
+    "test:live": "node --experimental-strip-types tests/city-live.test.mjs",
     "test:mydata": "node --experimental-strip-types tests/mydata-parser.test.mjs",
     "test:settings": "node --experimental-strip-types tests/city-settings-crypto.test.mjs",
     "test:mydata:errors": "node --experimental-strip-types tests/mydata-read-errors.test.mjs",
@@ -22,6 +23,7 @@
     "better-auth": "1.7.27",
     "dejavu-fonts-ttf": "2.37.3",
     "fast-xml-parser": "5.12.1",
+    "luxon": "3.7.2",
     "next": "16.4.6",
     "nodemailer": "10.6.4",
     "pdf-lib": "1.17.1",
@@ -30,15 +32,20 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-qr-code": "^2.0.18",
-    "read-excel-file": "9.3.20"
+    "read-excel-file": "9.3.20",
+    "socket.io": "4.8.4",
+    "socket.io-client": "4.8.4",
+    "web-push": "4.0.0"
   },
   "devDependencies": {
+    "@types/luxon": "3.7.6",
     "@types/node": "^22.0.0",
     "@types/nodemailer": "8.0.2",
     "@types/pdfkit": "^0.17.7",
     "@types/pg": "^8.15.5",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/web-push": "3.6.4",
     "typescript": "^5.9.0"
   }
 }

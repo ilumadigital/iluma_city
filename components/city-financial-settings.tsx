@@ -1,4 +1,5 @@
 'use client';
+import {useCityLive} from './city-live';
 
 import { useEffect, useState, type FormEvent } from 'react';
 import type { DocumentConfiguration } from '@/lib/city-financial-documents';
@@ -29,6 +30,9 @@ type Settings = {
 const path = '/api/city/financial/settings';
 
 export function CityFinancialSettings({section,onCompany}:{section:'company'|'templates';onCompany?:()=>void}) {
+  const [changed,dirty]=useState(false);
+  const [remote,refresh]=useState(0);
+  useCityLive('settings',()=>{if(!changed)refresh(n=>n+1)});
   const [sample,setSample]=useState<{subject:string;text:string;html:string}|null>(null);
   const [settings,setSettings] = useState<Settings|null>(null);
   const [error,setError] = useState('');
@@ -43,7 +47,7 @@ export function CityFinancialSettings({section,onCompany}:{section:'company'|'te
       setSettings(data);
     }).catch(issue=>{if (!controller.signal.aborted) setError(issue.message);});
     return ()=>controller.abort();
-  },[]);
+  },[remote]);
 
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -70,7 +74,7 @@ export function CityFinancialSettings({section,onCompany}:{section:'company'|'te
         window.setTimeout(()=>URL.revokeObjectURL(url),60000);
       } else {
         const data = await response.json();
-        setSettings({...settings,configuration:data.configuration,version:data.version});
+        dirty(false);setSettings({...settings,configuration:data.configuration,version:data.version});
         setMessage(section==='company'
           ?'Τα στοιχεία εκδότη αποθηκεύτηκαν για τα επόμενα έγγραφα.'
           :'Το πρότυπο αποθηκεύτηκε για τα επόμενα έγγραφα.');
@@ -103,7 +107,7 @@ export function CityFinancialSettings({section,onCompany}:{section:'company'|'te
         <p>Εκδότης <strong>{settings.configuration.issuer}</strong>{settings.configuration.issuerVat&&' · ΑΦΜ '+settings.configuration.issuerVat}</p>
         <button type="button" className="button button-outline" onClick={onCompany}>Επεξεργασία στοιχείων εταιρείας</button>
       </>}
-      <form onSubmit={submit}>
+      <form onChange={()=>dirty(true)} onSubmit={submit}>
         {section==='company'?<fieldset disabled={busy}><legend>Στοιχεία εκδότη</legend>
           <div className="city-financial-form">{fields(issuerLabels)}</div>
         </fieldset>:<fieldset disabled={busy}><legend>Πρότυπο {settings.version||'προεπιλογής'}</legend>

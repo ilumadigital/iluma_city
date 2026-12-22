@@ -1,4 +1,5 @@
 'use client';
+import {useLiveVersion} from './city-live';
 
 import {useEffect,useState,type FormEvent} from 'react';
 
@@ -19,11 +20,12 @@ export function CityGatewaySettings() {
     if (!response.ok) throw new Error(result.error||'Οι ρυθμίσεις δεν φορτώθηκαν.');
     setStatus(result);
   }
+  const liveRevision=useLiveVersion('settings');
   useEffect(()=>{
     const controller=new AbortController();
     void load(controller.signal).catch(issue=>{if (!controller.signal.aborted) setError(issue.message);});
     return ()=>controller.abort();
-  },[]);
+  },[liveRevision]);
 
   async function act(method:'PUT'|'POST') {
     if (busy) return;

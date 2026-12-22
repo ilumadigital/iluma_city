@@ -28,13 +28,27 @@ async function handle(req: NextRequest, write: boolean) {
     const input = write ? await req.json() : {};
     const op = write ? input.action : req.nextUrl.searchParams.get('view');
     const tenant = req.headers.get('x-city-organization-id');
-    const result = await withCityTenant(user, tenant, 'finance', async (db, org, role) => {
+    const result = await withCityTenant(user, tenant, !write&&op==='counts'?'read':'finance', async (db, org, role) => {
       const admin = ['admin', 'owner'].includes(role);
       if (!write && op === 'counts')
         return {
           data: (
             await db.query(
               `SELECT
+ (SELECT count(*)::int FROM city_crm.leads WHERE organization_id=$1 AND deleted_at IS NULL AND client_id IS NULL AND status='to_call') AS leads,
+ (SELECT count(*)::int FROM (
+    SELECT jsonb_array_elements_text(dates) AS day FROM (
+      SELECT dates FROM (
+        SELECT r.dates,r.captured_at FROM city_crm.recent_transmissions r JOIN city_crm.integration_credentials c
+          ON c.organization_id=r.organization_id AND c.provider='mydata' AND c.updated_at=r.credentials_at WHERE r.organization_id=$1
+        UNION ALL
+        SELECT (SELECT jsonb_agg(d->>'issue_date') FROM jsonb_array_elements(s.documents) d
+          WHERE d->>'source'='transmitted' AND d->>'cancelled_by_mark' IS NULL),s.captured_at
+          FROM city_crm.mydata_snapshot s JOIN city_crm.integration_credentials c
+          ON c.organization_id=s.organization_id AND c.provider='mydata' AND c.updated_at=s.credentials_at WHERE s.organization_id=$1
+      ) snapshots ORDER BY captured_at DESC LIMIT 1
+    ) latest
+ ) docs WHERE day::date BETWEEN (now() AT TIME ZONE 'Europe/Athens')::date-6 AND (now() AT TIME ZONE 'Europe/Athens')::date) AS invoices,
  (SELECT count(*)::int FROM city_crm.financial_bank_submissions WHERE organization_id=$1 AND state='pending') AS "bank-transfers",
  (SELECT count(*)::int FROM city_crm.proposals p WHERE organization_id=$1 AND state IN ('accepted','rejected') AND resolved_at>now()-interval '90 days' AND NOT EXISTS(SELECT 1 FROM city_crm.notice_reads WHERE organization_id=$1 AND recipient=$2 AND notice='proposal:'||p.id)) AS proposals,
  (SELECT count(*)::int FROM city_crm.financial_agreements a JOIN city_crm.proposals p ON p.organization_id=a.organization_id AND p.agreement_id=a.id WHERE a.organization_id=$1 AND (a.finalized_at IS NULL OR EXISTS (SELECT 1 FROM city_crm.office_events e WHERE e.organization_id=$1 AND e.kind='settlement' AND e.target=a.id AND e.state='pending')) AND NOT EXISTS(SELECT 1 FROM city_crm.office_events e WHERE e.organization_id=$1 AND kind='archive' AND target=a.id AND state='hidden')) AS projects`,

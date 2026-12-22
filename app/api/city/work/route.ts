@@ -31,6 +31,7 @@ async function handle(req: NextRequest, write: boolean) {
         req.headers.get('x-city-organization-id'),
         'read',
         async (db, org, role) => {
+          if(params.get('mode')==='callbacks'||input?.kind==='callbacks') throw new CityAccessError(404,'Η ενότητα έχει καταργηθεί.');
           const options = params.get('project');
           if ((!write && options) || (write && ['link', 'unlink'].includes(input.action))) {
             if (!['owner', 'admin', 'finance'].includes(role))
@@ -56,7 +57,7 @@ async function handle(req: NextRequest, write: boolean) {
                     `SELECT * FROM (
      SELECT id,name,'client' AS kind FROM city_crm.clients WHERE organization_id=$1 AND deleted_at IS NULL
      UNION ALL SELECT id,company_name,'lead' FROM city_crm.leads WHERE organization_id=$1 AND deleted_at IS NULL
-     UNION ALL SELECT id,title,kind FROM city_crm.work_items WHERE organization_id=$1 AND NOT archived
+     UNION ALL SELECT id,title,kind FROM city_crm.work_items WHERE organization_id=$1 AND kind<>'callbacks' AND NOT archived
      UNION ALL SELECT client_id,number,'document' FROM city_crm.financial_documents WHERE organization_id=$1
      UNION ALL SELECT client_id,title,'agreement' FROM city_crm.financial_agreements WHERE organization_id=$1
      UNION ALL SELECT client_id,reference,'payment' FROM city_crm.financial_payments WHERE organization_id=$1

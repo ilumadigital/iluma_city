@@ -1,3 +1,4 @@
+import {recentTransmission} from '@/lib/city-live-fields';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
@@ -57,7 +58,7 @@ export async function GET(req:NextRequest) {
         );
         if (!credentials.rows.length)
           throw new CityAccessError(409,'Configure myDATA credentials in Settings');
-        return {organization_id:org,ciphertext:credentials.rows[0].encrypted_payload};
+        return {organization_id:org,ciphertext:credentials.rows[0].encrypted_payload,started:new Date()};
       });
     let credentials;
     try {
@@ -106,6 +107,18 @@ export async function GET(req:NextRequest) {
       const issuer=credentials.issuerVat;
       const receipts:Record<string,InvoiceReceipts>={};
       const asOf = athensDate.format(new Date());
+      // A partial response from the third-party feed does not invalidate our complete sent feed.
+      if(issuer && sources.transmitted.complete && !sources.transmitted.skipped && toIso>=asOf &&
+         Date.parse(fromIso)<=Date.parse(asOf)-6*86400000){
+        const dates=invoices.filter(d=>isIssuedBy(d,issuer)&&recentTransmission(d,asOf)).map(d=>d.issue_date).sort();
+        await withCityTenant(userId,stored.organization_id,'read',(db,org)=>db.query(`
+          INSERT INTO city_crm.recent_transmissions(organization_id,credentials_at,captured_at,dates)
+          SELECT organization_id,updated_at,$3,$4 FROM city_crm.integration_credentials
+          WHERE organization_id=$1 AND provider='mydata' AND encrypted_payload=$2
+          ON CONFLICT(organization_id) DO UPDATE SET credentials_at=excluded.credentials_at,
+          captured_at=excluded.captured_at,dates=excluded.dates WHERE recent_transmissions.captured_at<excluded.captured_at`,
+          [org,stored.ciphertext,stored.started,JSON.stringify(dates)])).catch(()=>console.warn('CITY_BADGE_CACHE_UNAVAILABLE'));
+      }
       let balancesComplete = true;
       if (issuer && process.env.CITY_CRM_ENABLED==='true') {
         const matched = invoices.flatMap(invoice => {

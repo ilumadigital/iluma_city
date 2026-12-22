@@ -1,10 +1,11 @@
 'use client';
+import {useCityLive} from './city-live';
 import {CityEditor} from './city-editor';
 
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { CityTimologioImport } from './city-timologio-import';
-import { CityRegistryDetails, CityVatLookup } from './city-vat-lookup';
+import { CityRegistryDetails, AutomaticVat, type Approval } from './city-vat-lookup';
 import type { VatLookupResult } from '@/lib/city-vat-fields';
 
 type ClientForm = {
@@ -35,7 +36,8 @@ export function CityClients() {
   const [editForm,setEditForm]=useState<ClientForm>(blank);
   const [showNew,setShowNew]=useState(false);
   const [showImport,setShowImport]=useState(false);
-  const [vatLookup,setVatLookup]=useState<{country:string;vat:string}|null>(null);
+  const [registry,approve]=useState<Approval|null>();
+  const filled=useRef<Partial<ClientForm>>({});
   const [editing,setEditing]=useState<string|null>(null);
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(true);
@@ -59,6 +61,7 @@ export function CityClients() {
       if (request===clientRequest.current) setError(caught instanceof Error?caught.message:'Σφάλμα φόρτωσης');
     } finally {if (request===clientRequest.current) setLoading(false);}
   },[search]);
+  useCityLive('clients leads',refresh);
   useEffect(()=>{
     const timer=setTimeout(()=>void refresh(),search?250:0);
     return ()=>clearTimeout(timer);
@@ -78,7 +81,7 @@ export function CityClients() {
 
   async function create(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !form.name.trim()) return;
+    if (busy || registry===null || !form.name.trim()) return;
     setBusy(true);setError('');setMessage('');
     const key=createKey.current||crypto.randomUUID();
     createKey.current=key;
@@ -86,9 +89,9 @@ export function CityClients() {
       const response=await fetch('/api/city/clients',{
         method:'POST',credentials:'same-origin',
         headers:{'Content-Type':'application/json','Idempotency-Key':key},
-        body:JSON.stringify(payload(form))
+        body:JSON.stringify({...payload(form),registry})
       });
-      if (!response.ok) throw new Error(failure(response.status));
+      if (!response.ok) throw new Error(response.status===409&&registry?'Το ΑΦΜ υπάρχει ήδη ή ο έλεγχος έληξε. Έλεγξε το πελατολόγιο.':failure(response.status));
       createKey.current=null;setForm(blank);setShowNew(false);
       await refresh();setMessage('Ο πελάτης αποθηκεύτηκε.');
     } catch(caught) {
@@ -189,11 +192,9 @@ export function CityClients() {
       <div className="panel-body">
         <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap'}}>
           <button type="button" className="button button-green" disabled={busy}
-            data-new-record onClick={()=>{setError('');setShowNew(true)}}>{showNew?'Ακύρωση':'+ Νέος Πελάτης'}</button>
+            data-new-record onClick={()=>{setError('');approve(undefined);filled.current={};createKey.current=null;setForm(blank);setShowNew(true)}}>{showNew?'Ακύρωση':'+ Νέος Πελάτης'}</button>
           {data.can_import_timologio&&!showImport&&<button type="button" className="button button-outline" disabled={busy}
             onClick={()=>setShowImport(true)}>Εισαγωγή από timologio</button>}
-          {data.vat_lookup&&!vatLookup&&<button type="button" className="button button-outline"
-            onClick={()=>setVatLookup({country:'EL',vat:''})}>Έλεγχος ΑΦΜ</button>}
           <input aria-label="Αναζήτηση πελατών" placeholder="Αναζήτηση πελατών…"
             value={search} onChange={e=>setSearch(e.target.value)}
             style={{padding:9,minWidth:210}}/>
@@ -201,14 +202,21 @@ export function CityClients() {
         {showImport&&<CityTimologioImport onClose={()=>setShowImport(false)} onImported={result=>{
           setShowImport(false);setMessage(result);void refresh();
         }} />}
-        {vatLookup&&data.vat_lookup&&<CityVatLookup initialCountry={vatLookup.country} initialVat={vatLookup.vat}
-          onClose={()=>setVatLookup(null)} onImported={result=>{
-            setVatLookup(null);setMessage(result);void refresh();
-          }} />}
         {showNew&&<CityEditor title="Νέος πελάτης" busy={busy} error={error} dismiss={()=>setShowNew(false)}>
           <form onSubmit={event=>void create(event)}>
+          <AutomaticVat disabled={busy} change={(value,entry)=>{
+            approve(value);createKey.current=null;
+            const prev=filled.current;
+            const next:Partial<ClientForm>=entry?{name:entry.name||'',trade_name:entry.title||'',email:entry.email||'',phone:entry.phone||'',city:entry.city||''}:{};
+            filled.current=next;
+            setForm(old=>{
+              const updated={...old};
+              for(const field of fields)if(!old[field]||old[field]===prev[field])updated[field]=next[field]||'';
+              return updated;
+            });
+          }}/>
           {renderForm(form,v=>{createKey.current=null;setForm(v);},'new')}
-          <button type="submit" className="button button-green" disabled={busy} style={{marginTop:12}}>Αποθήκευση πελάτη</button>
+          <button type="submit" className="button button-green" disabled={busy||registry===null} style={{marginTop:12}}>Αποθήκευση πελάτη</button>
         </form></CityEditor>}
         {message&&<p role="status">{message}</p>}
         {error&&<p role="alert">{error} <button type="button" onClick={()=>void refresh()}>Ανανέωση</button></p>}
@@ -231,11 +239,8 @@ export function CityClients() {
                       <Link className="button button-outline" href={'/clients/'+client.id}>
                         Καρτέλα
                       </Link>
-                      {data.vat_lookup&&client.vat_number&&!vatLookup&&<button type="button"
-                        className="button button-outline"
-                        onClick={()=>setVatLookup({country:client.vat_country??'',vat:client.vat_number!})}>
-                        Έλεγχος ΑΦΜ
-                      </button>}
+                      {data.vat_lookup&&client.vat_number&&<Link className="button button-outline"
+                        href={'/vat-lookup?'+new URLSearchParams({country:client.vat_country||'EL',vat:client.vat_number})}>Έλεγχος ΑΦΜ</Link>}
                       <button type="button" className="button button-outline" disabled={busy}
                         onClick={()=>beginEdit(client)}>Επεξεργασία</button>
                       <button type="button" className="button button-red" disabled={busy}

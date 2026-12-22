@@ -1,4 +1,5 @@
 'use client';
+import {useLiveVersion} from './city-live';
 
 import { useEffect, useState } from 'react';
 import type { FinancialMailHealth,MailActivity } from '@/lib/city-financial-history';
@@ -40,9 +41,10 @@ export function CityFinancialHealth() {
     }catch{setError('Η αλλαγή δεν επιβεβαιώθηκε. Ανανέωσε το ιστορικό.')}finally{setBusy(false)}
   }
   const [refresh,setRefresh]=useState(0);
+  const liveRevision=useLiveVersion('settings documents');
   useEffect(()=>{
     const controller=new AbortController();
-    setError('');setData(null);
+    setError('');
     void fetch('/api/city/settings/financial-health?offset='+offset+'&failed='+(failed?'1':'0'),{cache:'no-store',signal:controller.signal})
       .then(async response=>{
         const body=await response.json();
@@ -50,7 +52,7 @@ export function CityFinancialHealth() {
         if (!controller.signal.aborted) setData(body);
       }).catch(issue=>{if (!controller.signal.aborted) setError(issue.message);});
     return ()=>controller.abort();
-  },[refresh,offset,failed]);
+  },[liveRevision,refresh,offset,failed]);
 
   return <section>
     <h3>Κατάσταση οικονομικών αυτοματισμών</h3>

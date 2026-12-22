@@ -1,4 +1,5 @@
 'use client';
+import {useLiveVersion} from './city-live';
 import { useState, useEffect, type FormEvent } from 'react';
 import Link from 'next/link';
 import {InvoiceCard,invoiceLane,useInvoiceTasks} from './city-office';
@@ -28,6 +29,7 @@ export function WorkLookup({
 }) {
   const [q, setQ] = useState(''),
     [hits, setHits] = useState<Hit[]>([]);
+  const liveRevision=useLiveVersion('clients leads');
   useEffect(() => {
     setHits([]);
     if (!q.trim()) return;
@@ -47,7 +49,7 @@ export function WorkLookup({
       clearTimeout(t);
       abort.abort();
     };
-  }, [q, type]);
+  }, [liveRevision,q, type]);
   return (
     <div>
       <label>
@@ -94,6 +96,7 @@ export function CityWork({ mode }: { mode: string }) {
   const [history, setHistory] = useState<History[]>([]);
   const home = mode === 'home',
     kanban = ['board', 'ideas', 'to-do'].includes(mode);
+  const listRevision=useLiveVersion('work leads clients proposals agreements payments');
   useEffect(() => {
     const a = new AbortController();
     setError('');
@@ -108,14 +111,15 @@ export function CityWork({ mode }: { mode: string }) {
         if (!a.signal.aborted) setError(e.message);
       });
     return () => a.abort();
-  }, [mode, archive, refresh]);
+  }, [listRevision,mode, archive, refresh]);
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (params.get('archived') === '1') setArchive(true);
     if (params.get('find')) setQ(params.get('find') || '');
-    if (params.get('lead') && ['callbacks', 'calendar'].includes(mode))
+    if (params.get('lead') && mode==='calendar')
       create(params.get('lead'), params.get('name') || 'Lead');
   }, [mode]);
+  const historyRevision=useLiveVersion('work');
   useEffect(() => {
     setHistory([]);
     if (!draft?.version) return;
@@ -127,7 +131,7 @@ export function CityWork({ mode }: { mode: string }) {
       })
       .catch(() => {});
     return () => a.abort();
-  }, [draft?.id, draft?.version]);
+  }, [historyRevision,draft?.id, draft?.version]);
   function create(lead: string | null = null, name = '') {
     setDraft({
       id: crypto.randomUUID(),
@@ -375,7 +379,7 @@ export function CityWork({ mode }: { mode: string }) {
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
               />
-              {(mode === 'calendar' || mode === 'callbacks') && (
+              {(mode === 'calendar') && (
                 <>
                   <label>
                     Περίοδος
@@ -455,7 +459,7 @@ export function CityWork({ mode }: { mode: string }) {
             Ανανέωση
           </button>
         </div>
-        {data && ['calendar', 'callbacks'].includes(mode) && (
+        {data && mode==='calendar' && (
           <p role="status">
             {day
               ? start.split('-').reverse().join('/') +
@@ -542,7 +546,7 @@ export function CityWork({ mode }: { mode: string }) {
                   Ημερομηνία και ώρα Αθήνας
                   <input
                     type="datetime-local"
-                    required={['calendar', 'callbacks'].includes(draft.kind)}
+                    required={draft.kind==='calendar'}
                     value={draft.due_at || ''}
                     onChange={(e) => setDraft({ ...draft, due_at: e.target.value || null })}
                   />

@@ -346,6 +346,13 @@ try {
    const snapshot=await syncDownload(job,async()=>page);
    assert.equal(snapshot.outcome,'complete');
    assert.equal(snapshot.documents.length,1);
+   let recent;
+   const incomingFailed=await syncDownload(job,async q=>{
+     if(q.source==='received')throw Error('offline');
+     return page;
+   },dates=>{recent=dates});
+   assert.equal(incomingFailed.source,'received');
+   assert.deepEqual(recent,[job.finish]);
    assert.ok(await run(db=>finishSync(db,job,snapshot)));
    const status=()=>run(db=>syncStatus(db,org));
    assert.equal((await status()).snapshot.documents[0].clientId,created);
@@ -440,10 +447,52 @@ try {
   assert.notEqual((await sendLead({...lead,submissionId:'synthetic_'+randomUUID()})).id,leads[0].id);
   const {convertLead}=await import('../lib/city-lead-conversion.ts');
   const leadVersion=(await owner.query('SELECT version FROM city_crm.leads WHERE id=$1 AND organization_id=$2',[leads[0].id,org])).rows[0].version;
-  const convert=()=>inContext(db=>convertLead(db,org,salesperson,leads[0].id,leadVersion),salesperson);
+  const {approvedVat}=await import('../lib/city-approved-vat.ts');
+  const approval={country:'EL',vat:'123456789',source:'gemi',approvalId:randomUUID()};
+  const registryLookup={identity:{country:'EL',vat:approval.vat},source:'gemi',result:{name:'Checked company',status:'found',verification:'official_api'}};
+  const convert=(input=approval)=>inContext(async db=>convertLead(db,org,salesperson,leads[0].id,leadVersion,
+    await approvedVat(db,org,input)),salesperson);
+  await assert.rejects(convert(null),{status:400});
+  await assert.rejects(convert(),{status:409});
+  await owner.query("INSERT INTO city_crm.client_vat_checks(organization_id,provider,subject_key,request_id,result) VALUES ($1,'gemi',$2,$3,$4)",
+    [org,'c'.repeat(64),approval.approvalId,JSON.stringify(registryLookup)]);
+  await assert.rejects(convert({...approval,vat:'987654321'}),{status:409});
   const clients=await Promise.all([convert(),convert()]);
   assert.equal(clients[0].id,clients[1].id);
   assert.equal(clients.filter(c=>c.created).length,1);
+  assert.equal((await owner.query('SELECT vat_number FROM city_crm.client_billing_profiles WHERE organization_id=$1 AND client_id=$2',[org,clients[0].id])).rows[0].vat_number,approval.vat);
+  const {claimSql}=await import('../lib/city-push.ts');
+  // Inject the Athens wall clock only into this synthetic SQL fixture.
+  const workerDevice='a'.repeat(64);
+  await inContext(db=>db.query("INSERT INTO city_crm.push_devices(organization_id,recipient,device,secret,activated_at) VALUES($1,$2,$3,'demo',now()-interval '1 day')",[org,user,workerDevice]));
+  const duePush=async time=>(await inContext(db=>db.query(claimSql.replace("now() AT TIME ZONE 'Europe/Athens'",'$5::timestamp'),
+    [org,user,workerDevice,true,time]))).rows.map(r=>r.event_key);
+  const reminder='invoice:'+tasks.find(t=>t.amount_cents==='11500').target+':';
+  const morning=await duePush('2028-07-01 08:59');
+  assert.ok(morning.some(k=>k.startsWith('payment:')));
+  assert.ok(!morning.some(k=>k.startsWith('invoice:')));
+  assert.ok((await duePush('2028-07-01 09:00')).includes(reminder+'2028-07-01'));
+  assert.ok(!(await duePush('2028-07-01 11:00')).includes(reminder+'2028-07-01'));
+  assert.ok((await duePush('2028-07-02 09:03')).includes(reminder+'2028-07-02'));
+  const taskState=state=>inContext(db=>db.query("UPDATE city_crm.office_events SET state=$3 WHERE organization_id=$1 AND kind='invoice' AND target=$2",[org,reminder.split(':')[1],state]));
+  await taskState('progress');
+  assert.ok(!(await duePush('2028-07-03 09:10')).some(k=>k.startsWith(reminder)));
+  await taskState('done');
+  assert.ok(!(await duePush('2028-07-04 09:10')).some(k=>k.startsWith(reminder)));
+  await taskState('open');
+  console.log('PASS payment and daily invoice push, Athens time, duplicate claim and status changes');
+  const device='f'.repeat(64);
+  const claimPush=(actor=salesperson)=>inContext(db=>db.query(claimSql,[org,actor,device,false]),actor);
+  await inContext(db=>db.query("INSERT INTO city_crm.push_devices(organization_id,recipient,device,secret,activated_at) VALUES($1,$2,$3,'synthetic',now()-interval '1 minute')",[org,salesperson,device]),salesperson);
+  const claimedPush=await Promise.all([claimPush(),claimPush()]);
+  assert.equal(claimedPush.flatMap(r=>r.rows).filter(r=>r.event_key.startsWith('lead:')).length,1);
+  assert.equal((await claimPush()).rowCount,0);
+  assert.equal((await inContext(db=>db.query('SELECT * FROM city_crm.push_devices WHERE recipient=$1',[salesperson]),user)).rowCount,0);
+  const threshold=async hours=>(await inContext(db=>db.query(claimSql.replaceAll('now()',"(now()+$5::interval)"),[org,salesperson,device,false,hours+' hours']),salesperson)).rows;
+  assert.ok((await threshold(16)).some(r=>r.event_key.startsWith('orange:')));
+  assert.ok((await threshold(22)).some(r=>r.event_key.startsWith('red:')));
+  assert.equal((await threshold(24)).length,0);
+  console.log('PASS lead timer alerts, sales isolation and concurrent delivery claims');
   const count=await inContext(db=>db.query('SELECT count(*)::int AS num FROM city_crm.website_lead_submissions WHERE organization_id=$1',[org]),user);
   assert.equal(count.rows[0].num,0);
   const {dueSubscriptions,generateBillingCycle,listSubscriptions,writeSubscription}=await import('../lib/city-recurring-billing.ts');
@@ -488,7 +537,7 @@ try {
   assert.equal(day.startsOn,clock.today);
   assert.equal(day.endsOn,clock.today);
   assert.equal(day.awaitingRenewals,1);
-  assert.equal(day.leadsToCall,2);
+  assert.equal(day.leadsToCall,1); // Converted lead is now Qualified.
   for (const amounts of day.collections) {
     const daily=day.daily.filter(row=>row.currency===amounts.currency&&row.day.startsWith(day.today.slice(0,7)));
     for (const key of ['nexi','bank','manual']) {
