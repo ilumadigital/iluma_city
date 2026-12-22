@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { agreementTotals, installmentPlan } from '../lib/city-financial-fields.ts';
+import { agreementInput, agreementTotals, installmentPlan, ratedTotals } from '../lib/city-financial-fields.ts';
 
 const row = (value,basis='percent',other={}) => ({label:value,basis,value,...other});
 
@@ -42,4 +42,48 @@ test('campaign breakdown reconciles fee, retainer, media, extras and VAT to the 
 test('reminder offsets sort and deduplicate, including due date',()=>{
  assert.deepEqual(reminderOffsets('0,5,3,10,5'),[10,5,3,0]);
  for(const value of ['2.5','-1','abc','91','0,1,2,3,4,5,6,7,8,9,10'])assert.throws(()=>reminderOffsets(value));
+});
+
+import { calculatePlan,initialPrice,line,priceTotals } from '../lib/city-agreement-pricing.ts';
+import { choices,pricing } from '../lib/city-offer-options.ts';
+
+test('agreement VAT is shared with offers and checked in both entry modes',()=>{
+  const net=ratedTotals('432,5','24',false);
+  assert.deepEqual(net,{netCents:'43250',vatCents:'10380',totalCents:'53630',vatRateBps:2400});
+  assert.deepEqual(ratedTotals('536.30','24',true),net);
+  assert.equal(ratedTotals('432.50','24',true).vatCents,'8371');
+  assert.equal(priceTotals({...initialPrice(null),amount:'2.132,50'}).totalCents,'264430');
+  assert.equal(ratedTotals('0.05','10',false).vatCents,'1');
+  for(const rate of ['0','6','13','24','7,50','100']){
+    const offer=pricing([{amount:'2132.5'}],rate);
+    assert.equal(ratedTotals('2132,50',rate,false).totalCents,String(offer.total));
+  }
+  for(const rate of ['','-1','101','0.005','24%'])assert.throws(()=>ratedTotals('432,50',rate,false));
+  const raw={clientId:'0f5dd310-34cd-4bb3-9bc5-b81df5037895',title:'Project',currency:'EUR',amount:'432.50',
+    agreedOn:'2026-12-22',vatRate:'24',vatIncluded:false,installments:[]};
+  const verified=agreementInput(raw);
+  assert.equal(verified.vatRateBps,2400);
+  assert.equal(verified.draftPlan[0].amountCents,'53630');
+  assert.throws(()=>agreementInput({...raw,vat:'0'}));
+  const saved=initialPrice({net_cents:'43250',vat_cents:'10380',vat_included:false,currency:'EUR'});
+  assert.equal(saved.manualVat,'103.80');
+  assert.equal(priceTotals(saved).totalCents,'53630');
+  assert.equal(initialPrice({vat_rate_bps:2000,net_cents:'400',currency:'EUR',vat_included:false}).rate,'20');
+  assert.equal(initialPrice({vat_rate_bps:0,net_cents:'400',currency:'EUR',vat_included:false}).rate,'0');
+});
+
+test('manual agreements split gross totals and never lose a cent',()=>{
+  const stages=[line(0),line(1),line(2)];
+  const split=(total,kind,rows,balance=false)=>calculatePlan(total,{kind,rows,balance},'').map(r=>r.amountCents);
+  assert.deepEqual(split(10001n,'equal',stages),['3334','3334','3333']);
+  assert.deepEqual(split(213250n,'custom',[{...stages[0],value:'432,50'},stages[1]],true),['43250','170000']);
+  const mixed=[{...line(0),basis:'percent',value:'25'},{...line(1),value:'20'},line(2)];
+  assert.deepEqual(split(10002n,'custom',mixed,true),['2501','2000','5501']);
+  assert.throws(()=>split(213250n,'custom',[{...stages[0],value:'2132.50'},stages[1]],true));
+  assert.throws(()=>split(1n,'equal',stages));
+  for (const total of [49999n,50000n,150000n,300000n,500000n,500001n]) {
+    for(const plan of choices(total)){
+      assert.deepEqual(split(total,'preset',plan),plan.map(r=>r.amountCents));
+    }
+  }
 });

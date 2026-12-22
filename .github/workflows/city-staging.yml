@@ -32,6 +32,13 @@ on:
       - 'db/migrations/**'
       - 'Dockerfile*'
       - 'app/api/auth/**'
+      - 'app/login/**'
+      - 'lib/auth.ts'
+      - 'lib/city-turnstile.ts'
+      - 'components/city-login.tsx'
+      - 'components/city-push-settings.tsx'
+      - 'app/workspace.css'
+      - 'deploy/city-access.py'
       - 'app/api/city/financial/**'
       - 'app/pay/**'
       - 'lib/city-financial-*.ts'
@@ -49,6 +56,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Check sign-in protection and isolated CITY proxy changes
+        run: |
+          node --experimental-strip-types --test tests/city-turnstile.test.mjs
+          python3 tests/city-access.py
       - name: Start private staging and exercise the financial flow
         run: |
           set -Eeuo pipefail

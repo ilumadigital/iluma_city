@@ -6,7 +6,7 @@ COPY package*.json ./
 RUN npm install --no-audit --no-fund \
  && npm install --no-save --no-audit --no-fund auth@1.7.27
 COPY tsconfig.json ./
-COPY lib/auth.ts ./lib/auth.ts
+COPY lib/auth.ts lib/city-turnstile.ts ./lib/
 COPY scripts/city-auth-cli.ts ./scripts/city-auth-cli.ts
 USER node
 CMD ["sh"]

@@ -1,6 +1,6 @@
 'use client';
 import {useCityStream,useLiveVersion} from './city-live';
-import {registerCity,disableCityPush,DeviceSetup} from './city-push-settings';
+import {disableCityPush,DeviceSetup} from './city-push-settings';
 import {CityInbox} from './city-team';
 import Link from 'next/link';
 import { useState,useRef,useEffect,type ReactNode } from 'react';
@@ -60,7 +60,6 @@ function Finder(){
 }
 export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:boolean;client:boolean;children:ReactNode}){
  useCityStream();
- useEffect(()=>{void registerCity().catch(()=>{})},[]);
  const revision=useLiveVersion('team leads bank office proposals agreements mydata settings invoices day');
  const [badges,badge]=useState<Record<string,number>>({});
  useEffect(()=>{let alive=true;async function refresh(){try{const r=await fetch('/api/city/office?view=counts',{cache:'no-store'});if(r.ok){const info=await r.json();if(alive)badge(info)}}catch{}}

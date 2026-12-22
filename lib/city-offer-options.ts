@@ -1,5 +1,5 @@
 import { renderBrandedFinancialEmail } from './city-financial-email-template.ts';
-import { financialAmount, financialText, installmentPlan, FinancialInputError } from './city-financial-fields.ts';
+import { financialAmount, financialText, installmentPlan, FinancialInputError, vatForAmount } from './city-financial-fields.ts';
 export type Term = { title: string; body: string; required: boolean };
 export const defaultMail = {
   subject: 'ILUMA · {τίτλος}',
@@ -7,9 +7,7 @@ export const defaultMail = {
 };
 export function pricing(rows: { amount: string }[], rate: string) {
   const net = rows.reduce((n, r) => n + financialAmount(r.amount, 'Υπηρεσία'), BigInt(0));
-  const units = financialAmount(rate, 'Συντελεστής ΦΠΑ', true);
-  if (units > BigInt(10000)) throw new FinancialInputError('Ο συντελεστής πρέπει να είναι 0–100%.');
-  const vat = (net * units + BigInt(5000)) / BigInt(10000);
+  const { vat } = vatForAmount(net,rate);
   return { net, vat, total: net + vat };
 }
 export function terms(raw: unknown): Term[] {

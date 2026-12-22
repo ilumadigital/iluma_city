@@ -20,12 +20,14 @@ export type FinancialAgreement = {
   ends_on: string | null;
   notes: string;
   recipient_email: string | null;
+  client_email?: string | null;
   currency: FinancialCurrency;
   net_cents: string;
   vat_cents: string;
   total_cents: string;
   paid_cents: string;
   vat_included: boolean;
+  vat_rate_bps?: number | null;
   finalized_at: string | null;
   draft_plan: FinancialInstallmentDraft[];
   version: number;

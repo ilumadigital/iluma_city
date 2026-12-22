@@ -1,5 +1,7 @@
 import { ImageResponse } from 'next/og';
-import { financialIcon } from '@/lib/city-financial-logo';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+const appIcon = readFileSync(join(process.cwd(), 'public', 'cityfavicon.png'));
 
 export const dynamic = 'force-static';
 export const generateStaticParams = () => ['180', '192', '512', 'maskable'].map((size) => ({ size }));
@@ -24,7 +26,7 @@ export async function GET(_: Request, ctx: { params: Promise<{ size: string }> }
         alt=""
         width={edge}
         height={edge}
-        src={'data:image/png;base64,' + financialIcon.toString('base64')}
+        src={'data:image/png;base64,' + appIcon.toString('base64')}
       />
     </div>,
     { width: size, height: size },

@@ -24,7 +24,7 @@ const liveAllocations = `
 const agreementFields = `
   a.id,a.contract_url,a.client_id,c.name AS client_name,a.title,a.category,a.description,a.offer_reference,
   a.agreed_on::text,a.starts_on::text,a.ends_on::text,a.notes,a.recipient_email,
-  a.currency,a.net_cents::text,a.vat_cents::text,a.total_cents::text,a.vat_included,
+  a.currency,a.net_cents::text,a.vat_cents::text,a.total_cents::text,a.vat_included,a.vat_rate_bps,
   a.draft_plan,a.version,a.finalized_at::text`;
 
 const receivableFields = `
@@ -91,7 +91,7 @@ export async function readFinancialWorkspace(db: PoolClient, org: string, client
       FROM filtered ORDER BY position_in_list LIMIT $3 OFFSET $4
     ),
     agreement_page AS (
-      SELECT ${agreementFields},a.created_at,c.phone,s.source_offer,s.settlement,s.archived,s.attention,s.position_in_list,
+      SELECT ${agreementFields},a.created_at,c.phone,c.email AS client_email,s.source_offer,s.settlement,s.archived,s.attention,s.position_in_list,
         CASE WHEN s.settlement IS NOT NULL THEN (SELECT acceptance->'plan' FROM city_crm.proposals
           WHERE organization_id=$1 AND id=s.source_offer) END AS original_plan,
         (SELECT w.title FROM city_crm.project_agreements j JOIN city_crm.work_items w ON w.organization_id=j.organization_id AND w.id=j.card_id WHERE j.organization_id=$1 AND j.agreement_id=a.id AND j.released_at IS NULL) AS project,
@@ -300,21 +300,21 @@ async function saveAgreement(context: Context, action: Extract<FinancialAction, 
   }
   const fields = [input.title,input.category,input.description,input.offerReference,input.agreedOn,input.startsOn,
     input.endsOn,input.notes,input.recipientEmail,input.currency,input.netCents,input.vatCents,input.totalCents,
-    input.vatIncluded,JSON.stringify(input.draftPlan.map(i=>({...i,activateOn:null}))),action.intent==='finalize',action.contract||null];
+    input.vatIncluded,JSON.stringify(input.draftPlan.map(i=>({...i,activateOn:null}))),action.intent==='finalize',action.contract||null,input.vatRateBps??null];
   const { rows: [row] } = action.id
     ? await db.query<{id:string}>(`
       UPDATE city_crm.financial_agreements
-      SET contract_url=$19,title=$3,category=$4,description=$5,offer_reference=$6,agreed_on=$7,starts_on=$8,ends_on=$9,
+      SET contract_url=$19,vat_rate_bps=$20,title=$3,category=$4,description=$5,offer_reference=$6,agreed_on=$7,starts_on=$8,ends_on=$9,
         notes=$10,recipient_email=$11,currency=$12,net_cents=$13,vat_cents=$14,total_cents=$15,vat_included=$16,
         draft_plan=$17,finalized_at=CASE WHEN $18 THEN coalesce(finalized_at,now()) END,version=version+1
-      WHERE organization_id=$1 AND client_id=$2 AND id=$20
+      WHERE organization_id=$1 AND client_id=$2 AND id=$21
       RETURNING id
     `, [org,clientId,...fields,action.id])
     : await db.query<{id:string}>(`
       INSERT INTO city_crm.financial_agreements (organization_id,client_id,title,category,description,offer_reference,
         agreed_on,starts_on,ends_on,notes,recipient_email,currency,net_cents,vat_cents,total_cents,vat_included,
-        draft_plan,finalized_at,contract_url)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,CASE WHEN $18 THEN now() END,$19)
+        draft_plan,finalized_at,contract_url,vat_rate_bps)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,CASE WHEN $18 THEN now() END,$19,$20)
       RETURNING id
     `, [org,clientId,...fields]);
 

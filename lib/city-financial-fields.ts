@@ -48,6 +48,10 @@ export function financialAmount(value: unknown, label: string, allowZero = false
   return cents;
 }
 
+export function plannedCents(total:bigint,fixed:bigint,percentages:bigint) {
+  return fixed + (total * percentages + scale / BigInt(2)) / scale;
+}
+
 function amountsForPlan(total: bigint, entries: { basis: 'percent' | 'fixed'; value: string }[]) {
   let fixed = zero;
   let percentages = zero;
@@ -62,7 +66,7 @@ function amountsForPlan(total: bigint, entries: { basis: 'percent' | 'fixed'; va
     const share = total * units;
     return { index, amount: share / scale, remainder: share % scale };
   });
-  const expected = fixed + (total * percentages + scale / BigInt(2)) / scale;
+  const expected = plannedCents(total,fixed,percentages);
   if (percentages > scale || expected !== total || (fixed === zero && percentages !== scale))
     throw new FinancialInputError('Το άθροισμα των δόσεων πρέπει να συμφωνεί με το συνολικό πληρωτέο ποσό.');
 
@@ -74,6 +78,20 @@ function amountsForPlan(total: bigint, entries: { basis: 'percent' | 'fixed'; va
   }
   if (shares.some(share => share.amount === zero)) throw new FinancialInputError('Κάθε δόση πρέπει να είναι τουλάχιστον ένα λεπτό.');
   return shares.map(share => String(share.amount));
+}
+
+// Rates use hundredths of one percent. Round once, in minor currency units.
+export function vatForAmount(amount: bigint, rate: unknown, included=false) {
+  const units=financialAmount(rate,'Συντελεστής ΦΠΑ',true);
+  if(units>scale) throw new FinancialInputError('Ο συντελεστής ΦΠΑ πρέπει να είναι 0–100%.');
+  const denominator=included?scale+units:scale;
+  return {vat:(amount*units+denominator/BigInt(2))/denominator, units:Number(units)};
+}
+
+export function ratedTotals(value:unknown,rate:unknown,included:boolean){
+  const amount=financialAmount(value,'Συμφωνημένο ποσό');
+  const {vat,units}=vatForAmount(amount,rate,included);
+  return {...agreementTotals(value,centsInput(String(vat)),included),vatRateBps:units};
 }
 
 export function agreementTotals(value: unknown, vat: unknown, vatIncluded: boolean) {
@@ -121,7 +139,11 @@ export function agreementInput(input: unknown) {
   const endsOn = financialDate(raw.endsOn, 'Εκτιμώμενη ολοκλήρωση');
   if (startsOn && endsOn && endsOn < startsOn) throw new FinancialInputError('Η ολοκλήρωση προηγείται της έναρξης.');
   if (typeof raw.vatIncluded !== 'boolean') throw new FinancialInputError('Δήλωσε εάν το ποσό περιλαμβάνει ΦΠΑ.');
-  const totals = agreementTotals(raw.amount, raw.vat, raw.vatIncluded);
+  const totals: ReturnType<typeof agreementTotals> & {vatRateBps?:number} = raw.vatRate===undefined
+    ? agreementTotals(raw.amount, raw.vat, raw.vatIncluded)
+    : ratedTotals(raw.amount, raw.vatRate, raw.vatIncluded);
+  if(raw.vatRate!==undefined && raw.vat!==undefined && String(financialAmount(raw.vat,'ΦΠΑ',true))!==totals.vatCents)
+    throw new FinancialInputError('Το ποσό ΦΠΑ δεν συμφωνεί με τον συντελεστή.');
   const recipientEmail = financialText(raw.recipientEmail, 254, 'Email παραλήπτη') || null;
   if (recipientEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(recipientEmail))
     throw new FinancialInputError('Έλεγξε το email παραλήπτη.');
