@@ -1,4 +1,5 @@
 "use client";
+import { LoginRedirect } from './city-auth-gate';
 import { CityMark } from '@/components/city-symbol';
 
 import {disableCityPush} from './city-push-settings';
@@ -58,7 +59,7 @@ export function CitySecurity() {
   }
 
   if (isPending) return <main className="city-auth-shell"><p>Έλεγχος συνεδρίας…</p></main>;
-  if (sessionError || !session?.user) return <main className="city-auth-shell"><section className="city-auth-card"><h1>Απαιτείται σύνδεση</h1><Link className="city-auth-primary" href="/login">Σύνδεση</Link></section></main>;
+  if (sessionError || !session?.user) return <LoginRedirect />;
   const alreadyEnabled = "twoFactorEnabled" in session.user && session.user.twoFactorEnabled === true;
 
   return <main className="city-auth-shell"><section className="city-auth-card">

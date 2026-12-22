@@ -23,7 +23,6 @@
     "better-auth": "1.7.27",
     "dejavu-fonts-ttf": "2.37.3",
     "fast-xml-parser": "5.12.1",
-    "geo-tz": "8.1.11",
     "luxon": "3.7.2",
     "next": "16.4.6",
     "nodemailer": "10.6.4",

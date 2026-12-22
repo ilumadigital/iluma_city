@@ -456,7 +456,9 @@
   .city-auth-shell :is(.city-auth-text-link,.city-auth-link-button) {color:var(--brand);font-weight:550;font-size:14px;min-height:42px;display:flex;justify-content:center;align-items:center;width:100%;text-decoration:none}
   .city-auth-shell .city-auth-text-link {margin-top:8px}
   .city-auth-card .city-auth-form p {margin:0}
-  .city-challenge>div {min-height:65px;display:grid;justify-items:center}
+  .city-challenge>div {display:grid;justify-items:center}
+  .city-challenge[data-action=city_entry]>div {min-height:65px}
+  .city-auth-form .city-challenge {margin-block:-8px}
   .city-challenge iframe {max-width:100%}
   @media (prefers-color-scheme:dark) {
     .city-auth-shell {--brand:#bdb5ff;--bg:#151622;--soft:#302d49;--surface:#202231;--line:#39374a;--text:#f4f4fb;--muted:#c0c2d6;color-scheme:dark}

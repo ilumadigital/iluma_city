@@ -104,50 +104,33 @@ def run(*args):
     return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=30).stdout
 
 
-def response(path, direct=False, sign_in=False, position=None, proof=None):
+def response(path, direct=False, sign_in=False, entry=False):
     args = ['curl','-sS','--noproxy','*','--max-time','8','-w','\n%{http_code}']
-    if sign_in or position:
-        data = position or {'email':'city-release@example.invalid', 'password':'uncredentialed-probe'}
-        args += ['-H','Content-Type: application/json','-H','Origin: https://'+HOST,
-                 '--data',json.dumps(data)]
-    if position:
-        args += ['--include']
+    if sign_in or entry:
+        args += ['-H','Origin: https://'+HOST]
+    if sign_in:
+        data = {'email':'city-release@example.invalid', 'password':'uncredentialed-probe'}
+        args += ['-H','Content-Type: application/json','--data',json.dumps(data)]
+    if entry:
+        args += ['-X','POST']
     if direct:
         args += ['-H','Host: '+HOST,'http://127.0.0.1:3006'+path]
     else:
         args += ['--resolve',HOST+':443:127.0.0.1','https://'+HOST+path]
-    if proof:
-        # Keep the short-lived probe cookie out of argv and logs on the host.
-        config = b'cookie = "__Host-city-location=' + proof + b'"\n'
-        raw = subprocess.run([*args,'--config','-'], input=config, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, check=True, timeout=30).stdout
-    else:
-        raw = run(*args)
-    body,code = raw.rsplit(b'\n',1)
+    body,code = run(*args).rsplit(b'\n',1)
     return int(code),body
 
 
 def validate(direct):
     code,body = response('/login',direct)
-    require(code==200 and b'data-city-location' in body and SITE_KEY.encode() not in body
-            and b'type="password"' not in body, 'Missing location check on login page')
-    if direct:
-        code,body = response('/api/auth/sign-in/email',direct,True)
-        require(code==403 and json.loads(body).get('code')=='CITY_LOCATION_REQUIRED',
-                'Missing sign-in location check')
-    path = '/api/city/login-location'
-    code,_ = response(path,direct,False,{'latitude':37.0344,'longitude':27.4305,'accuracy':25})
-    require(code==403, 'Location outside Greece accepted')
-    code,body = response(path,direct,False,{'latitude':37.9838,'longitude':23.7275,'accuracy':25})
-    match = re.search(rb'(?im)^set-cookie:\s*__Host-city-location=([\w.-]+);([^\r\n]+)',body)
-    require(code==200 and match and b'secure' in match[2].lower() and b'httponly' in match[2].lower(),
-            'Missing secure location cookie')
-    code,body = response('/login',direct,False,None,match[1])
-    require(code==200 and SITE_KEY.encode() in body and b'type="password"' in body,
-            'Missing Turnstile on approved login page')
-    code,body = response('/api/auth/sign-in/email',direct,True,None,match[1])
-    require(code==403 and json.loads(body).get('code')=='CITY_CHALLENGE_REQUIRED',
-            'Incomplete sign-in verification')
+    require(code==200 and b'data-city-entry' in body and SITE_KEY.encode() in body
+            and b'type="password"' not in body, 'Missing Cloudflare entry check on login page')
+    code,body = response('/api/city/login-check',direct,entry=True)
+    require(code==403 and json.loads(body).get('code')=='CITY_ENTRY_REQUIRED',
+            'Missing Turnstile entry token check')
+    code,body = response('/api/auth/sign-in/email',direct,sign_in=True)
+    require(code==403 and json.loads(body).get('code')=='CITY_ENTRY_REQUIRED',
+            'Missing sign-in entry check')
     require(response('/api/city/financial',direct)[0]==401, 'Private API session guard missing')
     for path in ['/', '/home','/two-factor','/api/auth/get-session','/manifest.webmanifest','/city-sw.js','/favicon.ico','/city-icon/180?v=3','/city-icon/192?v=3']:
         require(response(path,direct)[0]==200,'CITY route unavailable: '+path)

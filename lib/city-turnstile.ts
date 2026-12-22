@@ -8,6 +8,7 @@ export async function verifyTurnstile(
   origin: string,
   secret: string | undefined,
   token: string | null,
+  action: 'city_entry' | 'city_login',
   send: typeof fetch = fetch,
 ) {
   if (!requiresTurnstile(origin, secret)) return true;
@@ -23,7 +24,7 @@ export async function verifyTurnstile(
     if (!result.ok) return false;
     const data = await result.json();
     return (
-      data.success === true && data.action === 'city_login' && data.hostname === new URL(origin).hostname
+      data.success === true && data.action === action && data.hostname === new URL(origin).hostname
     );
   } catch {
     return false;

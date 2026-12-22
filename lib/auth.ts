@@ -38,7 +38,7 @@ function envConfig() {
 
 function createCityAuth() {
   const config = envConfig();
-  const location = proofCookie(config.baseURL);
+  const entry = proofCookie(config.baseURL);
   return betterAuth({
     appName: "ILUMA CITY",
     baseURL: config.baseURL,
@@ -53,20 +53,20 @@ function createCityAuth() {
       // Better Auth supplies the matched endpoint path, including for direct POST requests.
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== "/sign-in/email") return;
-        if (!proofRemaining(ctx.getCookie(location.name), config.baseURL, config.secret)) {
+        if (!proofRemaining(ctx.getCookie(entry.name), config.baseURL, config.secret)) {
           throw new APIError("FORBIDDEN", {
-            code: "CITY_LOCATION_REQUIRED", message: "Χρειάζεται νέος έλεγχος τοποθεσίας.",
+            code: "CITY_ENTRY_REQUIRED", message: "Επανάλαβε τον αρχικό έλεγχο ασφαλείας.",
           });
         }
         const valid = await verifyTurnstile(config.baseURL, process.env.CITY_TURNSTILE_SECRET,
-          ctx.headers?.get("x-captcha-response") ?? null);
+          ctx.headers?.get("x-captcha-response") ?? null, "city_login");
         if (!valid) throw new APIError("FORBIDDEN", {
           code: "CITY_CHALLENGE_REQUIRED", message: "Επανάλαβε την επαλήθευση ασφαλείας.",
         });
       }),
       after: createAuthMiddleware(async (ctx) => {
         if (ctx.path === "/sign-out" || (ctx.path === "/sign-in/email" && !isAPIError(ctx.context.returned))) {
-          ctx.setCookie(location.name, "", { ...location.options, maxAge: 0 });
+          ctx.setCookie(entry.name, "", { ...entry.options, maxAge: 0 });
         }
       }),
     },

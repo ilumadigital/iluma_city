@@ -82,23 +82,24 @@ function authenticatorCode(uri) {
 
 await call('/api/city/financial',{status:401});
 await call('/api/city/settings/financial-health',{status:401});
-const locationPath = '/api/city/login-location';
-const athens = {latitude:37.9838,longitude:23.7275,accuracy:25};
+const entryPath = '/api/city/login-check';
 const gated = await (await call('/login')).text();
-assert.match(gated,/data-city-location/);
-assert.doesNotMatch(gated,/type="password"/);
+assert.match(gated,/data-city-entry/);
+assert.doesNotMatch(gated,/type="password"|Απαιτείται σύνδεση/);
 const refused = await call('/api/auth/sign-in/email',{body:{email,password},status:403});
-assert.equal((await refused.json()).code,'CITY_LOCATION_REQUIRED');
-await call(locationPath,{body:{country:'GR'},status:400});
-await call(locationPath,{body:{latitude:36.15,longitude:29.59,accuracy:20}}); // Kastellorizo
-assert.ok(cookies.get('city-location'));
-await call(locationPath,{body:{latitude:36.2,longitude:29.64,accuracy:20},status:403}); // Kaş
-assert.equal(cookies.get('city-location'),'');
-await call(locationPath,{body:athens});
+assert.equal((await refused.json()).code,'CITY_ENTRY_REQUIRED');
+const wrongOrigin = await fetch(origin+entryPath,{method:'POST',headers:{origin:'https://example.test'}});
+assert.equal(wrongOrigin.status,403);
+assert.equal(wrongOrigin.headers.has('set-cookie'),false);
+// The isolated loopback environment has no Cloudflare credentials or external network access.
+const entry = await call(entryPath,{body:{}});
+assert.equal((await entry.json()).allowed,true);
+assert.match(entry.headers.get('set-cookie'),/HttpOnly/i);
+assert.ok(cookies.get('city-entry'));
 assert.match(await (await call('/login')).text(),/type="password"/);
 await call('/api/auth/sign-in/email',{body:{email,password}});
-assert.equal(cookies.get('city-location'),'');
-console.log('PASS location gate, islands, denied position and proof removal');
+assert.equal(cookies.get('city-entry'),'');
+console.log('PASS entry gate, origin check, password form and approval removal');
 await call('/api/city/financial',{status:403});
 const enrollment = await (await call('/api/auth/two-factor/enable',{body:{password,method:'totp',issuer:'ILUMA CITY'}})).json();
 assert.equal(enrollment.method,'totp');
@@ -326,7 +327,7 @@ if(process.env.GITHUB_ACTIONS==='true'){
  const originalCookies=new Map(cookies);
  cookies.clear();
  await call(teamPath,{body:{action:'register',token:invite.token,email:invitedEmail,name:'Staging teammate',password}});
- await call(locationPath,{body:athens});
+ await call(entryPath,{body:{}});
  await call('/api/auth/sign-in/email',{body:{email:invitedEmail,password}});
  await call(teamPath,{body:{action:'accept',token:invite.token},status:403});
  const setup=await (await call('/api/auth/two-factor/enable',{body:{password,method:'totp',issuer:'ILUMA CITY'}})).json();
