@@ -56,6 +56,10 @@ function buildEnvelope(job:Job,document:FinancialDocument,from:string,paymentLin
     (intro?intro+' ':'')+'Το έγγραφο επισυνάπτεται σε PDF.'
   ];
   if (s.dueOn) lines.push('Ημερομηνία λήξης '+s.dueOn.split('-').reverse().join('/')+'.');
+  const invoiceNotice = document.kind==='collection_receipt' && !reminder
+    ? 'Το τιμολόγιό σας θα αποσταλεί με ξεχωριστό email εντός 48 ωρών.'
+    : undefined;
+  if (invoiceNotice) lines.push(invoiceNotice);
   const serviceSubject=agreement?(cfg.mailAgreementSubject||'Έναρξη συμφωνίας · Προτιμολόγιο'):job.service==='domain'?cfg.mailDomainSubject:job.service==='hosting'?cfg.mailHostingSubject:job.service==='recurring'?cfg.mailMonthlySubject:'';
   const prefix=reminder?cfg.mailReminderSubject:serviceSubject|| (document.kind==='proforma'?cfg.mailRequestSubject:cfg.mailReceiptSubject);
   const subject=(prefix||title).replace(/[\r\n]/g,' ')+' '+document.number;
@@ -68,7 +72,7 @@ function buildEnvelope(job:Job,document:FinancialDocument,from:string,paymentLin
     date_value:(s.dueOn??s.receivedOn??s.issuedAt.slice(0,10)).split('-').reverse().join('/'),
     action_url:actionUrl&&(actionUrl.protocol==='https:'||
       (actionUrl.origin===stagingOrigin&&cityStagingMailpitEnabled()))?actionUrl.href:undefined,
-    action_label:action,closing_note:cfg.mailClosing||'Ευχαριστούμε για τη συνεργασία.',
+    action_label:action,invoice_notice:invoiceNotice,closing_note:cfg.mailClosing||'Ευχαριστούμε για τη συνεργασία.',
     issuer_name:s.settings.issuer,issuer_contact:issuerContactEmail(s.settings)
   });
   const text = [...lines,...(paymentLink?[action+' '+paymentLink]:[]),cfg.mailClosing||'Ευχαριστούμε για τη συνεργασία.',
