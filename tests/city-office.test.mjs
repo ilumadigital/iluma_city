@@ -134,18 +134,41 @@ test('Ένα σύντομο link, προαιρετικά κεφαλαία και
   assert.equal(smsMessage('Έτοιμο 🌍',short,original).text,'Έτοιμο 🌍\n'+short);
 });
 
-test('Προφίλ, αποστολέας και παραλήπτης σε HTTPS POST χωρίς διαπιστευτήρια στο URL', async (t) => {
+test('Bulker αναγνωρίζει σφάλματα προφίλ και κλειδιού χωρίς να διαρρέει την απάντηση ή να ανοίγει νέα αποστολή', () => {
+  const pid = parseBalance('ERROR: pid is invalid.;0');
+  assert.equal(pid.balance, null);
+  assert.match(pid.message, /προφίλ/);
+  const invalid = 'Σφάλμα: Μη έγκυρο Auth Key.;0';
+  assert.match(parseBalance(invalid).message, /κλειδί/);
+  assert.match(parseBalance('Σφάλμα: Το Auth Key είναι κενό.;0').message, /κλειδί/);
+  assert.doesNotMatch(parseBalance('ERROR: unknown private issue;0').message, /private/);
+  const lookup = parseBulker(invalid, '42', true);
+  assert.match(lookup.lookupError, /κλειδί/);
+  assert.equal(lookup.state,'Αβέβαιο αποτέλεσμα');
+  assert.equal(parseBulker('ERROR: id is null.;0;0', '42', true).state, 'Αβέβαιο αποτέλεσμα');
+});
+
+test('Προεπιλεγμένο προφίλ Bulker σε υπόλοιπο, SMS και DLR χωρίς παράμετρο pid', async (t) => {
   const calls = [];
   t.mock.method(globalThis,'fetch',async (url,options)=>{
     const params = new URLSearchParams(options.body);
     calls.push({url:new URL(url),params,method:options.method,redirect:options.redirect});
+    if (params.has('pid')) return new Response('ERROR: pid is invalid.;0');
+    if (url.endsWith('balance.php')) return new Response('OK;13.25');
+    if (url.endsWith('dlr.php')) return new Response('OK;42;1;delivered');
     return new Response('OK;42;0.03');
   });
   const auth_key='fake-test-only';
   const text='Τιμή 10€\nhttps://city.iluma.gr/s/example';
-  await bulker('sms',{auth_key,id:'42',from:'OTHER',pid:'1',to:'306900000000',coding:'1',text});
-  await bulker('dlr',{auth_key,id:'42'});
-  await bulker('balance',{auth_key});
+  const legacy = {auth_key:' '+auth_key+' ', id:'42', from:'OTHER', pid:'7168', to:'306900000000', coding:'1', text};
+  assert.equal(parseBulker(await bulker('sms',legacy),'42').charge,'0.03');
+  assert.equal(parseBulker(await bulker('dlr',legacy),'42',true).state,'Παραδόθηκε');
+  assert.equal(parseBalance(await bulker('balance',legacy)).balance,'13.25');
+  assert.deepEqual(calls.map(c=>[...c.params.keys()].sort()), [
+    ['auth_key','coding','from','id','text','to'], ['auth_key','id'], ['auth_key']
+  ]);
+  assert.equal(calls[0].url.search,'?use_blacklist=1');
+  assert.equal(calls[1].url.search+calls[2].url.search,'');
   assert.deepEqual(calls.map(c=>c.url.pathname),['/http/sms.php','/http/dlr.php','/http/balance.php']);
   for(const c of calls){
     assert.equal(c.url.origin,'https://api.bulker.gr');
@@ -153,7 +176,7 @@ test('Προφίλ, αποστολέας και παραλήπτης σε HTTPS 
     assert.equal(c.method,'POST');
     assert.equal(c.redirect,'error');
     assert.equal(c.params.get('auth_key'),auth_key);
-    assert.equal(c.params.get('pid'),'7168');
+    assert.equal(c.params.has('pid'),false);
   }
   assert.equal(calls[0].params.get('from'),'ILUMA');
   assert.equal(calls[0].params.get('text'),text);

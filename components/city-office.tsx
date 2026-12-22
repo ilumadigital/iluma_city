@@ -72,7 +72,6 @@ function MessageIcon({ email = false }: { email?: boolean }) {
 export function OfficeSettings() {
   const [s, reload, failed] = useView<{
     sender: string;
-    pid: string;
     enabled: boolean;
     configured: boolean;
     managed: boolean;
@@ -119,7 +118,7 @@ export function OfficeSettings() {
           <div>
             <h3>SMS με Bulker</h3>
             <small>
-              Αποστολέας <b>{s.sender}</b> · Προφίλ {s.pid}
+              Αποστολέας <b>{s.sender}</b> · Προεπιλεγμένο προφίλ
             </small>
           </div>
           <span className="msg-pill" data-ok={s.enabled}>
@@ -168,7 +167,7 @@ export function OfficeSettings() {
             {balance}
           </div>
         )}
-        <small>Το CITY συντομεύει τους συνδέσμους και δείχνει πόσα SMS θα χρεωθούν πριν την αποστολή.</small>
+        <small>Οι σύνδεσμοι συντομεύονται αυτόματα. Πριν την αποστολή βλέπεις τον εκτιμώμενο αριθμό SMS.</small>
       </section>
       <section className="msg-box">
         <div className="msg-title">

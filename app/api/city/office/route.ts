@@ -7,7 +7,7 @@ import { financialId, financialText, FinancialInputError } from '@/lib/city-fina
 import { encryptIntegrationCredentials, decryptIntegrationCredentials } from '@/lib/city-settings-crypto';
 import { controlState } from '@/lib/city-automation';
 import { validateSmsLink } from '@/lib/city-sms-links';
-import { bulker, mobile, smsMessage, smsSender, bulkerProfile, parseBalance, parseBulker } from '@/lib/city-bulker';
+import { bulker, mobile, smsMessage, smsSender, parseBalance, parseBulker } from '@/lib/city-bulker';
 import { defaultMail, mailFor } from '@/lib/city-offer-options';
 const json = (data: unknown, status = 200) =>
   NextResponse.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
@@ -114,7 +114,7 @@ async function handle(req: NextRequest, write: boolean) {
       const enabled = configured && (s.enabled === true || (!!managedKey && !s.sender && !s.sms_secret));
       if (!write && op === 'settings')
         return { data: {
-          sender: smsSender, pid: bulkerProfile, enabled, configured,
+          sender: smsSender, enabled, configured,
           managed: !!managedKey, template: s.template ?? defaultMail,
         } };
       if (write && op === 'settings') {
@@ -126,10 +126,10 @@ async function handle(req: NextRequest, write: boolean) {
         mailFor({ client: '', title: '', link: '' }, template);
         await db.query(
           `INSERT INTO city_crm.office_settings(organization_id,template,sms_secret,sender,pid,enabled)
-           VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(organization_id) DO UPDATE SET
+           VALUES($1,$2,$3,$4,NULL,$5) ON CONFLICT(organization_id) DO UPDATE SET
            template=excluded.template,sms_secret=excluded.sms_secret,sender=excluded.sender,
            pid=excluded.pid,enabled=excluded.enabled`,
-          [org, template, secret, smsSender, bulkerProfile, active],
+          [org, template, secret, smsSender, active],
         );
         return { data: { message: 'Οι ρυθμίσεις αποθηκεύτηκαν.' } };
       }
@@ -186,6 +186,7 @@ async function handle(req: NextRequest, write: boolean) {
     const raw = await bulker(operation === 'send' ? 'sms' : operation, params);
     if (operation === 'balance') return json(parseBalance(raw));
     const outcome = parseBulker(raw, seq, operation === 'dlr');
+    if (outcome.lookupError) return json({ error: outcome.lookupError }, 502);
     if (outcome.state !== 'Αβέβαιο αποτέλεσμα')
       await withCityTenant(user, org, 'finance', (db, org) =>
         db.query(

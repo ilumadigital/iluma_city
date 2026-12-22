@@ -599,14 +599,14 @@ jobs:
           try {
             const response = await fetch('https://api.bulker.gr/http/balance.php', {
               method: 'POST', redirect: 'error', signal: AbortSignal.timeout(9000),
-              body: new URLSearchParams({auth_key:process.env.CITY_BULKER_AUTH_KEY, pid:'7168'})
+              body: new URLSearchParams({auth_key:process.env.CITY_BULKER_AUTH_KEY.trim()})
             });
             if (!response.ok || !/^OK;\d+(?:\.\d+)?$/.test((await response.text()).trim())) process.exit(1);
             console.log('Bulker balance endpoint verified');
           } catch { process.exit(1); }
           BULKER
           then
-            echo '::warning::Bulker balance unavailable. Check the sender account and server IP before sending.'
+            echo '::warning::Bulker balance unavailable. Check the HTTP Auth Key and API access in Bulker.'
           fi
           echo "CITY RELEASE SUCCESS: iluma-city-app:$tag"
           REMOTE

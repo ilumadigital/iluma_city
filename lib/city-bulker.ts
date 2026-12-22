@@ -28,7 +28,6 @@ export function mobile(raw: string) {
     : null;
 }
 export const smsSender = 'ILUMA';
-export const bulkerProfile = '7168';
 
 const greekLetters = new Map(Array.from('ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ', (c, i) => [c, 'ABEZHIKMNOPTYX'[i]] as const));
 function compactGreek(text: string) {
@@ -75,15 +74,18 @@ const errors: Record<string, string> = {
   'to is invalid': 'Άκυρος ή αποκλεισμένος αριθμός',
   'from is invalid': 'Μη εγκεκριμένος αποστολέας ILUMA',
   'invalid ip access': 'Η Bulker δεν επιτρέπει την IP του server',
-  'pid is invalid': 'Άκυρο προφίλ Bulker',
+  'pid is invalid': 'Η Bulker απέρριψε το προφίλ του λογαριασμού',
   'no send sms authorization': 'Χωρίς δικαίωμα SMS',
   'auth_key is invalid': 'Έλεγξε το κλειδί Bulker',
   'invalid auth_key': 'Έλεγξε το κλειδί Bulker',
+  'μη έγκυρο auth key': 'Η Bulker δεν αναγνώρισε το κλειδί σύνδεσης',
+  'το auth key είναι κενό': 'Δεν έχει ρυθμιστεί το κλειδί Bulker',
   'text is invalid': 'Έλεγξε το κείμενο',
 };
 function rejection(ack: string) {
-  const match = /^ERROR:\s*(.+?)\.?$/i.exec(ack);
-  return match && errors[match[1].toLowerCase()];
+  const match = /^(?:ERROR|Σφάλμα):\s*(.+?)\.?$/iu.exec(ack.trim());
+  const key = match?.[1].toLowerCase();
+  return key && Object.hasOwn(errors, key) ? errors[key] : undefined;
 }
 export function parseBalance(body: string) {
   const value = /^OK;(\d+(?:\.\d+)?)$/.exec(body.trim())?.[1];
@@ -106,21 +108,28 @@ export function parseBulker(body: string, id: string, dlr = false) {
       return { state: 'Αποδοχή από πάροχο', charge: value };
   }
   const reason = rejection(ack);
+  if (dlr && reason) return { state: 'Αβέβαιο αποτέλεσμα', lookupError: reason };
   return { state: !dlr && reason && (!key || key === id) ? 'Σφάλμα · ' + reason : 'Αβέβαιο αποτέλεσμα' };
 }
 export const endpoint = 'https://api.bulker.gr/http/';
 export async function bulker(op: 'sms' | 'dlr' | 'balance', params: Record<string, string>) {
+  // The account's HTTP Auth Key selects the default profile. Its displayed
+  // profile ID is not a pid override. Send only fields needed by this operation.
+  const body = new URLSearchParams({ auth_key: params.auth_key.trim() });
+  if (op !== 'balance') body.set('id', params.id);
+  if (op === 'sms') {
+    body.set('from', smsSender);
+    body.set('to', params.to);
+    body.set('text', params.text);
+    body.set('coding', params.coding);
+  }
   try {
     const r = await fetch(endpoint + op + '.php' + (op === 'sms' ? '?use_blacklist=1' : ''), {
       method: 'POST',
       redirect: 'error',
       cache: 'no-store',
       signal: AbortSignal.timeout(9000),
-      body: new URLSearchParams({
-        ...params,
-        pid: bulkerProfile,
-        ...(op === 'sms' ? { from: smsSender } : {}),
-      }),
+      body,
     });
     return r.ok ? await r.text() : '';
   } catch {
