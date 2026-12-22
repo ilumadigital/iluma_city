@@ -78,7 +78,9 @@ function formatCents(cents: bigint) {
 }
 
 function InvoiceList({clientId}:{clientId:string}) {
-  const [view,setView] = useState<'invoices'|'receivables'>('invoices');
+  const [view,setView] = useState<MydataSource|'receivables'>('transmitted');
+  const expenses = view === 'received';
+  const [supplier,setSupplier] = useState('');
   const [openOnly,setOpenOnly] = useState(false);
   const [period,setPeriod] = useState<Period>('recent');
   const [range,setRange] = useState(()=>presetRange('recent'));
@@ -90,11 +92,18 @@ function InvoiceList({clientId}:{clientId:string}) {
   const [active,setActive] = useState(-1);
   const [page,setPage] = useState(0);
   const soft=useRef(false);
-  useCityLive('day',()=>{
-    if(period!=='custom')setRange(presetRange(period));
-    else {soft.current=true;setVersion(n=>n+1)}
+  // A reconnect broadcasts to every topic. Refresh the workspace once, keeping the selected tab.
+  useCityLive('day mydata clients receipts',()=>{
+    if (period!=='custom') {
+      const current = presetRange(period);
+      if (current.from!==range.from || current.to!==range.to) {
+        setRange(current);
+        return;
+      }
+    }
+    soft.current=true;
+    setVersion(n=>n+1);
   });
-  useCityLive('mydata clients receipts',()=>{soft.current=true;setVersion(n=>n+1)});
   const [version,setVersion] = useState(0);
   const [data,setData] = useState<Preview|null>(null);
   const [busy,setBusy] = useState(true);
@@ -113,14 +122,19 @@ function InvoiceList({clientId}:{clientId:string}) {
   const receivableClientIds = selectedClient
     ? new Set([selectedClient.id])
     : typed.trim() ? new Set(options.map(({client})=>client.id)) : null;
-  const filtering = Boolean(data?.issuer_vat && buyer);
-  const rows = data && !invalidLink && !(buyer && !data.issuer_vat) ? (buyer && data.issuer_vat
-    ? selectIssuedInvoices(data.invoices,data.issuer_vat,buyer) : data.invoices).slice().reverse() : [];
+  const bySource: Record<MydataSource,PeriodInvoice[]> = {transmitted:[], received:[]};
+  for (const invoice of data?.invoices ?? []) bySource[invoice.source].push(invoice);
+  const search = supplier.trim().toLocaleUpperCase('el-GR');
+  const filtering = !expenses && Boolean(data?.issuer_vat && buyer);
+  const rows = expenses ? bySource.received.filter(row=>!search ||
+    [row.issuer_name,row.issuer_vat,row.mark].some(v=>v?.toLocaleUpperCase('el-GR').includes(search))).reverse()
+    : data && !invalidLink && !(buyer && !data.issuer_vat) ? (buyer && data.issuer_vat
+      ? selectIssuedInvoices(bySource.transmitted,data.issuer_vat,buyer) : bySource.transmitted).slice().reverse() : [];
   const shownRows = filtering&&openOnly ? rows.filter(row=>isBillableInvoice(row)&&row.issue_date<=(data?.asOf??'')&&
     mydataReceivableBalance(row,data?.receipts?.[row.mark],data?.asOf??'')!==BigInt(0)) : rows;
   const visiblePage = Math.min(page,Math.max(0,Math.ceil(shownRows.length/rowsPerPage)-1));
   const clientsByVat = uniqueBillingClients(data?.clients??[]);
-  const importBuyers=new Map((data?.invoices??[]).flatMap(invoice=>{
+  const importBuyers=new Map(bySource.transmitted.flatMap(invoice=>{
     if (!data?.receipts?.[invoice.mark] || !invoice.counterpart_country || !invoice.counterpart_vat) return [];
     const client=clientsByVat.get(billingVatKey(invoice.counterpart_country,invoice.counterpart_vat));
     return client?[[invoice.mark,client.name] as const]:[];
@@ -238,23 +252,26 @@ function InvoiceList({clientId}:{clientId:string}) {
   return <section className="panel">
     <header><h2>ΑΑΔΕ myDATA</h2></header>
     <div className="panel-body">
-      {!clientId&&<MydataSync onInspect={attempt=>{
+      <div className="mydata-views" role="group" aria-label="Προβολή myDATA">
+        {(['transmitted','received','receivables'] as const).map(item=>
+          <button key={item} type="button" aria-pressed={view===item} onClick={()=>{
+            if(view===item)return;
+            setOpen(false);
+            setPage(0);
+            setView(item);
+          }}>
+            {item==='transmitted'?'Έσοδα':item==='received'?'Έξοδα':'Εκκρεμείς εισπράξεις'}
+            {data&&item!=='receivables'&&data.sources[item].complete&&<span>{bySource[item].length}</span>}
+          </button>)}
+      </div>
+      {!clientId&&<div hidden={expenses}><MydataSync onInspect={attempt=>{
         const dates = syncRange(attempt);
         clearClient();
-        setView('invoices');
+        setView('transmitted');
         setPeriod('custom');
         setCustom(dates);
         setRange(dates);
-      }}/>}
-      <div role="group" aria-label="Προβολή myDATA" style={{display:'flex',flexWrap:'wrap',gap:6,marginBottom:12}}>
-        <button type="button" className={view==='invoices'?'button button-green':'button button-outline'}
-          aria-pressed={view==='invoices'} onClick={()=>setView('invoices')}>Παραστατικά</button>
-        <button type="button" className={view==='receivables'?'button button-green':'button button-outline'}
-          aria-pressed={view==='receivables'} onClick={()=>{
-            setOpenOnly(false);
-            setView('receivables');
-          }}>Εκκρεμείς εισπράξεις</button>
-      </div>
+      }}/></div>}
       <div style={{display:'flex',gap:12,alignItems:'flex-end',flexWrap:'wrap'}}>
         <label>Περίοδος
           <select value={period} onChange={event=>{
@@ -266,7 +283,10 @@ function InvoiceList({clientId}:{clientId:string}) {
             {Object.entries(presets).map(([id,label])=><option key={id} value={id}>{label}</option>)}
           </select>
         </label>
-        <div style={{position:'relative',width:'min(300px,100%)',minWidth:0}}>
+        {expenses ? <label className="mydata-supplier">Προμηθευτής ή ΜΑΡΚ
+          <input type="search" value={supplier} placeholder="Επωνυμία, ΑΦΜ ή ΜΑΡΚ"
+            onChange={event=>{setSupplier(event.target.value);setPage(0)}}/>
+        </label> : <div style={{position:'relative',width:'min(300px,100%)',minWidth:0}}>
           <label htmlFor="invoice-client-search" style={{display:'block'}}>Πελάτης</label>
           <div style={{display:'flex',gap:6}}>
             <input id="invoice-client-search" role="combobox" aria-autocomplete="list"
@@ -290,8 +310,9 @@ function InvoiceList({clientId}:{clientId:string}) {
                 {difference>0&&' · '+difference+' ψηφία διαφορά'}</small>
             </li>)}
           </ul>
-        </div>
+        </div>}
         <button type="button" className="button button-outline" disabled={busy}
+          title="Οι ίδιες αναγνώσεις από την ΑΑΔΕ μπορούν να χρησιμοποιηθούν για 2 λεπτά."
           onClick={()=>setVersion(value=>value+1)}>Ανανέωση</button>
       </div>
       {period==='custom'&&<form onSubmit={event=>{event.preventDefault();setRange(custom);}}
@@ -304,7 +325,7 @@ function InvoiceList({clientId}:{clientId:string}) {
       </form>}
       {busy&&<p role="status">Ανάκτηση παραστατικών…</p>}
       {error&&<p role="alert">{error}</p>}
-      {importNotice&&<p role="status">{importNotice}</p>}
+      {!expenses&&importNotice&&<p role="status">{importNotice}</p>}
       {data&&<>
         {(['transmitted','received'] as const).map(source=>{
           const status = data.sources[source];
@@ -321,9 +342,9 @@ function InvoiceList({clientId}:{clientId:string}) {
           </div>;
         })}
         {!!data.crossConflicts && <p role="status">Διαφορές για το ίδιο ΜΑΡΚ μεταξύ διαβιβασθέντων και ληφθέντων ({data.crossConflicts}).</p>}
-        {query.trim()&&!buyer&&!options.length&&<p role="status">Δεν βρέθηκε πελάτης.</p>}
-        {invalidLink&&<p role="status">Ο πελάτης δεν είναι διαθέσιμος ή δεν έχει ΑΦΜ τιμολόγησης.</p>}
-        {!invalidLink&&!data.issuer_vat&&<div style={{marginTop:12}}>
+        {!expenses&&query.trim()&&!buyer&&!options.length&&<p role="status">Δεν βρέθηκε πελάτης.</p>}
+        {!expenses&&invalidLink&&<p role="status">Ο πελάτης δεν είναι διαθέσιμος ή δεν έχει ΑΦΜ τιμολόγησης.</p>}
+        {!expenses&&!invalidLink&&!data.issuer_vat&&<div style={{marginTop:12}}>
           <p>Όρισε μία φορά το ΑΦΜ της εταιρείας σου για να συνδεθούν τα εξερχόμενα με πελάτες.</p>
           <CityMydataIssuerSetting onSaved={()=>setVersion(value=>value+1)}/>
         </div>}
@@ -331,9 +352,9 @@ function InvoiceList({clientId}:{clientId:string}) {
           <CityMydataReceivables invoices={data.invoices} issuer={data.issuer_vat} asOf={data.asOf}
             clientsByVat={clientsByVat} receipts={data.receipts??{}} clientIds={receivableClientIds}
             partial={!complete||!data.balancesComplete} from={range.from} to={range.to} formatCents={formatCents}
-            onOpenClient={client=>{choose(client);setOpenOnly(true);setView('invoices');}}/>}
-        {view==='invoices'&&<>
-        {!invalidLink&&data.issuer_vat&&data.receipts&&<CityReceiptImport receipts={data.receipts} buyers={importBuyers} onImported={count=>{
+            onOpenClient={client=>{choose(client);setOpenOnly(true);setView('transmitted');}}/>}
+        {view!=='receivables'&&<>
+        {!expenses&&!invalidLink&&data.issuer_vat&&data.receipts&&<CityReceiptImport receipts={data.receipts} buyers={importBuyers} onImported={count=>{
           setImportNotice('Καταχωρίστηκαν '+count+' εισπράξεις.');
           setVersion(value=>value+1);
         }}/>}
@@ -362,10 +383,10 @@ function InvoiceList({clientId}:{clientId:string}) {
           <input type="checkbox" checked={openOnly} onChange={event=>{setOpenOnly(event.target.checked);setPage(0);}}/>
           Μόνο εκκρεμή και προς έλεγχο
         </label>}
-        <p role="status">{shownRows.length} {filtering?'παραστατικά προς τον επιλεγμένο λήπτη':'παραστατικά περιόδου'}.</p>
+        <p role="status"><strong>{sourceLabels[view]}</strong> · {shownRows.length} {filtering?'παραστατικά προς τον επιλεγμένο λήπτη':'παραστατικά περιόδου'}</p>
         <div className="scroll-x" style={{marginTop:12}}>
           <table>
-            <thead><tr><th>Πηγή</th><th>Ημερομηνία</th><th>Παραστατικό</th><th>Εκδότης</th><th>Λήπτης</th><th>Πελάτης CITY</th>
+            <thead><tr><th>Ημερομηνία</th><th>Παραστατικό</th><th>Εκδότης</th><th>Λήπτης</th>{!expenses&&<th>Πελάτης CRM</th>}
               <th>Καθαρή</th><th>ΦΠΑ</th><th>Σύνολο</th><th>ΜΑΡΚ</th>{filtering&&<th>Εισπράξεις</th>}</tr></thead>
             <tbody>{shownRows.length ? shownRows.slice(visiblePage*rowsPerPage,(visiblePage+1)*rowsPerPage).map(item=>{
               const issued = Boolean(data.issuer_vat&&isIssuedBy(item,data.issuer_vat));
@@ -374,8 +395,7 @@ function InvoiceList({clientId}:{clientId:string}) {
               const credit = related.credits.get(item.mark);
               const credits = data.receipts?.[item.mark]?.creditMarks ?? related.creditsByInvoice.get(item.mark)?.map(row=>row.mark) ?? [];
               return <tr key={item.mark}>
-              <td data-label="Πηγή">{sourceLabels[item.source]} {issued&&recentTransmission(item,athensDay(new Date()))&&<b className="badge badge-red">NEW</b>}</td>
-              <td data-label="Ημερομηνία">{item.issue_date}</td>
+              <td data-label="Ημερομηνία">{item.issue_date.split('-').reverse().join('/')} {!expenses&&issued&&recentTransmission(item,athensDay(new Date()))&&<b className="badge badge-red">NEW</b>}</td>
               <td data-label="Παραστατικό">{item.invoice_type} · {[item.series,item.serial].filter(Boolean).join(' / ')||'—'}
                 {['5.1','5.2'].includes(item.invoice_type)&&<small> · Πιστωτικό</small>}
                 {item.cancelled_by_mark&&<small> · Ακυρωμένο</small>}
@@ -389,17 +409,19 @@ function InvoiceList({clientId}:{clientId:string}) {
               <td data-label="Εκδότης">{item.issuer_name&&<div>{item.issuer_name}</div>}{[item.issuer_country,item.issuer_vat].filter(Boolean).join(' ')}</td>
               <td data-label="Λήπτης">{item.counterpart_name&&<div>{item.counterpart_name}</div>}
                 {[item.counterpart_country,item.counterpart_vat].filter(Boolean).join(' ')||'—'}</td>
-              <td data-label="Πελάτης CITY">{client ? <Link href={'/invoices?client='+encodeURIComponent(client.id)}>{client.name}</Link>
-                : issued ? 'Χωρίς αντιστοίχιση' : '—'}</td>
+              {!expenses&&<td data-label="Πελάτης CRM">{client ? <Link href={'/invoices?client='+encodeURIComponent(client.id)}>{client.name}</Link>
+                : issued ? 'Χωρίς αντιστοίχιση' : '—'}</td>}
               <td data-label="Καθαρή">{amount.format(Number(item.net))}</td><td data-label="ΦΠΑ">{amount.format(Number(item.vat))}</td>
               <td data-label="Σύνολο"><b>{amount.format(Number(item.gross))}</b></td><td data-label="ΜΑΡΚ">{item.mark}</td>
               {filtering&&<td data-label="Εισπράξεις">{data.receipts?.[item.mark] ?
                 <CityInvoiceReceipts mark={item.mark} receipts={data.receipts[item.mark]}
                   onSaved={applyReceipts}/> : '—'}</td>}
-            </tr>;}) : <tr><td colSpan={filtering?11:10}>{invalidLink || (buyer&&!data.issuer_vat) ? '—' : filtering
+            </tr>;}) : <tr><td colSpan={expenses?8:filtering?10:9}>{!data.sources[view].complete ? 'Η ανάκτηση δεν ολοκληρώθηκε.'
+              : expenses ? search ? 'Δεν βρέθηκαν έξοδα με αυτά τα κριτήρια.' : 'Δεν υπάρχουν έξοδα για αυτό το διάστημα.'
+              : invalidLink || (buyer&&!data.issuer_vat) ? '—' : filtering
               ? openOnly ? 'Δεν υπάρχουν εκκρεμή τιμολόγια ή τιμολόγια προς έλεγχο.'
                 : 'Δεν βρέθηκαν παραστατικά από το δικό σου ΑΦΜ προς το επιλεγμένο ΑΦΜ λήπτη.'
-              : 'Δεν εμφανίστηκαν παραστατικά για αυτό το διάστημα.'}</td></tr>}</tbody>
+              : 'Δεν υπάρχουν έσοδα για αυτό το διάστημα.'}</td></tr>}</tbody>
           </table>
         </div>
         {shownRows.length>rowsPerPage&&<div aria-label="Σελίδες αποτελεσμάτων" style={{display:'flex',gap:12,alignItems:'center',marginTop:12}}>

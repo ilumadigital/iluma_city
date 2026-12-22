@@ -139,6 +139,8 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
   const [step, go] = useState(1);
   const [warn, flag] = useState(false);
   const [noEmail, skip] = useState(false);
+  const [historical, setHistorical] = useState(Boolean(draft?.draft_plan[0]?.receivedOn));
+  const [singlePaid, setSinglePaid] = useState(draft?.draft_plan[0]?.receivedOn ?? '');
   const [recordDeposit, setRecordDeposit] = useState(false);
   const [depositDate, setDepositDate] = useState('');
   const [depositAmount, setDepositAmount] = useState('');
@@ -192,7 +194,8 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
     }
   const defaultEmail = draft ? (draft.client_email ?? client?.email) : selected?.email;
   const recipient = email.trim() || defaultEmail || '';
-  const suppress = recordDeposit || noEmail || !recipient;
+  const suppress = historical || recordDeposit || noEmail || !recipient;
+  const paymentDate = (i: number) => schedule.kind === 'single' ? singlePaid : schedule.rows[i]?.receivedOn ?? '';
   function nextStep() {
     const form = agreementForm.current!;
     flag(true);
@@ -221,7 +224,11 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
       vatIncluded: price.included,
       ...(price.manualVat === null ? { vatRate: price.rate } : {}),
       currency: price.currency,
-      installments: preview.map((i) => ({ ...i, activateOn: null })),
+      historical,
+      installments: preview.map((item, i) => ({
+        ...item, activateOn: null,
+        ...(historical ? { dueOn: null, receivedOn: paymentDate(i) } : {}),
+      })),
       noEmail: suppress,
       resolution,
     };
@@ -286,7 +293,8 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
   }
   return (
     <EntryDialog
-      title={draft?.settlement ? 'Απόφαση διακανονισμού' : draft ? 'Επεξεργασία πρόχειρου' : 'Νέα συμφωνία'}
+      title={draft?.settlement ? 'Απόφαση διακανονισμού' : historical ? 'Παλιά συμφωνία'
+        : draft ? 'Επεξεργασία πρόχειρου' : 'Νέα συμφωνία'}
       steps={[draft?.settlement ? 'Απόφαση' : 'Στοιχεία', 'Ποσό και δόσεις', 'Έλεγχος']}
       step={step - 1}
       busy={busy || previewBusy}
@@ -469,6 +477,24 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
         )}
         {step === 2 && (
           <>
+            {!draft?.settlement && (
+              <section className="deal-box">
+                <div className="deal-title">
+                  <h3>Τύπος συμφωνίας</h3>
+                  <div className="deal-switch" role="group" aria-label="Τύπος συμφωνίας">
+                    <button type="button" aria-pressed={!historical} onClick={() => setHistorical(false)}>Νέα</button>
+                    <button type="button" aria-pressed={historical} onClick={() => {
+                      setHistorical(true);
+                      setRecordDeposit(false);
+                      setEmailPreview(null);
+                    }}>Παλιά</button>
+                  </div>
+                </div>
+                <p className="deal-subtle">{historical
+                  ? 'Όλες οι δόσεις έχουν πληρωθεί. Βάλε την ημερομηνία κάθε κατάθεσης. Δεν θα σταλεί email στον πελάτη.'
+                  : 'Για πληρωμές που αναμένεις. Στο επόμενο βήμα επιλέγεις αν θα σταλεί email.'}</p>
+              </section>
+            )}
             {draft?.settlement ? (
               <section className="deal-box">
                 <Amounts price={price} totals={totals} />
@@ -497,6 +523,10 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
                 error={planError}
                 due={singleDue}
                 setDue={setSingleDue}
+                historical={historical}
+                today={today}
+                paid={singlePaid}
+                setPaid={setSinglePaid}
               />
             )}
           </>
@@ -505,21 +535,26 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
           <>
             <Amounts price={price} totals={totals} />
             <section className="deal-box">
-              <h3>Πλάνο πληρωμής</h3>
+              <h3>{historical ? 'Παλιά συμφωνία · Καταθέσεις' : 'Πλάνο πληρωμής'}</h3>
               {preview.map((r, i) => (
                 <div className="deal-review" key={i}>
                   <div>
                     <b>{r.label}</b>
                     <small>
-                      {i ? 'Χειροκίνητη ενεργοποίηση' : 'Άμεση ενεργοποίηση'}
-                      {r.dueOn ? ' · Λήξη ' + r.dueOn.split('-').reverse().join('/') : ''}
+                      {historical ? 'Πληρώθηκε στις ' + paymentDate(i).split('-').reverse().join('/') : <>
+                        {i ? 'Χειροκίνητη ενεργοποίηση' : 'Άμεση ενεργοποίηση'}
+                        {r.dueOn ? ' · Λήξη ' + r.dueOn.split('-').reverse().join('/') : ''}
+                      </>}
                     </small>
                   </div>
                   <strong>{money(r.amountCents, price.currency)}</strong>
                 </div>
               ))}
             </section>
-            <section className="deal-box">
+            {historical ? (
+              <p role="status">Με την οριστικοποίηση θα καταχωριστούν όλες οι δόσεις ως εξοφλημένες με τραπεζική κατάθεση.
+                Οι αποδείξεις θα αποθηκευτούν χωρίς αποστολή email.</p>
+            ) : <section className="deal-box">
               <h3>Πρώτο αίτημα πληρωμής · {money(preview[0].amountCents, price.currency)}</h3>
               {!draft?.settlement && (
                 <label className="deal-check">
@@ -590,7 +625,7 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
                   <p>Ο σύνδεσμος πληρωμής δημιουργείται κατά την οριστικοποίηση.</p>
                 </section>
               )}
-            </section>
+            </section>}
           </>
         )}
         {issue && <p role="alert">{issue}</p>}
@@ -631,7 +666,7 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
                   (!!draft?.settlement && !resolution) || busy || previewBusy || !selected || !preview
                 }
               >
-                {recordDeposit ? 'Οριστικοποίηση και καταχώριση κατάθεσης' : draft?.settlement
+                {historical ? 'Οριστικοποίηση χωρίς email' : recordDeposit ? 'Οριστικοποίηση και καταχώριση κατάθεσης' : draft?.settlement
                   ? fallback
                     ? 'Απόρριψη και ενεργοποίηση αρχικού πλάνου'
                     : 'Έγκριση και ενεργοποίηση πλάνου'

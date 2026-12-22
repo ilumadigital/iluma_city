@@ -39,6 +39,8 @@ export type FinancialReceivable = {
   id: string;
   agreement_id: string;
   ordinal: number;
+  historical?: boolean;
+  last_received_on?: string | null;
   label: string;
   amount_cents: string;
   paid_cents: string;

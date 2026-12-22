@@ -144,6 +144,43 @@ try {
   mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-22T08:00:00Z')});
   try {
     await inContext(async db=>{
+      await db.query('SAVEPOINT historical_installments');
+      const post=(values,key=randomUUID())=>applyFinancialAction(db,org,user,key,financialAction({clientId:created,...values}));
+      const dates=['2026-12-01','2026-12-21','2026-12-22'];
+      const installments=form.installments.map((item,i)=>({...item,activateOn:null,receivedOn:dates[i]}));
+      const input={...form,historical:true,noEmail:false,intent:'draft',installments};
+      for(const invalid of [{receivedOn:null},{receivedOn:'2026-12-23'},{dueOn:dates[2]},{activateOn:dates[1]}]){
+        await assert.rejects(async()=>post({...input,installments:[...installments.slice(0,2),{...installments[2],...invalid}]}));
+      }
+      await assert.rejects(async()=>post({...input,historical:false}),/παλιά συμφωνία/);
+      const draft=await post(input);
+      assert.deepEqual(draft.draft_plan.map(row=>row.receivedOn),dates);
+      assert.equal((await readFinancialWorkspace(db,org,created,0)).payments.length,0);
+      const finalize={...input,intent:'finalize',id:draft.id,version:draft.version};
+      const key=randomUUID();
+      const saved=await post(finalize,key);
+      assert.deepEqual(await post(finalize,key),saved);
+      const view=await readFinancialWorkspace(db,org,created,0);
+      assert.equal(view.payments.length,3);
+      assert.deepEqual(view.receivables.map(r=>[r.last_received_on,r.paid_cents,r.request_id,r.due_on]),
+        dates.map((day,i)=>[day,i===0?'120000':'90000',null,null]));
+      assert.equal(view.totals[0].collected_cents,'300000');
+      assert.equal(view.totals[0].open_cents,'0');
+      assert.equal(view.totals[0].future_cents,'0');
+      assert.ok(view.payments.every(p=>p.document_id&&p.method==='bank_transfer'&&p.amount_cents===p.allocated_cents));
+      for(const table of ['financial_payment_requests','financial_public_links','financial_email_queue']){
+        assert.equal((await db.query('SELECT 1 FROM city_crm.'+table+' WHERE organization_id=$1',[org])).rowCount,0);
+      }
+      const last=view.receivables[2];
+      await post({action:'reverse',paymentId:view.payments.find(p=>p.received_on===dates[2]).id,reason:'Synthetic',receivedOn:dates[2]});
+      await assert.rejects(async()=>post({action:'activate',receivableId:last.id}),/παλιά συμφωνία/);
+      await post({action:'collect',method:'bank_transfer',amount:'900',currency:'EUR',receivedOn:dates[2],receivableId:last.id,sendReceipt:true});
+      await post({...input,intent:'finalize',installments:[{label:'Single',basis:'percent',value:'100',receivedOn:dates[1]}]});
+      assert.equal((await db.query('SELECT 1 FROM city_crm.financial_email_queue WHERE organization_id=$1',[org])).rowCount,0);
+      await db.query('ROLLBACK TO SAVEPOINT historical_installments');
+    });
+    console.log('PASS historical installments, draft, dates, retry, reversal and no mail');
+    await inContext(async db=>{
       await db.query('SAVEPOINT prior_deposit');
       const post=(values,key=randomUUID())=>applyFinancialAction(db,org,user,key,financialAction({clientId:created,...values}));
       const submit={...form,intent:'finalize',noEmail:false,priorDeposit:{amount:'558,00',receivedOn:'2026-12-19'}};
