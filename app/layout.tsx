@@ -8,5 +8,12 @@ import './workspace.css';
 import './agreements.css';
 import './messages.css';
 export const viewport:Viewport={themeColor:'#304fc8',width:'device-width',initialScale:1,viewportFit:'cover'};
-export const metadata: Metadata = {manifest:'/manifest.webmanifest',icons:{apple:'/city-icon/180?v=2',icon:[{url:'/cityfavicon.png',type:'image/png'},{url:'/cityfavicon.webp',type:'image/webp'}]},appleWebApp:{capable:true,title:'ILUMA CRM',statusBarStyle:'default'},applicationName:'ILUMA CRM',title:'ILUMA CRM', description:'ILUMA Digital Agency · CRM'};
+export const metadata: Metadata = {manifest:'/manifest.webmanifest',icons:{
+  apple: {url:'/city-icon/180?v=3',sizes:'180x180',type:'image/png'},
+  icon: [
+    {url:'/favicon.ico?v=3',sizes:'16x16 32x32 48x48',type:'image/x-icon'},
+    {url:'/cityfavicon.png?v=3',sizes:'200x200',type:'image/png'},
+    {url:'/cityfavicon.webp?v=3',sizes:'200x200',type:'image/webp'}
+  ]
+},appleWebApp:{capable:true,title:'ILUMA CRM',statusBarStyle:'default'},applicationName:'ILUMA CRM',title:'ILUMA CRM', description:'ILUMA Digital Agency · CRM'};
 export default function RootLayout({children}:{children:React.ReactNode}) {return <html lang="el"><body><InstallListener/>{children}</body></html>}

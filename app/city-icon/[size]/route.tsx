@@ -10,7 +10,8 @@ export async function GET(_: Request, ctx: { params: Promise<{ size: string }> }
   const maskable = name === 'maskable';
   const size = maskable ? 512 : Number(name);
   if (![180, 192, 512].includes(size)) return new Response(null, { status: 404 });
-  const edge = maskable ? 390 : size;
+  // Keep the entire wordmark within the circular safe area on adaptive launchers.
+  const edge = maskable ? 344 : size;
   return new ImageResponse(
     <div
       style={{
@@ -19,7 +20,7 @@ export async function GET(_: Request, ctx: { params: Promise<{ size: string }> }
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'center',
-        background: '#d4ff00',
+        background: '#004aac',
       }}
     >
       <img

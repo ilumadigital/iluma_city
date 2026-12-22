@@ -209,6 +209,7 @@ test('Service worker renders event titles and restricts offer and client destina
   events.push({ data: { json: () => offer }, waitUntil });
   await done;
   assert.equal(notification.title, offer.title);
+  assert.equal(notification.icon, manifest().icons.find(icon => icon.sizes === '192x192').src);
   assert.equal(notification.data.path, '/proposals#offer-' + id);
   const click = async (path) => {
     events.notificationclick({ notification: { close() {}, data: { path } }, waitUntil });

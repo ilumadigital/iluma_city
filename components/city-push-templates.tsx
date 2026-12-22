@@ -170,7 +170,7 @@ export function PushTemplates({ onDirty }: { onDirty: (dirty: boolean) => void }
         <aside>
           <h4>Προεπισκόπηση</h4>
           {sample ? <div className="push-sample">
-            <img src="/city-icon/192?v=2" width={38} height={38} alt=""/>
+            <img src="/city-icon/192?v=3" width={38} height={38} alt=""/>
             <div><small>ILUMA CRM <span>τώρα</span></small>
               <strong>{sample.title}</strong><div>{sample.body}</div>
             </div>
