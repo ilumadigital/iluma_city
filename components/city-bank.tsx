@@ -2,6 +2,7 @@
 import {useLiveVersion} from './city-live';
 
 import Link from 'next/link';
+import { isOldDeposit } from '@/lib/city-deposit-date';
 import { useEffect, useState, type FormEvent } from 'react';
 import { centsInput, financialCurrencies, type FinancialCurrency } from '@/lib/city-financial-fields';
 
@@ -42,12 +43,12 @@ function useBankPage<T>(path:string) {
       .catch(issue=>{if (!controller.signal.aborted) setFailure(issue.message);});
     return ()=>controller.abort();
   },[liveRevision,path,version]);
-  async function save(values:Record<string,unknown>,message:string) {
+  async function save(values:Record<string,unknown>,message:string|((result:{oldDeposit?:boolean})=>string)) {
     if (busy) return false;
     setBusy(true);setFailure('');setStatus('');
     try {
-      await call(url,undefined,values);
-      setStatus(message);window.dispatchEvent(new Event('city-refresh'));
+      const result=await call<{oldDeposit?:boolean}>(url,undefined,values);
+      setStatus(typeof message==='string'?message:message(result));window.dispatchEvent(new Event('city-refresh'));
       setVersion(current=>current+1);
       return true;
     } catch (issue) {
@@ -98,6 +99,7 @@ export function CityBankAccounts() {
 }
 
 export function CityBankSubmissions() {
+  const [receivedOn,setReceivedOn] = useState('');
   const [offset,setOffset] = useState(0);
   const {data,failure,status,busy,save} = useBankPage<SubmissionsPage>(url+'?offset='+offset);
   const [review,setReview] = useState<{submission:Submission;mode:'confirm'|'reject'}|null>(null);
@@ -106,8 +108,11 @@ export function CityBankSubmissions() {
     if (!review) return;
     const values=Object.fromEntries(new FormData(event.currentTarget));
     if (await save({...values,action:review.mode,id:review.submission.id,sendReceipt:review.mode==='confirm'},
-      review.mode==='confirm'?'Η είσπραξη καταχωρίστηκε και η απόδειξη μπήκε στην ουρά αποστολής.':'Το καταθετήριο απορρίφθηκε.')) setReview(null);
+      review.mode==='reject'?'Το καταθετήριο απορρίφθηκε.':result=>result.oldDeposit
+        ?'Η παλιά κατάθεση καταχωρίστηκε χωρίς αποστολή email.'
+        :'Η είσπραξη καταχωρίστηκε και η απόδειξη μπήκε στην ουρά αποστολής.')) setReview(null);
   }
+  const oldDeposit = review?.mode==='confirm' && isOldDeposit(receivedOn,review.submission.deposited_on);
   return <section className="city-financial">
     <h3>Καταθετήρια</h3>
     {failure&&<p role="alert">{failure}</p>}
@@ -127,14 +132,15 @@ export function CityBankSubmissions() {
             <label>Πραγματικό ποσό που πιστώθηκε ({review.submission.currency})<input name="amount" inputMode="decimal" required
               defaultValue={review.submission.declared_cents?centsInput(review.submission.declared_cents):''}
               placeholder="Ποσό από την τράπεζα" maxLength={20}/></label>
-            <label>Ημερομηνία είσπραξης<input type="date" name="receivedOn" max={localDate()} defaultValue={review.submission.deposited_on??localDate()} required/></label>
+            <label>Ημερομηνία είσπραξης<input type="date" name="receivedOn" max={localDate()} value={receivedOn} onChange={e=>setReceivedOn(e.target.value)} required/></label>
             <label>Αναφορά τράπεζας<input name="reference" maxLength={160}/></label>
           </>}
           <label>{review.mode==='confirm'?'Σημείωση':'Αιτιολογία απόρριψης'}<textarea name="note" maxLength={1000} required={review.mode==='reject'}/></label>
         </div>
       </fieldset>
+      {oldDeposit&&<p role="status">Παλιά κατάθεση (3+ ημερών). Η απόδειξη θα αποθηκευτεί χωρίς να σταλεί email στον πελάτη.</p>}
       <div className="city-client-actions">
-        <button type="submit" className="button button-green" disabled={busy}>{review.mode==='confirm'?'Επιβεβαίωση και αποστολή απόδειξης':'Απόρριψη'}</button>
+        <button type="submit" className="button button-green" disabled={busy}>{review.mode==='reject'?'Απόρριψη':oldDeposit?'Επιβεβαίωση χωρίς email':'Επιβεβαίωση και αποστολή απόδειξης'}</button>
         <button type="button" className={button} disabled={busy} onClick={()=>setReview(null)}>Κλείσιμο</button>
       </div>
     </form>}
@@ -157,7 +163,7 @@ export function CityBankSubmissions() {
           <a className={button} href={url+'/'+submission.id}>Καταθετήριο PDF</a>
           {submission.receipt_id&&<a className={button} href={'/api/city/financial/documents/'+submission.receipt_id}>Απόδειξη PDF</a>}
           {submission.state==='pending'&&<>
-            <button type="button" className={button} disabled={busy} onClick={()=>setReview({submission,mode:'confirm'})}>Έλεγχος και απόδειξη</button>
+            <button type="button" className={button} disabled={busy} onClick={()=>{setReceivedOn(submission.deposited_on??localDate());setReview({submission,mode:'confirm'})}}>Έλεγχος και απόδειξη</button>
             <button type="button" className={button} onClick={()=>setReview({submission,mode:'reject'})}>Απόρριψη</button>
           </>}
         </div></td>

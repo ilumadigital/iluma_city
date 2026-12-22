@@ -7,6 +7,7 @@ import {useLiveVersion} from './city-live';
 
 import {AgreementForm} from './city-agreement-form';
 import {office,Sms} from './city-office';
+import {isOldDeposit} from '@/lib/city-deposit-date';
 import {receiptCents} from '@/lib/city-receipt-amounts';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -71,6 +72,9 @@ const credit = (payment:FinancialPayment) => BigInt(payment.amount_cents)-BigInt
 function ReceiptForm({action,client,view,save,close,busy}:{
   action:ReceiptAction;client:Customer;view:FinancialWorkspace;save:Save;close:()=>void;busy:boolean;
 }) {
+  const [receivedOn,setReceivedOn]=useState(localDate);
+  const [method,setMethod]=useState('bank_transfer');
+  const oldDeposit=method==='bank_transfer'&&isOldDeposit(receivedOn);
   const labels = {collect:'Καταχώριση είσπραξης',allocate:'Κατανομή πιστωτικού',reverse:'Αντιλογισμός είσπραξης'};
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -88,11 +92,12 @@ function ReceiptForm({action,client,view,save,close,busy}:{
         {action.target&&action.agreement?<p>{action.agreement.title} · {action.target.label} · {euro(String(remaining(action.target)),action.agreement.currency)}</p>
           :<label>Νόμισμα<CurrencySelect value="EUR"/></label>}
         <label>Ποσό<input name="amount" inputMode="decimal" required/></label>
-        <label>Ημερομηνία είσπραξης<input name="receivedOn" type="date" defaultValue={localDate()} required/></label>
-        <label>Τρόπος<select name="method">{Object.entries(methods).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+        <label>Ημερομηνία είσπραξης<input name="receivedOn" type="date" value={receivedOn} onChange={e=>setReceivedOn(e.target.value)} required/></label>
+        <label>Τρόπος<select name="method" value={method} onChange={e=>setMethod(e.target.value)}>{Object.entries(methods).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
         <label>Αναφορά<input name="reference" maxLength={160}/></label>
         <label>Σημειώσεις<textarea name="notes" maxLength={1000}/></label>
-        <label className="city-financial-check"><input name="sendReceipt" type="checkbox"/> Αποστολή απόδειξης με email</label>
+        {oldDeposit?<p role="status">Παλιά κατάθεση (3+ ημερών). Η απόδειξη θα αποθηκευτεί χωρίς να σταλεί email στον πελάτη.</p>:
+          <label className="city-financial-check"><input name="sendReceipt" type="checkbox"/> Αποστολή απόδειξης με email</label>}
       </>:action.kind==='allocate'?<>
         <p>Διαθέσιμο πιστωτικό {euro(String(credit(action.payment)),action.payment.currency)}</p>
         <label>Δόση<select name="receivableId" defaultValue="" required>
@@ -239,14 +244,16 @@ export function CityFinancial({client}:{client?:Customer}) {
     const intent=path+'\n'+body;
     if (last.current?.body!==intent) last.current={body:intent,key:crypto.randomUUID()};
     try {
-      const result=await request<{recipient?:string}>(path,{method:'POST',
+      const result=await request<{recipient?:string;result?:{oldDeposit?:boolean;depositPaymentId?:string}}>(path,{method:'POST',
         headers:{'Content-Type':'application/json','Idempotency-Key':last.current.key},body});
       last.current=null;
       if (testPaymentLink) {
         setNotice('Το δοκιμαστικό email υποβλήθηκε προς αποστολή στο '+result.recipient+'.');
         return true;
       }
-      setNotice(action.action==='save'&&action.intent==='finalize'?
+      setNotice(result.result?.depositPaymentId?'Η συμφωνία και η παλιά κατάθεση καταχωρίστηκαν χωρίς αποστολή email.':
+        result.result?.oldDeposit?'Η παλιά κατάθεση καταχωρίστηκε χωρίς αποστολή email.':
+        action.action==='save'&&action.intent==='finalize'?
         (action.resolution==='approve'?'Εγκρίθηκε ο διακανονισμός.':action.resolution==='fallback'?'Διατηρήθηκε το αρχικό πλάνο.':'Η συμφωνία οριστικοποιήθηκε.')+
         ' Ενεργοποιήθηκε το πρώτο αίτημα πληρωμής.':'Η ενέργεια καταχωρίστηκε.');
       refresh();

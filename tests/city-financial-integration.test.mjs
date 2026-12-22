@@ -78,6 +78,51 @@ try {
   const form={action:'save',title:'Test agreement',agreedOn:'2026-12-01',currency:'EUR',amount:'3000',vat:'0',vatIncluded:true,
     recipientEmail:'demo@example.test',installments:[{label:'Start',basis:'percent',value:'40'},{label:'Milestone',basis:'percent',value:'30'},
       {label:'Handover',basis:'percent',value:'30',activateOn:'2026-12-03'}]};
+  const {mock}=await import('node:test');
+  const {depositCutoff,isOldDeposit}=await import('../lib/city-deposit-date.ts');
+  assert.equal(depositCutoff(new Date('2026-12-21T21:59:59Z')),'2026-12-18');
+  assert.equal(depositCutoff(new Date('2026-12-21T22:00:00Z')),'2026-12-19');
+  assert.equal(depositCutoff(new Date('2026-03-29T21:00:00Z')),'2026-03-27');
+  assert.equal(depositCutoff(new Date('2026-10-25T22:00:00Z')),'2026-10-23');
+  assert.equal(depositCutoff(new Date('2027-01-01T10:00:00Z')),'2026-12-29');
+  assert.equal(isOldDeposit('2026-12-20','2026-12-19',new Date('2026-12-22T08:00:00Z')),true);
+  mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-22T08:00:00Z')});
+  try {
+    await inContext(async db=>{
+      await db.query('SAVEPOINT prior_deposit');
+      const post=(values,key=randomUUID())=>applyFinancialAction(db,org,user,key,financialAction({clientId:created,...values}));
+      const submit={...form,intent:'finalize',noEmail:false,priorDeposit:{amount:'558,00',receivedOn:'2026-12-19'}};
+      await assert.rejects(async()=>post({...submit,intent:'draft'}),/οριστικοποίηση/);
+      await assert.rejects(async()=>post({...submit,priorDeposit:{amount:'0',receivedOn:'2026-12-19'}}),/Ποσό/);
+      await assert.rejects(async()=>post({...submit,priorDeposit:{amount:'1',receivedOn:'2026-12-20'}}),{status:400});
+      const key=randomUUID();
+      const saved=await post(submit,key);
+      assert.deepEqual(await post(submit,key),saved);
+      const view=await readFinancialWorkspace(db,org,created,0);
+      assert.equal(view.agreements.length,1);
+      assert.equal(view.payments.length,1);
+      assert.equal(view.payments[0].id,saved.depositPaymentId);
+      assert.equal(view.payments[0].received_on,'2026-12-19');
+      assert.equal(view.totals[0].collected_cents,'55800');
+      assert.equal(view.totals[0].open_cents,'64200');
+      const queued=async()=> (await db.query('SELECT id FROM city_crm.financial_email_queue WHERE organization_id=$1',[org])).rowCount;
+      assert.equal(await queued(),0);
+      assert.equal((await db.query('SELECT id FROM city_crm.financial_documents WHERE organization_id=$1',[org])).rowCount,2);
+      assert.equal((await db.query("SELECT target FROM city_crm.office_events WHERE organization_id=$1 AND kind='invoice' AND target=$2",[org,saved.depositPaymentId])).rowCount,1);
+      const manual={action:'collect',method:'bank_transfer',amount:'1',currency:'EUR',sendReceipt:true};
+      for(const day of ['2026-12-19','2025-01-01']){
+        const result=await post({...manual,receivedOn:day});
+        assert.ok(result.documentId && result.oldDeposit);
+      }
+      assert.equal(await queued(),0);
+      for(const day of ['2026-12-20','2026-12-21','2026-12-22'])await post({...manual,receivedOn:day});
+      assert.equal(await queued(),3);
+      await post({...manual,receivedOn:'2026-12-22',sendReceipt:false});
+      assert.equal(await queued(),3);
+      await db.query('ROLLBACK TO SAVEPOINT prior_deposit');
+    });
+  } finally {mock.timers.reset()}
+  console.log('PASS historical agreement deposit, atomic retry, receipt PDF record, invoice task, Athens calendar cutoff and recent opt-in');
   const draft=await act({...form,intent:'draft'});
   assert.equal((await workspace()).receivables.length,0);
   const key=randomUUID();
@@ -219,10 +264,30 @@ try {
   assert.equal(await factsFor('deposit:'+pending.id,salesperson),undefined);
   assert.equal((await inContext(db=>getBankPdf(db,org,user,pending.id))).status,200);
   const confirmation={id:pending.id,action:'confirm',amount:'115',receivedOn:'2026-12-07',sendReceipt:true};
-  const confirmations=await Promise.allSettled([
-    inContext(db=>reviewBankSubmission(db,org,user,confirmation)),
-    inContext(db=>reviewBankSubmission(db,org,user,confirmation))
-  ]);
+  // A backdated deposit still confirms successfully with no email job.
+  mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-10T12:00:00Z')});
+  let confirmations;
+  try {
+    for(const day of ['2026-12-07','2026-12-10']){
+      await inContext(async db=>{
+        await db.query('SAVEPOINT backdated_bank');
+        const result=await reviewBankSubmission(db,org,user,{...confirmation,receivedOn:day});
+        assert.equal(result.oldDeposit,true);
+        const [proof]=(await listBankSubmissions(db,org,0)).submissions;
+        assert.equal(proof.state,'confirmed');
+        assert.ok(proof.receipt_id);
+        assert.equal(proof.receipt_email_status,null);
+        assert.equal((await db.query('SELECT id FROM city_crm.financial_email_queue WHERE organization_id=$1 AND document_id=$2',[org,proof.receipt_id])).rowCount,0);
+        await db.query('ROLLBACK TO SAVEPOINT backdated_bank');
+      });
+    }
+    // Keep the existing mail/retry scenario within two days of its fixed deposit date.
+    mock.timers.setTime(Date.parse('2026-12-09T12:00:00Z'));
+    confirmations=await Promise.allSettled([
+      inContext(db=>reviewBankSubmission(db,org,user,confirmation)),
+      inContext(db=>reviewBankSubmission(db,org,user,confirmation))
+    ]);
+  } finally {mock.timers.reset()}
   assert.equal(confirmations.filter(result=>result.status==='fulfilled').length,1);
   assert.equal(confirmations.filter(result=>result.status==='rejected'&&result.reason.status===409).length,1);
   assert.equal((await workspace()).totals[0].collected_cents,'61500');

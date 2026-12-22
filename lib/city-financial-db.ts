@@ -1,7 +1,8 @@
 import 'server-only';
 import { agreementStatusSql } from './city-agreement-status';
 import type { AgreementCounts, AgreementView } from './city-financial-types';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { isOldDeposit } from './city-deposit-date';
 import type { PoolClient } from 'pg';
 import type { FinancialAction } from './city-financial-actions';
 import type { FinancialAgreement, FinancialPayment, FinancialReceivable, FinancialTotals } from './city-financial-types';
@@ -276,6 +277,9 @@ async function issueRequest(context: Context, receivableId: string,noEmail=false
 async function saveAgreement(context: Context, action: Extract<FinancialAction, {action:'save'}>, hold:boolean) {
   const {db,org,clientId} = context;
   const input = action.agreement;
+  const deposit = action.priorDeposit;
+  if (deposit && (hold || action.intent!=='finalize' || action.resolution || !isOldDeposit(deposit.receivedOn)))
+    throw new CityAccessError(400,'Η παλιά κατάθεση πρέπει να έχει γίνει τουλάχιστον 3 ημέρες πριν από σήμερα.');
   const before = action.id ? await getAgreement(context,action.id) : null;
   if (before && before.version !== action.version)
     throw new CityAccessError(409,'Η συμφωνία άλλαξε ή έχει ήδη οριστικοποιηθεί. Ανανέωσε τη σελίδα.');
@@ -319,6 +323,7 @@ async function saveAgreement(context: Context, action: Extract<FinancialAction, 
     `, [org,clientId,...fields]);
 
   let requestId = null;
+  let depositPaymentId: string | undefined;
   if (action.intent==='finalize'&&!hold) {
     const { rows: [first] } = await db.query<{ id: string }>(`
       WITH inserted AS (
@@ -331,11 +336,19 @@ async function saveAgreement(context: Context, action: Extract<FinancialAction, 
       )
       SELECT id FROM inserted WHERE ordinal=1
     `, [org,clientId,row.id,input.currency,JSON.stringify(input.draftPlan)]);
-    requestId = await issueRequest(context,first.id,action.noEmail);
+    requestId = await issueRequest(context,first.id,Boolean(deposit) || action.noEmail);
+    if (deposit) {
+      // Both entries commit together. The outer idempotency key protects the entire operation.
+      const receipt = await applyFinancialAction(db,org,context.user,randomUUID(),{
+        action:'collect',clientId,receivableId:first.id,currency:input.currency,
+        method:'bank_transfer',...deposit,reference:'',notes:'',sendReceipt:false,
+      }) as {paymentId:string};
+      depositPaymentId = receipt.paymentId;
+    }
   }
   return {
     agreementId: row.id, before,
-    after: {...await getAgreement(context,row.id), requestId}
+    after: {...await getAgreement(context,row.id), requestId, ...(depositPaymentId?{depositPaymentId}:{})}
   };
 }
 
@@ -376,15 +389,17 @@ async function collect(context: Context, action: Extract<FinancialAction,{action
     "SELECT number FROM city_crm.financial_documents WHERE organization_id=$1 AND request_id=$2 AND kind='proforma'",
     [org,target.request_id])).rows[0] : undefined;
   const remaining=target ? String(BigInt(target.amount_cents)-BigInt(target.paid_cents)-allocated) : undefined;
+  // Decide at entry time, independently of any checkbox or subsequent mail retry.
+  const oldDeposit = action.method==='bank_transfer' && isOldDeposit(action.receivedOn);
   const documentId = await createDocument(db,org,clientId,'collection_receipt',payment.id,
-    action.sendReceipt ? details.recipientEmail??details.clientEmail : null,{
+    action.sendReceipt && !oldDeposit ? details.recipientEmail??details.clientEmail : null,{
       clientName,clientDetails,customerEmail:details.clientEmail,relatedProforma:related?.number,
       remainingCents:remaining,projectTitle,itemLabel,itemDescription,dueOn:null,
       receivedOn:action.receivedOn,method:action.method,transactionReference:action.reference,
       currency:action.currency,amountCents:action.amountCents,netCents:null,vatCents:null
     });
   return {agreementId:target?.agreement_id??null,before:target,after:{
-    paymentId:payment.id,documentId,amountCents:action.amountCents,allocatedCents:String(allocated),
+    paymentId:payment.id,documentId,...(oldDeposit?{oldDeposit:true}:{}),amountCents:action.amountCents,allocatedCents:String(allocated),
     creditCents:String(BigInt(action.amountCents)-allocated),receivableId:target?.id??null
   }};
 }
@@ -492,7 +507,7 @@ export async function dueFinancialInstallments(db: PoolClient,org: string) {
 
 export async function applyFinancialAction(
   db: PoolClient, org: string, user: string, key: string, action: FinancialAction, issuance:'issue'|'await-settlement'='issue'
-) {
+): Promise<unknown> {
   const {clientId} = action;
   // Serialize mutations of a client's financial positions, and bind retries to the original payload.
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[org+':financial:client:'+clientId]);

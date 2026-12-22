@@ -1,5 +1,6 @@
 import { lockPaymentChoice } from './city-payment-links';
 import 'server-only';
+import { isOldDeposit } from './city-deposit-date';
 import { createHash } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { PDFDocument } from 'pdf-lib';
@@ -195,15 +196,19 @@ export async function reviewBankSubmission(db:PoolClient,org:string,user:string,
   if (submission.state!=='pending') throw new CityAccessError(409,'Το καταθετήριο έχει ήδη ελεγχθεί.');
   const note = financialText(raw.note,1000,'Σημείωση ελέγχου',raw.action==='reject');
   let paymentId = null;
+  let oldDeposit = false;
   if (raw.action==='confirm') {
+    const receivedOn=financialDate(raw.receivedOn,'Είσπραξη',true)!;
+    oldDeposit=isOldDeposit(receivedOn,submission.deposited_on);
     const result = await applyFinancialAction(db,org,user,id,{
       action:'collect',clientId:submission.client_id,receivableId:submission.receivable_id,
       currency:submission.currency,method:'bank_transfer',
-      receivedOn:financialDate(raw.receivedOn,'Είσπραξη',true)!,
+      receivedOn,
       amountCents:String(financialAmount(raw.amount,'Πραγματικό ποσό')),
-      reference:financialText(raw.reference,160,'Αναφορά'),notes:note,sendReceipt:raw.sendReceipt===true
-    }) as {paymentId:string;documentId:string};
-    if (raw.sendReceipt===true) {
+      reference:financialText(raw.reference,160,'Αναφορά'),notes:note,sendReceipt:raw.sendReceipt===true && !oldDeposit
+    }) as {paymentId:string;documentId:string;oldDeposit?:boolean};
+    oldDeposit ||= Boolean(result.oldDeposit);
+    if (raw.sendReceipt===true && !oldDeposit) {
       const email=await db.query(`
         SELECT 1 FROM city_crm.financial_email_queue
         WHERE organization_id=$1 AND document_id=$2 AND schedule_key='initial'
@@ -217,7 +222,7 @@ export async function reviewBankSubmission(db:PoolClient,org:string,user:string,
     SET state=$3,reviewed_at=now(),reviewed_by=$4,review_note=$5,payment_id=$6
     WHERE organization_id=$1 AND id=$2
   `,[org,id,paymentId?'confirmed':'rejected',user,note,paymentId]);
-  return {paymentId};
+  return {paymentId,oldDeposit};
 }
 
 export async function getBankPdf(db:PoolClient,org:string,user:string,id:string) {
