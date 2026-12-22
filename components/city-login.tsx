@@ -1,4 +1,5 @@
 'use client';
+import { CityLocationGate } from './city-location-gate';
 import { CityMark } from './city-symbol';
 import { useState, useRef, useEffect, type FormEvent } from 'react';
 import { authClient } from '@/lib/auth-client';
@@ -103,13 +104,27 @@ function Challenge({ siteKey, change }: { siteKey: string; change: (s: string) =
   );
 }
 
-export function CityLogin({ siteKey }: { siteKey: string | null }) {
+export function CityLogin({ siteKey, validFor }: { siteKey: string | null; validFor: number }) {
+  const [expired, expire] = useState(false);
+  useEffect(() => {
+    const timeout = setTimeout(() => expire(true), validFor);
+    const recheck = (event: PageTransitionEvent) => {
+      if (event.persisted) expire(true);
+    };
+    window.addEventListener('pageshow', recheck);
+    return () => {
+      clearTimeout(timeout);
+      window.removeEventListener('pageshow', recheck);
+    };
+  }, [validFor]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [token, setToken] = useState('');
   const [revision, reset] = useState(0);
+
+  if (expired) return <CityLocationGate expired />;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -123,6 +138,10 @@ export function CityLogin({ siteKey }: { siteKey: string | null }) {
         fetchOptions: { headers: siteKey ? { 'x-captcha-response': token } : {} },
       });
       if (result.error) {
+        if (result.error.code === 'CITY_LOCATION_REQUIRED') {
+          expire(true);
+          return;
+        }
         setMessage(
           result.error.status === 403
             ? 'Ο έλεγχος ασφαλείας έληξε ή απέτυχε. Δοκίμασε ξανά.'

@@ -17,7 +17,13 @@
 
 ## Σύνδεση
 
-Το **CITY production release** διαβάζει το `CITY_TURNSTILE_SECRET` από το περιβάλλον `production` των GitHub Actions και το μεταφέρει μέσω SSH στο αρχείο ρυθμίσεων του server. Στο Cloudflare Turnstile το widget πρέπει να επιτρέπει το `city.iluma.gr`. Μόνο το δημόσιο site key φτάνει στον browser. Η εφαρμογή ελέγχει κάθε αίτημα σύνδεσης με το Siteverify, το hostname και την ενέργεια `city_login`. Το Authenticator παραμένει απαραίτητο.
+Το **Κάντε κλικ για σύνδεση** ζητά την τρέχουσα θέση από τον browser μέσω HTTPS. Η άδεια τοποθεσίας πρέπει να είναι ενεργή στη συσκευή και στον ιστότοπο. Αν υπάρχει πολιτική `Permissions-Policy` στον reverse proxy, πρέπει να επιτρέπει το `geolocation=(self)`. Αν η θέση είναι εκτός Ελλάδας, δεν επιβεβαιώνεται ή έχει ακρίβεια χειρότερη από 10 χλμ., η φόρμα μένει κλειστή και εμφανίζεται η επιλογή **Νέα προσπάθεια**.
+
+Το CITY ελέγχει τις συντεταγμένες τοπικά στον server και δεν τις αποθηκεύει. Χρησιμοποιεί το γεωγραφικό πολύγωνο `Europe/Athens` του [Timezone Boundary Builder](https://github.com/evansiroky/timezone-boundary-builder) μέσω `geo-tz/all` με δεδομένα [© OpenStreetMap contributors, ODbL](https://www.openstreetmap.org/copyright). Η ζώνη ώρας της συσκευής δεν επηρεάζει το αποτέλεσμα. Η θέση που δηλώνει ο browser μπορεί να παραποιηθεί.
+
+Η σελίδα `/login` και η υποβολή κωδικού απαιτούν υπογεγραμμένη έγκριση σε cookie HttpOnly που ισχύει για πέντε λεπτά. Ο browser το διαγράφει μετά την επιτυχή υποβολή του κωδικού ή την αποσύνδεση. Οι ενεργές συνεδρίες συνεχίζουν κανονικά χωρίς παρακολούθηση θέσης.
+
+Το **CITY production release** διαβάζει το `CITY_TURNSTILE_SECRET` από το περιβάλλον `production` των GitHub Actions και το μεταφέρει μέσω SSH στο αρχείο ρυθμίσεων του server. Στο Cloudflare Turnstile το widget πρέπει να επιτρέπει το `city.iluma.gr`. Μόνο το δημόσιο site key φτάνει στον browser. Μετά την επιβεβαίωση της τοποθεσίας, η εφαρμογή ελέγχει την προσπάθεια σύνδεσης με το Siteverify, το hostname και την ενέργεια `city_login`. Το Authenticator παραμένει απαραίτητο.
 
 Η πρώτη έκδοση ελέγχει το login, τη φραγή πρόσβασης χωρίς token, τα ιδιωτικά δεδομένα και τα αρχεία PWA. Μετά αφαιρεί το Basic Auth στο αποκλειστικό HTTPS virtual host του CITY. Το αρχικό αρχείο Nginx φυλάσσεται στο `/opt/iluma-city-private/nginx-before-city-access-*`. Σε αποτυχία των ελέγχων μετά την αλλαγή γίνεται επαναφορά. Αν το virtual host είναι κοινόχρηστο ή δεν εντοπίζεται μοναδική ρύθμιση, η έκδοση σταματά πριν γράψει στον Nginx.
 
