@@ -127,7 +127,7 @@ function Movements({rows}:{rows:Statement['movements']}) {
 function PrintStatement({profile,data,statement}:{profile:ClientProfile;data:ClientStatement;statement:Statement}) {
   const {client}=profile;
   return <section className="city-client-print" aria-label="Εκτυπώσιμη καρτέλα">
-    <img alt="ILUMA CITY" src="/iluma-city-wh.webp" width={140} height={42}/>
+    <img alt="ILUMA Digital Agency" src="/iluma-agency.png" width={114} height={48}/>
     <p>ILUMA DIGITAL · ΑΦΜ {data.issuerVat}</p>
     <h1>Καρτέλα πελάτη</h1>
     <h2>{client.name}</h2>

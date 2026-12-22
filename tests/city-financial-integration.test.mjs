@@ -129,12 +129,15 @@ try {
   const pdf=await inContext(async db=>persistDocumentPdf(db,org,await getFinancialDocument(db,org,linkData.document_id)));
   assert.equal(pdf.toString('latin1',0,5),'%PDF-');
   assert.ok(pdf.length>512);
+  // ILUMA Digital Agency's original 404×170 mark belongs on client PDFs, not the square app icon.
+  assert.match(pdf.toString('latin1'),/\/Subtype \/Image[^>]*\/Width 404[^>]*\/Height 170/);
   assert.deepEqual((await inContext(db=>getFinancialDocument(db,org,linkData.document_id))).pdf,pdf);
   const proformaForPreview=await inContext(db=>getFinancialDocument(db,org,linkData.document_id));
   const brandedPreview=previewFinancialEmail({...proformaForPreview,snapshot:{
     ...proformaForPreview.snapshot,projectTitle:'<strong>Synthetic project</strong>'
   }},'demo@example.test');
-  assert.ok(brandedPreview.html.includes('iluma-city-wh.png') && brandedPreview.html.includes('iluma-city-blk.png'));
+  assert.ok(brandedPreview.html.includes('ilumadigitalagencyblk.png'));
+  assert.doesNotMatch(brandedPreview.html,/iluma-city-(wh|blk)/);
   assert.ok(brandedPreview.html.includes('&lt;strong&gt;Synthetic project&lt;/strong&gt;'));
   assert.ok(!brandedPreview.html.includes('<strong>Synthetic project</strong>'));
   assert.ok(!brandedPreview.html.includes('class="cta" href='));
@@ -1488,6 +1491,19 @@ try {
     assert.deepEqual(await audit(salesperson),[]);
     await assert.rejects(inContext(db=>db.query('DELETE FROM city_crm.record_deletions')),{code:'42501'});
     console.log('PASS deletion reason, tenant roles, payment preservation, revocation, stale changes, retries, counters and services');
+  }
+  {
+    const priced={...form,intent:'draft',vatRate:'24',vat:'103.80',amount:'432.50',vatIncluded:false,installments:[]};
+    const saved=await act(priced);
+    const getDraft=async ()=>(await inContext(db=>db.query(
+      'SELECT net_cents,vat_cents,total_cents,vat_rate_bps,vat_included FROM city_crm.financial_agreements WHERE id=$1',[saved.id]))).rows[0];
+    const expected={net_cents:'43250',vat_cents:'10380',total_cents:'53630',vat_rate_bps:2400,vat_included:false};
+    assert.deepEqual(await getDraft(),expected);
+    const included={...priced,id:saved.id,version:saved.version,amount:'536.30',vatIncluded:true};
+    await assert.rejects(act({...included,vat:'120'}),/δεν συμφωνεί/);
+    await act(included);
+    assert.deepEqual(await getDraft(),{...expected,vat_included:true});
+    console.log('PASS save, validate and reopen agreement VAT rate with both input modes');
   }
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }

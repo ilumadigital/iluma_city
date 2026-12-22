@@ -1,0 +1,102 @@
+/* The agreement editor uses the shared drawer, field and colour tokens. */
+.city-ui .city-entry form.deal-form {gap:18px;padding-top:22px}
+.deal-form :is(h3,p,dl,dd) {margin:0}
+.deal-form h3 {font-size:17px;font-weight:680;letter-spacing:-.025em}
+.deal-form :is(label,.deal-label) {display:block}
+.deal-form :is(.deal-first,.deal-box,.deal-grid,.deal-price-grid,.deal-stages) {display:grid;gap:16px;min-width:0}
+.deal-form .deal-box {border:1px solid var(--edge);padding:20px;border-radius:20px;background:var(--surface)}
+.deal-form .deal-extra {display:block;padding-block:6px}
+.deal-extra summary small {font-weight:450;margin-left:10px}
+.deal-extra[open] .deal-grid {padding:8px 0 14px}
+.deal-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+.deal-wide {grid-column:1/-1}
+.deal-form :is(.deal-title,.deal-hint,.deal-chosen,.deal-context,.deal-review,.deal-count) {display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}
+.deal-form :is(.deal-hint,.deal-subtle,.deal-count span,.deal-context span) {font-size:13px;color:var(--muted)}
+.deal-form :is(.deal-review small,.deal-chosen small) {display:block;font-size:12px}
+.deal-form .deal-chosen {background:var(--tint);padding:13px 15px;border-radius:13px;border:1px solid color-mix(in srgb,var(--brand) 24%,var(--line))}
+.deal-form .deal-chosen strong {display:block;margin-top:3px;font-size:15px}
+.deal-form .deal-link {appearance:none;border:0;background:transparent;padding:4px 0;cursor:pointer;color:var(--brand);font-weight:630;font-size:13px}
+.deal-form .deal-link:hover {text-decoration:underline}
+.deal-form .deal-search-results {max-height:234px;overflow:auto;overscroll-behavior:contain;padding:5px;border:1px solid var(--edge);border-radius:14px;margin-top:6px;box-shadow:0 6px 18px #172b4c0c}
+.deal-form .deal-search-results p {color:var(--muted);padding:10px}
+.deal-form .deal-search-results button {display:grid;gap:3px;padding:10px 12px;width:100%;background:transparent;color:inherit;text-align:left;border:0;border-radius:10px;overflow-wrap:anywhere;cursor:pointer}
+.deal-search-results button small {font-size:12px}
+.deal-form .deal-search-results :is(button:hover,button[aria-selected=true]) {background:var(--soft);color:var(--brand)}
+.deal-form .deal-switch {display:flex;gap:2px;background:var(--field);border-radius:12px;padding:3px;border:1px solid var(--line)}
+.deal-form .deal-switch button {font-size:13px;font-weight:620;line-height:1.35;color:var(--muted);background:none;border:0;cursor:pointer;padding:9px 16px;border-radius:9px}
+.deal-form .deal-switch [aria-pressed=true] {background:var(--accent);color:white;box-shadow:0 2px 6px #142c7420}
+.deal-price-grid {grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)}
+.city-ui .deal-price-grid label>input {font-size:17px;line-height:1.2;font-weight:600;height:46px}
+.city-ui .deal-price-grid select {height:46px}
+.deal-form .deal-hint {margin-top:-10px}
+.deal-form .deal-totals {display:grid;grid-template-columns:1fr 1fr 1.16fr;gap:12px;background:var(--tint);border-radius:15px;padding:16px 18px}
+.deal-totals div {min-width:0}
+.deal-totals dt {font-size:12px;font-weight:550;color:var(--muted)}
+.deal-totals dd {font-size:clamp(16px,2.1vw,21px);line-height:1.2;font-weight:650;margin-top:5px;letter-spacing:-.03em}
+.deal-totals div:last-child {color:var(--brand);text-align:right}
+.deal-totals div:last-child dt {color:inherit}
+.deal-form .deal-modes {display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr))}
+.deal-form .deal-modes button {display:grid;align-content:center;gap:3px;border-radius:13px;background:var(--surface);color:var(--text);border:1px solid var(--edge);padding:12px 6px;font-size:14px;line-height:1.4;font-weight:660;cursor:pointer}
+.deal-modes button small {font-size:11px;line-height:1.45;font-weight:490}
+.deal-form .deal-modes button:hover {border-color:var(--brand)}
+.deal-form .deal-modes button[aria-pressed=true] {background:var(--tint);border-color:var(--brand);color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
+.deal-form .deal-modes button[aria-pressed=true] small {color:inherit}
+.deal-form .deal-due {width:min(310px,100%)}
+.deal-form .deal-stages {gap:0}
+.deal-form .deal-stage {border-top:1px solid var(--line);padding:13px 0 5px}
+.deal-form .deal-stage-main {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) 165px minmax(0,.88fr);gap:10px;align-items:center}
+.deal-form .deal-label {display:flex;align-items:center;gap:9px}
+.deal-label span {display:grid;place-items:center;min-width:28px;height:28px;border-radius:50%;background:var(--soft);color:var(--brand);font-size:12px;font-weight:640}
+.deal-form .deal-value {display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px}
+.city-ui .deal-form .deal-stage-main :is(select,input) {margin:0;padding:8px;min-height:42px}
+.deal-form .deal-basis {color:var(--muted);font-size:13px}
+.deal-form .deal-due-money {font-size:16px;text-align:right}
+.deal-form .deal-stage summary {padding-block:5px;line-height:1.25;font-size:12px;color:var(--muted)}
+.deal-form .deal-stage details[open] {display:grid;gap:8px;margin:10px 0}
+.deal-form .deal-count {justify-content:start}
+.deal-form .deal-count label {width:140px}
+.deal-form .deal-add {justify-self:start}
+.city-ui .deal-form .deal-check {display:flex;align-items:center;gap:7px;line-height:1.55}
+.deal-form :is(.deal-box,.entry-actions,.deal-review,.deal-chosen,.deal-context) {overflow-wrap:anywhere;min-width:0}
+.deal-form .deal-box {grid-template-columns:minmax(0,1fr)}
+.city-entry .deal-form .entry-actions .button {min-width:0;max-width:100%;height:auto;white-space:normal}
+.deal-form .deal-review {border-top:1px solid var(--line);padding-top:12px}
+.deal-form .deal-review strong {font-size:17px}
+.deal-form .deal-review small {margin-top:4px}
+.deal-form .deal-sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.deal-form [role=alert] {font-size:14px;color:var(--red,#ad2437);padding:10px 12px;border-radius:10px;background:color-mix(in srgb,#ff4545 8%,var(--surface))}
+@media(max-width:800px){
+ .deal-form .deal-stage-main {grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+ .deal-form .deal-due-money {grid-area:1/2}
+ .deal-form .deal-basis {align-self:center}
+ .deal-form .deal-stage summary {padding-block:12px 8px}
+ .deal-form .deal-stage-main .deal-date input {max-width:100%;width:100%;padding-inline:4px}
+}
+@media(max-width:580px){
+ .city-ui .city-entry form.deal-form {padding-top:14px;gap:12px}
+ .deal-form .deal-box {gap:13px;padding:15px 13px;border-radius:16px}
+ .deal-form .deal-extra {padding-block:6px}
+ .deal-form .deal-grid {grid-template-columns:minmax(0,1fr)}
+ .deal-form .deal-price-grid {grid-template-columns:1fr 1fr;gap:11px}
+ .deal-price-grid label:first-child {grid-column:1/-1}
+ .deal-form .deal-switch {width:100%}
+ .deal-form .deal-switch button {flex:1;padding:11px 6px}
+ .deal-form .deal-hint {margin-top:-4px;gap:0}
+ .deal-form .deal-totals {grid-template-columns:1fr 1fr;gap:10px;padding:13px}
+ .deal-totals div:nth-child(2){text-align:right}
+ .deal-totals div:last-child {grid-column:1/-1;text-align:left;border-top:1px solid var(--edge);padding-top:10px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+ .deal-totals div:last-child dd {margin:0;font-size:19px}
+ .deal-form .deal-modes {grid-template-columns:1fr 1fr}
+ .deal-form .deal-modes button {padding:10px 4px}
+ .deal-form .deal-stage-main {gap:8px;grid-template-columns:1fr 1fr}
+ .deal-form .deal-label {gap:5px;font-size:13px}
+ .deal-form .deal-value select {padding-inline:3px}
+ .deal-form .deal-stage-main[data-edit=true] {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .deal-stage-main[data-edit=true] :is(.deal-date,.deal-value){grid-column:1/-1}
+ .deal-form .deal-review {display:grid;grid-template-columns:minmax(0,1fr) auto}
+ .deal-form .deal-review strong {font-size:15px}
+ .city-entry .deal-form .entry-actions {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+ .city-entry .deal-form .entry-actions .button {width:100%;padding-inline:7px}
+ .city-entry .deal-form .entry-actions :is([value=finalize],:only-child) {grid-column:1/-1}
+ .city-entry .deal-form .entry-actions:has([value=draft][hidden]) .button:first-child {grid-column:1/-1}
+}

@@ -83,7 +83,7 @@ export function offerPage(o: OfferView, revision?: number) {
 }
 export function offerPreview(o: OfferView) {
   return (
-    '<!doctype html><html lang="el"><meta charset="utf-8"><body><main><div class="header"><img src="/iluma-city-wh.webp" width="120" height="36" alt="ILUMA CITY"> Προεπισκόπηση</div><h1>' +
+    '<!doctype html><html lang="el"><meta charset="utf-8"><body><main><div class="header"><img src="/iluma-agency.png" width="114" height="48" alt="ILUMA Digital Agency"> Προεπισκόπηση</div><h1>' +
     rich(o.title) +
     '</h1>' +
     offerPage(o).replaceAll('<button ', '<button disabled ') +

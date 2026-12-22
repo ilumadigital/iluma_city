@@ -5,17 +5,15 @@ import {agreementViews,type AgreementView} from '@/lib/city-financial-types';
 import {AgreementFilters,AgreementHeading} from './city-agreement-list';
 import {useLiveVersion} from './city-live';
 
-import {EntryDialog} from './city-entry-dialog';
+import {AgreementForm} from './city-agreement-form';
 import {office,Sms} from './city-office';
 import {receiptCents} from '@/lib/city-receipt-amounts';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { agreementTotals, centsInput, financialCurrencies, installmentPlan, type FinancialCurrency,
-  type FinancialInstallmentDraft } from '@/lib/city-financial-fields';
+import { centsInput, financialCurrencies, type FinancialCurrency } from '@/lib/city-financial-fields';
 import type { FinancialAgreement, FinancialPayment, FinancialReceivable, FinancialWorkspace } from '@/lib/city-financial-types';
 
 export type Customer = { id: string; name: string; email: string | null };
-type FormDraft = Omit<FinancialInstallmentDraft,'amountCents'> & { key:string };
 type Save = (action:Record<string,unknown>)=>Promise<boolean>;
 const euro = (cents:string,currency:FinancialCurrency) => new Intl.NumberFormat('el-GR',{style:'currency',currency}).format(Number(cents)/100);
 const dateLabel = (date:string|null) => date ? date.split('-').reverse().join('/') : '—';
@@ -63,199 +61,6 @@ export function CustomerPicker({chosen,onChoose}:{chosen:Customer|null;onChoose:
     </select></label>
     {status&&<p role="status">{status}</p>}
   </div>;
-}
-
-function AgreementForm({client,draft,save,onClose,busy,issue}:{
-  issue:string;
-  client:Customer|null;draft:FinancialAgreement|null;save:Save;onClose:()=>void;busy:boolean;
-}) {
-  const [step,go]=useState(1);
-  const [warn,flag]=useState(false);
-  const [noEmail,skip]=useState(false);
-  const [summary,review]=useState('');
-  const [resolution,decide]=useState('');
-  const [singleDue,setSingleDue]=useState(draft?.draft_plan.length===1?draft.draft_plan[0].dueOn||'':'');
-  const fallback=!!draft?.settlement&&resolution==='fallback';
-  const original=draft?.original_plan??draft?.draft_plan??[];
-  function nextStep(){
-    const f=agreementForm.current!;
-    flag(true);
-    if(!selected||!f.reportValidity()||step===2&&!preview||draft?.settlement&&!resolution)return;
-    review(String(new FormData(f).get('title')));flag(false);go(step+1)
-  }
-  const [selected,setSelected] = useState<Customer|null>(draft ? {id:draft.client_id,name:draft.client_name,email:draft.recipient_email} : client);
-  const [plan,setPlan] = useState<FormDraft[]>(()=>draft&&!(draft.draft_plan.length===1&&draft.draft_plan[0].label==='Εφάπαξ εξόφληση')
-    ? draft.draft_plan.map((item,index)=>({...item,key:'saved-'+index})) : []);
-  const [amount,setAmount] = useState(draft ? centsInput(draft.vat_included?draft.total_cents:draft.net_cents) : '');
-  const [vat,setVat] = useState(draft ? centsInput(draft.vat_cents) : '0');
-  const [vatIncluded,setVatIncluded] = useState(draft?.vat_included??true);
-  const [emailPreview,setEmailPreview] = useState<{recipient:string|null;subject:string;text:string;html:string}|null>(null);
-  const [previewError,setPreviewError] = useState('');
-  const [previewBusy,setPreviewBusy] = useState(false);
-  const agreementForm=useRef<HTMLFormElement>(null);
-  let preview: ReturnType<typeof installmentPlan> | null = null;
-  let error = '';
-  try {
-    preview = fallback ? original : installmentPlan(BigInt(agreementTotals(amount,vat,vatIncluded).totalCents),plan,singleDue);
-  } catch (issue) {
-    if (amount) error=issue instanceof Error ? issue.message : '';
-  }
-  function change(index:number,fields:Partial<FormDraft>) {
-    setPlan(items=>items.map((item,pos)=>pos===index?{...item,...fields}:item));
-  }
-  function move(index:number,by:number) {
-    setPlan(items=>{
-      const copy=[...items];
-      [copy[index],copy[index+by]]=[copy[index+by],copy[index]];
-      return copy;
-    });
-  }
-  function add() {
-    setPlan(items=>[...items,{key:crypto.randomUUID(),label:items.length?'Δόση '+(items.length+1):'Προκαταβολή',
-      basis:'fixed',value:'',dueOn:null,activateOn:null,milestone:'',description:'',notes:''}]);
-  }
-  function formPayload(form:HTMLFormElement) {
-    return {...Object.fromEntries(new FormData(form).entries()),clientId:selected?.id,id:draft?.id,version:draft?.version,
-      amount,vat,vatIncluded,installments:(fallback?original:plan).map(i=>({...i,activateOn:null})),noEmail,resolution};
-  }
-  async function previewOutput(format:'pdf'|'email') {
-    const form=agreementForm.current;
-    if (!selected||!form?.reportValidity()||!preview||previewBusy) return;
-    const payload=formPayload(form);
-    const tab=format==='pdf'?window.open('','_blank'):null;
-    if (tab) tab.opener=null;
-    setPreviewError('');setPreviewBusy(true);
-    try {
-      const response=await fetch('/api/city/financial?preview='+format,{method:'POST',
-        headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-      if (!response.ok) throw new Error((await response.json()).error);
-      if (format==='email') setEmailPreview(await response.json());
-      else {
-        const url=URL.createObjectURL(await response.blob());
-        if (tab) tab.location.href=url;
-        else {
-          const link=document.createElement('a');
-          link.href=url;link.download='proforma-preview.pdf';link.click();
-        }
-        window.setTimeout(()=>URL.revokeObjectURL(url),60000);
-      }
-    } catch (issue) {
-      tab?.close();
-      setPreviewError(issue instanceof Error?issue.message:'Η προεπισκόπηση απέτυχε.');
-    } finally {setPreviewBusy(false);}
-  }
-  async function submit(event:FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if(step<3){nextStep();return}
-    if (!selected || !preview || busy || previewBusy) return;
-    const submitter = (event.nativeEvent as SubmitEvent).submitter;
-    if (draft?.settlement && (!resolution || !(submitter instanceof HTMLButtonElement) || submitter.value!=='finalize')) return;
-    if (await save({...formPayload(event.currentTarget),action:'save',
-      intent:submitter instanceof HTMLButtonElement&&submitter.value==='finalize'?'finalize':'draft'})) onClose();
-  }
-  return <EntryDialog title={draft?.settlement?'Απόφαση διακανονισμού':draft?'Επεξεργασία πρόχειρου':'Νέα οικονομική συμφωνία'}
-    steps={[draft?.settlement?'Απόφαση':'Στοιχεία','Ποσά και δόσεις','Έλεγχος']} step={step-1} busy={busy||previewBusy} close={onClose}>
-    <form className={warn?'checked-agreement':''} onInvalid={()=>flag(true)} ref={agreementForm} onSubmit={submit} onChange={()=>{setEmailPreview(null);setPreviewError('')}}>
-    {warn&&!selected&&<p role="alert" style={{color:'#bf3030'}}>Επίλεξε πελάτη.</p>}
-    {draft&&step<3&&<div className="agreement-context"><strong>{draft.client_name}</strong> · {draft.title}</div>}
-    {draft?.settlement&&<section className="agreement-decision">
-      <strong>Αίτημα πελάτη</strong>
-      <p className="agreement-request">{draft.settlement}</p>
-      {step===1?<><fieldset className="agreement-options"><legend>Απόφαση *</legend>
-        <label><input type="radio" name="resolution" value="approve" checked={resolution==='approve'} required onChange={()=>decide('approve')}/>Έγκριση με το πλάνο που θα ορίσω</label>
-        <label><input type="radio" name="resolution" value="fallback" checked={resolution==='fallback'} required onChange={()=>decide('fallback')}/>Απόρριψη και χρήση του αρχικού πλάνου</label>
-      </fieldset>
-      <small>Η απόφαση καταχωρίζεται στο τελευταίο βήμα. Με την απόρριψη του αιτήματος η συμφωνία παραμένει σε ισχύ.</small>
-      </>:<b>{fallback?'Απόρριψη αιτήματος · Αρχικό πλάνο πελάτη':'Έγκριση αιτήματος · Έλεγχος δόσεων'}</b>}
-    </section>}
-    <div hidden={step!==1}>
-    {!client&&!draft&&<CustomerPicker chosen={selected} onChoose={setSelected}/>}
-    <fieldset disabled={busy}>
-      <legend>Στοιχεία έργου</legend>
-      <div className="city-financial-form">
-        <label>Τίτλος *<input name="title" defaultValue={draft?.title} maxLength={160} required/></label>
-        <label>Κατηγορία<input name="category" defaultValue={draft?.category} maxLength={100}/></label>
-        <label>Ημερομηνία συμφωνίας *<input name="agreedOn" readOnly={!!draft?.settlement} type="date" defaultValue={draft?.agreed_on??localDate()} required/></label>
-        <label hidden={!!draft?.source_offer}>Αναφορά προσφοράς (προαιρετική)<input name="offerReference" defaultValue={draft?.offer_reference} maxLength={160}/></label>
-        <label>Έναρξη<input name="startsOn" type="date" readOnly={!!draft?.settlement} defaultValue={draft?.starts_on??(draft?.settlement?draft.agreed_on:'')}/></label>
-        <label>Εκτιμώμενη ολοκλήρωση<input name="endsOn" type="date" defaultValue={draft?.ends_on??''}/></label>
-        <label>Email παραλήπτη<input name="recipientEmail" type="email" key={selected?.id}
-          defaultValue={draft?.recipient_email??selected?.email??''} maxLength={254}/></label>
-        <label>Περιγραφή<textarea name="description" defaultValue={draft?.description} maxLength={3000} rows={2}/></label>
-        <label>Ιδιωτικός σύνδεσμος συμφωνητικού (HTTPS)<input name="contract" type="url" pattern="https://.+" maxLength={1000} defaultValue={draft?.contract_url??''}/></label>
-        <label>Εσωτερικές σημειώσεις<textarea name="notes" defaultValue={draft?.notes} maxLength={3000} rows={2}/></label>
-      </div>
-    </fieldset>
-    </div><fieldset hidden={step!==2} disabled={busy||step===1}>
-      <legend>Πληρωμή έργου</legend>
-      {draft?.settlement?<div className="agreement-fixed">
-        <strong>{euro(draft.total_cents,draft.currency)} · ΦΠΑ {euro(draft.vat_cents,draft.currency)}</strong>
-        <input type="hidden" name="currency" value={draft.currency}/>
-        <p>{fallback?'Θα χρησιμοποιηθούν οι αρχικές δόσεις του πελάτη.':'Προσάρμοσε τις δόσεις στο αίτημα του πελάτη. Το σύνολο παραμένει ίδιο.'}</p>
-        {fallback&&original.map((row,i)=><p key={i}>{row.label} · {euro(row.amountCents,draft.currency)}</p>)}
-      </div>:<div className="city-financial-form">
-        <label>Συμφωνημένο ποσό *<input inputMode="decimal" value={amount} onChange={event=>setAmount(event.target.value)} required/></label>
-        <label>Ποσό ΦΠΑ *<input inputMode="decimal" value={vat} onChange={event=>setVat(event.target.value)} required/></label>
-        <label>Υπολογισμός ΦΠΑ<select value={vatIncluded?'included':'excluded'} onChange={event=>setVatIncluded(event.target.value==='included')}>
-          <option value="included">Ο ΦΠΑ περιλαμβάνεται</option><option value="excluded">Ο ΦΠΑ προστίθεται</option>
-        </select></label>
-        <label>Νόμισμα<CurrencySelect value={draft?.currency??'EUR'}/></label>
-      </div>}
-      {!fallback&&!plan.length&&<label>Λήξη εφάπαξ πληρωμής<input name="singleDueOn" type="date" value={singleDue} onChange={e=>setSingleDue(e.target.value)}/></label>}
-      {!fallback&&plan.map((item,index)=><fieldset key={item.key}>
-        <legend>Δόση {index+1}{preview ? ' · '+centsInput(preview[index].amountCents) : ''}</legend>
-        <div className="city-financial-form">
-          <label>Ονομασία<input value={item.label} maxLength={120} required onChange={event=>change(index,{label:event.target.value})}/></label>
-          <label>Τύπος ποσού<select value={item.basis} onChange={event=>change(index,{basis:event.target.value==='fixed'?'fixed':'percent'})}>
-            <option value="percent">Ποσοστό (%)</option><option value="fixed">Σταθερό ποσό</option></select></label>
-          <label>{item.basis==='percent'?'Ποσοστό':'Ποσό'}<input inputMode="decimal" value={item.value} required onChange={event=>change(index,{value:event.target.value})}/></label>
-          <label>Λήξη<input type="date" value={item.dueOn??''} onChange={event=>change(index,{dueOn:event.target.value})}/></label>
-
-          <label>Ορόσημο<input value={item.milestone} maxLength={200} onChange={event=>change(index,{milestone:event.target.value})}/></label>
-          <label>Περιγραφή<input value={item.description} maxLength={1000} onChange={event=>change(index,{description:event.target.value})}/></label>
-          <label>Σημειώσεις<input value={item.notes} maxLength={1000} onChange={event=>change(index,{notes:event.target.value})}/></label>
-        </div>
-        <ActionBar>
-          <button type="button" className="button button-outline" disabled={!index} aria-label={'Μετακίνηση δόσης '+(index+1)+' επάνω'} onClick={()=>move(index,-1)}>↑</button>
-          <button type="button" className="button button-outline" disabled={index===plan.length-1} aria-label={'Μετακίνηση δόσης '+(index+1)+' κάτω'} onClick={()=>move(index,1)}>↓</button>
-          <button type="button" className="button button-outline" onClick={()=>setPlan(items=>items.filter(row=>row.key!==item.key))}>Αφαίρεση</button>
-        </ActionBar>
-      </fieldset>)}
-      {!fallback&&<button type="button" className="button button-outline" disabled={plan.length>=100} onClick={add}>Προσθήκη δόσης</button>}
-    </fieldset>
-    {step===2&&<p>Οι ημερομηνίες είναι προαιρετικές. Μόνο η πρώτη απαίτηση ενεργοποιείται με την οριστικοποίηση.</p>}
-    {step===2&&warn&&!preview&&<p role="alert" style={{color:'#b03030'}}>{error||'Συμπλήρωσε συνολικό ποσό και έλεγξε τις δόσεις.'}</p>}
-    <div hidden={step!==3}>
-    {step===3&&<h3>{selected?.name} · {summary}</h3>}
-    {preview?.map((row,i)=><p key={i}>{row.label} · {draft?.settlement?euro(row.amountCents,draft.currency):centsInput(row.amountCents)} · {row.dueOn?dateLabel(row.dueOn):'Χωρίς ημερομηνία'} · {i?'Χειροκίνητη ενεργοποίηση':'Άμεση ενεργοποίηση'}</p>)}
-    <p>Με την οριστικοποίηση ενεργοποιείται το πρώτο αίτημα πληρωμής. Οι επόμενες δόσεις ενεργοποιούνται χειροκίνητα.</p>
-    <label><input type="checkbox" checked={noEmail} onChange={e=>skip(e.target.checked)}/> Χωρίς email πρώτης απαίτησης · αποστολή SMS χωριστά μετά την ενεργοποίηση</label>
-    {preview&&<p>Συνολικό πληρωτέο ποσό {draft?.settlement?euro(draft.total_cents,draft.currency):centsInput(agreementTotals(amount,vat,vatIncluded).totalCents)}</p>}
-    {error&&<p role="status">{error}</p>}
-    {previewError&&<p role="alert">{previewError}</p>}
-    {emailPreview&&<section aria-label="Προεπισκόπηση email">
-      <h4>{emailPreview.subject}</h4>
-      <p>Παραλήπτης {emailPreview.recipient??'Δεν έχει οριστεί'}</p>
-      <iframe title="Μορφοποιημένη προεπισκόπηση email" sandbox="" srcDoc={emailPreview.html}
-        style={{width:'100%',height:550,border:'1px solid #e4e4e4',borderRadius:8}}/>
-      <details><summary>Κείμενο email</summary><p style={{whiteSpace:'pre-wrap'}}>{emailPreview.text}</p></details>
-      <p>Ο σύνδεσμος πληρωμής δημιουργείται κατά την οριστικοποίηση.</p>
-    </section>}
-    <ActionBar>
-      <button className="button button-outline" type="button" disabled={busy||previewBusy||!selected||!preview}
-        onClick={()=>void previewOutput('pdf')}>Προεπισκόπηση PDF</button>
-      <button className="button button-outline" type="button" disabled={busy||previewBusy||!selected||!preview}
-        onClick={()=>void previewOutput('email')}>Προεπισκόπηση email</button>
-    </ActionBar>
-    </div>
-    {issue&&<p role="alert">{issue}</p>}
-    <div className="entry-actions">
-    {step>1&&<button className="button button-outline" type="button" disabled={busy||previewBusy} onClick={()=>{flag(false);go(step-1)}}>Πίσω</button>}
-    {step<3?<button className="button button-green" type="button" onClick={nextStep}>Συνέχεια</button>:<>
-      <button className="button button-outline" type="submit" value="draft" hidden={!!draft?.finalized_at||!!draft?.settlement} disabled={busy||previewBusy||!selected||!preview}>Αποθήκευση πρόχειρου</button>
-      <button className="button button-green" type="submit" value="finalize" disabled={!!draft?.settlement&&!resolution||busy||previewBusy||!selected||!preview}>{draft?.settlement?(fallback?'Απόρριψη και ενεργοποίηση αρχικού πλάνου':'Έγκριση και ενεργοποίηση πλάνου'):'Οριστικοποίηση και δημιουργία αιτήματος'}</button>
-    </>}
-    </div></form></EntryDialog>;
 }
 
 type ReceiptAction = {kind:'collect';target?:FinancialReceivable;agreement?:FinancialAgreement}
