@@ -409,7 +409,10 @@ function InvoiceList({clientId}:{clientId:string}) {
               <td data-label="Εκδότης">{item.issuer_name&&<div>{item.issuer_name}</div>}{[item.issuer_country,item.issuer_vat].filter(Boolean).join(' ')}</td>
               <td data-label="Λήπτης">{item.counterpart_name&&<div>{item.counterpart_name}</div>}
                 {[item.counterpart_country,item.counterpart_vat].filter(Boolean).join(' ')||'—'}</td>
-              {!expenses&&<td data-label="Πελάτης CRM">{client ? <Link href={'/invoices?client='+encodeURIComponent(client.id)}>{client.name}</Link>
+              {!expenses&&<td data-label="Πελάτης CRM">{client ? <>
+                <Link href={'/invoices?client='+encodeURIComponent(client.id)}>{client.name}</Link>
+                <small style={{display:'block'}}><Link href={'/clients/'+client.id+'?view=details'}>Στοιχεία επικοινωνίας</Link></small>
+              </>
                 : issued ? 'Χωρίς αντιστοίχιση' : '—'}</td>}
               <td data-label="Καθαρή">{amount.format(Number(item.net))}</td><td data-label="ΦΠΑ">{amount.format(Number(item.vat))}</td>
               <td data-label="Σύνολο"><b>{amount.format(Number(item.gross))}</b></td><td data-label="ΜΑΡΚ">{item.mark}</td>

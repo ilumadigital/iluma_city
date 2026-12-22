@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
-import { FinancialInputError, financialId } from '@/lib/city-financial-fields';
+import { FinancialInputError, financialEmail, financialId } from '@/lib/city-financial-fields';
 import { financialDeliveryConfig, sendFinancialEmail } from '@/lib/city-financial-mail';
 import { defaultMail,mailFor } from '@/lib/city-offer-options';
 import { controlState } from '@/lib/city-automation';
@@ -35,21 +35,18 @@ async function handle(req: NextRequest, write: boolean) {
         if ((await controlState(db, org)).paused)
           throw new CityAccessError(409, 'Οι αποστολές είναι σε παύση.');
         const offer = (await listProposals(db, org)).find((o) => o.id === id);
-        if (
-          !offer?.active ||
-          !offer.link ||
-          !offer.email ||
-          offer.email !== input.email ||
-          !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(offer.email)
-        )
-          throw new CityAccessError(409, 'Έλεγξε τον παραλήπτη και την ισχύ της προσφοράς.');
+        if (!offer?.active || !offer.link)
+          throw new CityAccessError(409, 'Η προσφορά δεν είναι ενεργή.');
+        const recipient=financialEmail(input.email,true)!;
+        if (input.overrideRecipient!==true && recipient!==(offer.content?.recipient??offer.email))
+          throw new CityAccessError(409,'Το email άλλαξε. Έλεγξε ξανά τον παραλήπτη.');
         const reserved = await db.query(
           "UPDATE city_crm.proposals SET delivery_started=now(),delivery_actor=$3 WHERE organization_id=$1 AND id=$2 AND state='open' AND delivery_started IS NULL",
           [org, id, actor],
         );
         if (!reserved.rowCount)
           throw new CityAccessError(409, 'Η αποστολή έχει ήδη ζητηθεί ή η προσφορά έκλεισε.');
-        return {org,mail:mailFor({...offer,link:offer.link},input.template??offer.content?.mail??defaultMail),email:offer.email};
+        return {org,mail:mailFor({...offer,link:offer.link},input.template??offer.content?.mail??defaultMail),email:recipient};
       });
       const result = await sendFinancialEmail(
         org,

@@ -826,6 +826,12 @@
 .city-alert-panel a {text-decoration:underline;margin-right:12px}
 @media(max-width:480px){.city-ui .toolbar-actions{gap:4px}.city-ui .toolbar-actions .button-icon{width:34px}}
 
+.city-ui .client-contacts {margin:18px 0 24px;padding:18px;border:1px solid var(--line);border-radius:16px;display:grid;gap:14px}
+.client-contacts :is(h3,p) {margin:0}
+.client-contacts p:not([role=alert]),.client-contacts small {color:var(--muted)}
+.contact-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:14px}
+.contact-fields label {display:grid;gap:6px;min-width:0}
+.contact-fields input {width:100%;min-width:0;min-height:44px}
 .mydata-views {display:flex;gap:4px;padding:4px;margin-bottom:18px;border:1px solid var(--line);border-radius:14px;background:var(--field);width:fit-content;max-width:100%}
 .mydata-views button {display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:9px 16px;border:0;border-radius:10px;font:inherit;font-weight:600;color:var(--muted);background:transparent;cursor:pointer}
 .mydata-views button[aria-pressed=true] {color:white;background:var(--accent);box-shadow:0 2px 6px #142c7420}

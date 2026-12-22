@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 import { getVerifiedCityUserId } from '@/lib/city-session';
-import { clientChangeKey, clientVersion, sameClientDetails, validateClientDetails } from '@/lib/city-client-fields';
+import { clientContacts, clientChangeKey, clientVersion, sameClientDetails, validateClientDetails } from '@/lib/city-client-fields';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,7 +16,7 @@ function fail(error:unknown) {
   return json({error:'Service unavailable'},503);
 }
 
-async function change(req:NextRequest,context:{params:Promise<{id:string}>},action:'edit'|'delete') {
+async function change(req:NextRequest,context:{params:Promise<{id:string}>},action:'edit'|'delete',contactsOnly=false) {
   if (process.env.CITY_CRM_ENABLED !== 'true') return json({error:'CRM disabled'},503);
   try {
     const userId=await getVerifiedCityUserId(req);
@@ -35,10 +35,11 @@ async function change(req:NextRequest,context:{params:Promise<{id:string}>},acti
       return json({error:'Invalid JSON body'},400);
     const body=raw as Record<string,unknown>;
     const version=clientVersion(body.version);
-    const details=action==='edit'?validateClientDetails(body,true):null;
+    const contacts=contactsOnly?clientContacts(body):null;
+    const full=action==='edit'&&!contacts?validateClientDetails(body,true):null;
     if (action==='delete' && Object.keys(body).some(k=>k!=='version'))
       return json({error:'Unexpected deletion fields'},400);
-    const requestPayload=details?{version,...details}:{version};
+    const requestPayload={version,...(contacts??full)};
     const saved=await withCityTenant(userId,req.headers.get('x-city-organization-id'),'write',
       async (db,org) => {
         const previous=await db.query(
@@ -49,7 +50,7 @@ async function change(req:NextRequest,context:{params:Promise<{id:string}>},acti
           const prior=previous.rows[0];
           const p=prior.request_payload as Record<string,unknown>;
           const same=p.version===version && (action==='delete' ||
-            (!!details && sameClientDetails(p,details)));
+            (contacts ? !('name' in p) && p.email===contacts.email && p.phone===contacts.phone : !!full && sameClientDetails(p,full)));
           if (prior.client_id!==id || prior.actor_user_id!==userId ||
               prior.action!==action || !same)
             throw new CityAccessError(409,'Idempotency key reused');
@@ -62,6 +63,8 @@ async function change(req:NextRequest,context:{params:Promise<{id:string}>},acti
         if (!rows.rows.length) throw new CityAccessError(404,'Active Client not found');
         const before=rows.rows[0];
         if (before.version!==version) throw new CityAccessError(409,'Client changed; reload');
+        // Preserve the imported legal name and every unrelated field exactly as stored.
+        const details=contacts?{...before,...contacts}:full;
         if (details && sameClientDetails(before,details))
           throw new CityAccessError(400,'Nothing changed');
         const updated=details
@@ -94,7 +97,7 @@ export async function GET(req:NextRequest,context:{params:Promise<{id:string}>})
     const profile=await withCityTenant(userId,req.headers.get('x-city-organization-id'),'read',
       async (db,org,role) => {
         const {rows:[client]}=await db.query(
-          'SELECT c.id,c.name,c.trade_name,c.email,c.phone,c.city,c.notes,c.backstage_reference,c.created_at,'+
+          'SELECT c.id,c.version,c.name,c.trade_name,c.email,c.phone,c.city,c.notes,c.backstage_reference,c.created_at,'+
           ' b.vat_country,b.vat_number,b.timologio_customer_code,b.billing_address,b.registry_source,b.registry_data'+
           ' FROM city_crm.clients c LEFT JOIN city_crm.client_billing_profiles b'+
           ' ON b.organization_id=c.organization_id AND b.client_id=c.id'+
@@ -106,11 +109,15 @@ export async function GET(req:NextRequest,context:{params:Promise<{id:string}>})
           'SELECT id,company_name FROM city_crm.leads WHERE organization_id=$1 AND client_id=$2 AND deleted_at IS NULL ORDER BY company_name,id',
           [org,id]
         );
-        return {client,leads,financeAvailable:role==='owner'||role==='admin',
+        return {client,leads,canEditContacts:['owner','admin','sales'].includes(role),financeAvailable:role==='owner'||role==='admin',
           agreementsAvailable:role==='owner'||role==='admin'||role==='finance'};
       });
     return json(profile);
   } catch (error) { return fail(error); }
+}
+
+export async function PATCH(req:NextRequest,context:{params:Promise<{id:string}>}) {
+  return change(req,context,'edit',true);
 }
 
 export async function PUT(req:NextRequest,context:{params:Promise<{id:string}>}) {

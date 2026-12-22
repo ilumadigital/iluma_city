@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { agreementInput, agreementTotals, installmentPlan, ratedTotals } from '../lib/city-financial-fields.ts';
+import { financialEmail, agreementInput, agreementTotals, installmentPlan, ratedTotals } from '../lib/city-financial-fields.ts';
+
+test('one recipient per email, no lists or extra headers',()=>{
+  assert.equal(financialEmail('  sales+crm@example.test  '),'sales+crm@example.test');
+  assert.equal(financialEmail(''),null);
+  for(const invalid of ['',null,'broken','a@b.test,c@d.test','a@b.test;b','a@b.test\r\nBcc: other@c.test','<one@example.test>'])
+    assert.throws(()=>financialEmail(invalid,true),/email/);
+});
 
 const row = (value,basis='percent',other={}) => ({label:value,basis,value,...other});
 

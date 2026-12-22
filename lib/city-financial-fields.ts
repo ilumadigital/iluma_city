@@ -41,6 +41,19 @@ export function financialDate(value: unknown, label: string, required = false) {
   return value;
 }
 
+// Exactly one mailbox per delivery. Do not accept address lists, display names or header separators.
+export function validMailbox(value: string) {
+  return value.length <= 254 && !/[\u0000-\u001f\u007f]/.test(value) &&
+    /^[^\s@,;<>:"()[\]\\]+@[^\s@,;<>:"()[\]\\]+\.[^\s@,;<>:"()[\]\\]+$/u.test(value);
+}
+
+export function financialEmail(value: unknown, required = false) {
+  if (!required && (value == null || value === '')) return null;
+  if (typeof value !== 'string' || /[\r\n]/.test(value) || !validMailbox(value.trim()))
+    throw new FinancialInputError('Συμπλήρωσε μία έγκυρη διεύθυνση email.');
+  return value.trim();
+}
+
 export function financialAmount(value: unknown, label: string, allowZero = false) {
   const cents = typeof value === 'string' && value.length <= 20 ? receiptCents(value) : null;
   if (cents === null || cents > max || (!allowZero && cents === zero))
@@ -168,9 +181,7 @@ export function agreementInput(input: unknown) {
     : ratedTotals(raw.amount, raw.vatRate, raw.vatIncluded);
   if(raw.vatRate!==undefined && raw.vat!==undefined && String(financialAmount(raw.vat,'ΦΠΑ',true))!==totals.vatCents)
     throw new FinancialInputError('Το ποσό ΦΠΑ δεν συμφωνεί με τον συντελεστή.');
-  const recipientEmail = financialText(raw.recipientEmail, 254, 'Email παραλήπτη') || null;
-  if (recipientEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(recipientEmail))
-    throw new FinancialInputError('Έλεγξε το email παραλήπτη.');
+  const recipientEmail = financialEmail(raw.recipientEmail);
   return {
     clientId,
     title: financialText(raw.title, 160, 'Τίτλος έργου', true),

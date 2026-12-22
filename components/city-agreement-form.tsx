@@ -138,6 +138,7 @@ type Props = {
 export function AgreementForm({ client, draft, save, onClose, busy, issue }: Props) {
   const [step, go] = useState(1);
   const [warn, flag] = useState(false);
+  const [firstEmail,setFirstEmail] = useState<string|null>(null);
   const [noEmail, skip] = useState(false);
   const [historical, setHistorical] = useState(Boolean(draft?.draft_plan[0]?.receivedOn));
   const [singlePaid, setSinglePaid] = useState(draft?.draft_plan[0]?.receivedOn ?? '');
@@ -193,7 +194,8 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
         planError = e instanceof Error ? e.message : 'Έλεγξε τις δόσεις.';
     }
   const defaultEmail = draft ? (draft.client_email ?? client?.email) : selected?.email;
-  const recipient = email.trim() || defaultEmail || '';
+  const agreementEmail = email.trim() || defaultEmail || '';
+  const recipient = firstEmail?.trim() ?? agreementEmail;
   const suppress = historical || recordDeposit || noEmail || !recipient;
   const paymentDate = (i: number) => schedule.kind === 'single' ? singlePaid : schedule.rows[i]?.receivedOn ?? '';
   function nextStep() {
@@ -229,6 +231,7 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
         ...item, activateOn: null,
         ...(historical ? { dueOn: null, receivedOn: paymentDate(i) } : {}),
       })),
+      recipientEmail: agreementEmail===defaultEmail ? '' : agreementEmail,
       noEmail: suppress,
       resolution,
     };
@@ -236,7 +239,7 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
   async function previewOutput(format: 'pdf' | 'email') {
     const form = agreementForm.current;
     if (!selected || !form?.reportValidity() || !preview || previewBusy) return;
-    const payload = formPayload(form);
+    const payload = {...formPayload(form),recipientEmail:recipient};
     const tab = format === 'pdf' ? window.open('', '_blank') : null;
     if (tab) tab.opener = null;
     setPreviewError('');
@@ -283,6 +286,8 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
     if (
       await save({
         ...formPayload(event.currentTarget),
+        ...(!suppress && submitter instanceof HTMLButtonElement && submitter.value==='finalize'
+          ? {deliveryEmail:recipient} : {}),
         ...(recordDeposit ? {priorDeposit:{receivedOn:depositDate,amount:depositAmount}} : {}),
         action: 'save',
         intent:
@@ -410,7 +415,7 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
                 />
               </label>
               <label>
-                Email παραλήπτη
+                Email συμφωνίας
                 <input
                   name="recipientEmail"
                   type="email"
@@ -579,6 +584,10 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
                 <p role="status">Η κατάθεση θα καταλογιστεί στην πρώτη δόση. Τυχόν επιπλέον ποσό θα μείνει ως πιστωτικό.
                   Το προτιμολόγιο και η απόδειξη θα αποθηκευτούν χωρίς αποστολή email.</p>
               </> : <>
+                <label>Email μόνο για το πρώτο αίτημα
+                  <input type="email" maxLength={254} value={firstEmail??agreementEmail} disabled={noEmail}
+                    onChange={event=>{setFirstEmail(event.target.value);setEmailPreview(null)}}/>
+                </label>
                 <p>
                   {suppress
                     ? 'Δεν θα σταλεί email με την οριστικοποίηση.'
@@ -592,7 +601,7 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
                     email πρώτης πληρωμής
                   </label>
                 )}
-                {!recipient && <small>Για αποστολή email συμπλήρωσε τον παραλήπτη στο πρώτο βήμα.</small>}
+                {!recipient && <small>Για αποστολή email συμπλήρωσε τον παραλήπτη.</small>}
               </>}
               <div className="city-client-actions">
                 <button
@@ -637,6 +646,7 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
               disabled={busy || previewBusy}
               onClick={() => {
                 flag(false);
+                setFirstEmail(null);
                 go(step - 1);
               }}
             >

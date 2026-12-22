@@ -3,6 +3,7 @@ import {DeleteRecord} from './city-delete-record';
 import { useLiveVersion } from './city-live';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { validMailbox } from '@/lib/city-financial-fields';
 import { mobile, smsMessage, smsSender } from '@/lib/city-bulker';
 import { statementMoney } from '@/lib/city-client-statement';
 import { stages } from '@/lib/city-work-fields';
@@ -328,7 +329,8 @@ export function Sms(props: SmsProps) {
 }
 
 function SmsEditor({ id, link, phone, title, kind, close }: SmsProps & { close: () => void }) {
-  const [to, setTo] = useState(phone || '');
+  const defaultNumber=phone && mobile(phone) ? phone : '';
+  const [to, setTo] = useState(defaultNumber);
   const [body, setBody] = useState(kind === 'offer' ? 'Δείτε την προσφορά σας' : 'Πληρωμή μέσω ILUMA');
   const [include, addLink] = useState(true);
   const [beforeCaps, saveOriginal] = useState('');
@@ -475,6 +477,9 @@ function SmsEditor({ id, link, phone, title, kind, close }: SmsProps & { close: 
                       onChange={(e) => setTo(e.target.value)}
                     />
                   </label>
+                  <small>Ισχύει μόνο για αυτό το SMS.</small>
+                  {defaultNumber && to!==defaultNumber && <button type="button" className="button button-outline"
+                    onClick={()=>setTo(defaultNumber)}>Κινητό καρτέλας</button>}
                   {!number && to && (
                     <small role="alert">
                       Έλεγξε το κινητό. Για αριθμό εξωτερικού βάλε και τον κωδικό χώρας.
@@ -572,6 +577,10 @@ export function MailEditor({
 }) {
   const [opened, open] = useState(false);
   const [template, set] = useState(initial);
+  const [to,setTo]=useState('');
+  const [original,setOriginal]=useState('');
+  const recipient=to.trim();
+  const valid=validMailbox(recipient);
   const [review, check] = useState(false);
   const [failed, warn] = useState(false);
   let preview;
@@ -586,6 +595,8 @@ export function MailEditor({
         className="button button-green msg-launch"
         disabled={busy}
         onClick={() => {
+          setTo(offer.email);
+          setOriginal(offer.email);
           open(true);
           check(false);
           warn(false);
@@ -598,7 +609,7 @@ export function MailEditor({
         <Composer
           email
           title={review ? 'Έλεγχος email' : 'Email προσφοράς'}
-          subject={offer.email}
+          subject={recipient || offer.client}
           busy={busy}
           close={() => open(false)}
           actions={
@@ -614,13 +625,13 @@ export function MailEditor({
               <button
                 type="button"
                 className="button button-green"
-                disabled={busy || !preview || (review && !available)}
+                disabled={busy || !valid || !preview || (review && !available)}
                 onClick={async () => {
                   if (!review) {
                     check(true);
                     return;
                   }
-                  const sent = await submit({ action: 'send', id: offer.id, email: offer.email, template });
+                  const sent = await submit({ action: 'send', id: offer.id, email: recipient, overrideRecipient: recipient!==original, template });
                   if (sent) open(false);
                   else warn(true);
                 }}
@@ -642,6 +653,13 @@ export function MailEditor({
           )}
           {!review ? (
             <>
+              <label>
+                Email παραλήπτη
+                <input type="email" required maxLength={254} value={to} onChange={e=>setTo(e.target.value)} />
+              </label>
+              {!valid&&<small role="alert">Συμπλήρωσε μία έγκυρη διεύθυνση email.</small>}
+              {original && to!==original && <button type="button" className="button button-outline"
+                onClick={()=>setTo(original)}>Επαναφορά παραλήπτη</button>}
               <label>
                 Θέμα
                 <input
@@ -665,6 +683,7 @@ export function MailEditor({
           ) : (
             preview && (
               <>
+                <p>Προς <b>{recipient}</b></p>
                 <b>{preview.subject}</b>
                 <iframe sandbox="" title="Προεπισκόπηση email" srcDoc={mailPreviewHtml(preview.html)} />
               </>

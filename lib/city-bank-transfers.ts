@@ -6,7 +6,7 @@ import { createConnection } from 'node:net';
 import { PDFDocument } from 'pdf-lib';
 import type { PoolClient } from 'pg';
 import { applyFinancialAction } from './city-financial-db';
-import { financialAmount, financialCurrency, financialDate, financialId, financialText, FinancialInputError,
+import { financialAmount, financialEmail, financialCurrency, financialDate, financialId, financialText, FinancialInputError,
   type FinancialCurrency } from './city-financial-fields';
 import { readPublicRequest } from './city-payment-links';
 import { CityAccessError } from './city-tenant';
@@ -163,13 +163,13 @@ type Submission = {
   currency:FinancialCurrency;bank_name:string;declared_cents:string|null;deposited_on:string|null;depositor:string;
   notes:string;state:'pending'|'confirmed'|'rejected';created_at:string;reviewed_at:string|null;reviewed_by:string|null;
   confirmed_cents:string|null;received_on:string|null;reversed:boolean;
-  review_note:string|null;payment_id:string|null;receipt_id:string|null;receipt_email_status:string|null;
+  recipient_email:string|null;review_note:string|null;payment_id:string|null;receipt_id:string|null;receipt_email_status:string|null;
 };
 
 const submissionSelect = `
   SELECT s.id,paid.amount_cents::text AS confirmed_cents,paid.received_on::text AS received_on,
     EXISTS (SELECT 1 FROM city_crm.financial_payments v WHERE v.organization_id=s.organization_id AND v.reversed_payment_id=s.payment_id) AS reversed,
-    r.client_id,c.name AS client_name,r.id AS receivable_id,r.label,a.title AS project_title,r.currency,
+    r.client_id,c.name AS client_name,COALESCE(a.recipient_email,c.email) AS recipient_email,r.id AS receivable_id,r.label,a.title AS project_title,r.currency,
     s.bank_snapshot->>'name' AS bank_name,s.declared_cents::text,s.deposited_on::text,s.depositor,s.notes,
     s.state,s.created_at,s.reviewed_at,s.reviewed_by,s.review_note,s.payment_id,
     d.id AS receipt_id,CASE WHEN mail.id IS NOT NULL THEN coalesce(mail.finished_as,'queued') END AS receipt_email_status
@@ -207,6 +207,8 @@ export async function reviewBankSubmission(db:PoolClient,org:string,user:string,
     const result = await applyFinancialAction(db,org,user,id,{
       action:'collect',clientId:submission.client_id,receivableId:submission.receivable_id,
       currency:submission.currency,method:'bank_transfer',
+      ...(raw.sendReceipt===true&&!oldDeposit&&raw.deliveryEmail!==undefined
+        ? {deliveryEmail:financialEmail(raw.deliveryEmail,true)!} : {}),
       receivedOn,
       amountCents:String(financialAmount(raw.amount,'Πραγματικό ποσό')),
       reference:financialText(raw.reference,160,'Αναφορά'),notes:note,sendReceipt:raw.sendReceipt===true && !oldDeposit

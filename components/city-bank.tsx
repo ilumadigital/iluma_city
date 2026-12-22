@@ -12,7 +12,7 @@ const button='button button-outline';
 const localDate=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Athens'}).format(new Date());
 type Account = {id:string;name:string;beneficiary:string;iban:string;bic:string;currency:FinancialCurrency;active:boolean};
 type Submission = {
-  id:string;client_id:string;client_name:string;label:string;project_title:string;currency:FinancialCurrency;bank_name:string;
+  id:string;recipient_email:string|null;client_id:string;client_name:string;label:string;project_title:string;currency:FinancialCurrency;bank_name:string;
   declared_cents:string|null;deposited_on:string|null;depositor:string;notes:string;state:'pending'|'confirmed'|'rejected';
   created_at:string;reviewed_at:string|null;reviewed_by:string|null;review_note:string|null;
   payment_id:string|null;confirmed_cents:string|null;received_on:string|null;reversed:boolean;
@@ -140,6 +140,9 @@ export function CityBankSubmissions() {
               defaultValue={review.submission.declared_cents?centsInput(review.submission.declared_cents):''}
               placeholder="Ποσό από την τράπεζα" maxLength={20}/></label>
             <label>Ημερομηνία είσπραξης<input type="date" name="receivedOn" max={localDate()} value={receivedOn} onChange={e=>setReceivedOn(e.target.value)} required/></label>
+            {!oldDeposit&&<label>Email για αυτή την απόδειξη
+              <input type="email" name="deliveryEmail" required maxLength={254} defaultValue={review.submission.recipient_email??''}/>
+            </label>}
             <label>Αναφορά τράπεζας<input name="reference" maxLength={160}/></label>
           </>}
           <label>{review.mode==='confirm'?'Σημείωση':'Αιτιολογία απόρριψης'}<textarea name="note" maxLength={1000} required={review.mode==='reject'}/></label>
