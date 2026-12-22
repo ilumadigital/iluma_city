@@ -1,19 +1,19 @@
 import 'server-only';
+import { nexiPaymentSql } from './city-payment-source';
 import type { PoolClient } from 'pg';
 
 export type LedgerRow = {
   client_id:string; name:string; currency:string; charged:string; balance:string; future:string;
   credit:string; bank:string; nexi:string; cash:string; other:string; invoices:string;
-  movements:Array<{day:string; kind:string; amount:string; label:string}>;
+  movements:Array<{id:string; day:string; kind:string; amount:string; label:string}>;
 };
 
 // Share the same receipt population between monthly and client totals. An invoice
 // allocation points to an existing payment and must never add another cash entry.
 export const receipts = `
   SELECT p.client_id,p.id,p.currency,p.received_on AS day,p.amount_cents AS amount,
-    CASE WHEN p.method='bank_transfer' THEN 'bank' WHEN p.method='cash' THEN 'cash'
-      WHEN EXISTS (SELECT 1 FROM city_crm.nexi_live_attempts n WHERE n.organization_id=$1
-        AND p.reference='Nexi '||n.order_id||' / '||n.operation_id) THEN 'nexi' ELSE 'other' END AS kind,
+    CASE WHEN ${nexiPaymentSql} THEN 'nexi' WHEN p.method='bank_transfer' THEN 'bank'
+      WHEN p.method='cash' THEN 'cash' ELSE 'other' END AS kind,
     coalesce(nullif(p.reference,''),nullif(p.notes,''),'Είσπραξη') AS label
   FROM city_crm.financial_payments p
   WHERE p.organization_id=$1 AND p.reversed_payment_id IS NULL AND NOT EXISTS (
@@ -62,7 +62,7 @@ export async function annualLedger(db:PoolClient,org:string,year:number) {
         sum(amount) FILTER(WHERE kind='charge') AS charged,sum(amount) FILTER(WHERE kind='bank') AS bank,
         sum(amount) FILTER(WHERE kind='nexi') AS nexi,sum(amount) FILTER(WHERE kind='cash') AS cash,
         sum(amount) FILTER(WHERE kind='other') AS other,sum(amount) FILTER(WHERE kind='invoices') AS invoices,
-        jsonb_agg(jsonb_build_object('day',day,'amount',amount::text,'kind',kind,'label',label)
+        jsonb_agg(jsonb_build_object('id',id,'day',day,'amount',amount::text,'kind',kind,'label',label)
           ORDER BY day DESC,id) AS movements
       FROM movements GROUP BY 1,2
     )

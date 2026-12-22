@@ -15,18 +15,19 @@ export function CityAnnual({data,year,reload}:{data:AnnualData;year:number;reloa
  const [error,setError]=useState('');
  const key=useRef('');
  const currencies=Array.from(new Set(['EUR',...data.months.map(r=>r.currency),...data.previous.map(r=>r.currency),...data.costs.map(r=>r.currency)]));
- async function submit(input:Record<string,unknown>){
+ async function submit(input:Record<string,unknown>,form?:HTMLFormElement){
    if(busy)return;
    setBusy(true);setError('');
    try{
     const res=await fetch('/api/city/financial/overview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
     if(!res.ok)throw Error((await res.json()).error);
-    key.current='';reload();
+    if(form){key.current='';form.reset()}
+    reload();
    }catch(e){setError(e instanceof Error?e.message:'Αποτυχία καταχώρισης.')}finally{setBusy(false)}
  }
  function save(e:FormEvent<HTMLFormElement>){
   e.preventDefault();key.current||=crypto.randomUUID();
-  void submit({...Object.fromEntries(new FormData(e.currentTarget)),kind,id:key.current});
+  void submit({...Object.fromEntries(new FormData(e.currentTarget)),kind,id:key.current},e.currentTarget);
  }
  return <div className="city-year">
   <p>Εισπράξεις CITY και παραστατικών μετά τους αντιλογισμούς, μείον καταχωρισμένα έξοδα. Στα ποσά περιλαμβάνονται ΦΠΑ και διαφημιστικοί προϋπολογισμοί. Καταχώρισε τις αντίστοιχες πληρωμές ως έξοδα μία φορά. Το ταμειακό αποτέλεσμα διαφέρει από το λογιστικό κέρδος.</p>
@@ -34,7 +35,7 @@ export function CityAnnual({data,year,reload}:{data:AnnualData;year:number;reloa
     <button className="button button-outline" onClick={()=>window.print()}>Εκτύπωση / PDF</button>
     <a className="button button-outline" href="/invoices">Παραστατικά myDATA</a>
   </div>
-  <AnnualClients rows={data.ledger} until={last}/>
+  <AnnualClients rows={data.ledger} until={last} reload={reload}/>
   <form className="no-print" onSubmit={save} onChange={()=>{key.current=''}}>
    <fieldset disabled={busy}><legend>Νέα καταχώριση</legend><div className="city-financial-form">
     <label>Τύπος<select value={kind} onChange={e=>setKind(e.target.value)}><option value="expense">Έξοδο</option><option value="target">Ετήσιος στόχος εισπράξεων</option></select></label>

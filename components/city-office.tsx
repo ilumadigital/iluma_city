@@ -1,4 +1,5 @@
 'use client';
+import {DeleteRecord} from './city-delete-record';
 import { useLiveVersion } from './city-live';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -250,6 +251,9 @@ export function InvoiceCard({task:t,reload}:{task:Task;reload:()=>void}) {
       }}>
       {stages['to-do'].map((label,i)=><option key={label} value={invoiceStages[i]}>{label}</option>)}
     </select>
+    <DeleteRecord kind="invoice_task" id={t.target} state={t.state} disabled={busy}
+      title={['Έκδοση τιμολογίου',t.name,money(gross),t.received_on.split('-').reverse().join('/')].join(' · ')}
+      onDeleted={reload}/>
   </article>
 }
 function Composer({

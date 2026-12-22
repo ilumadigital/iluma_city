@@ -61,7 +61,7 @@ async function handle(req: NextRequest, write: boolean) {
         const state=input.state ?? (input.done===true?'done':input.done===false?'open':null);
         if (!['open','progress','done'].includes(state)) fail('Μη έγκυρη κατάσταση εργασίας.');
         const updated=await db.query(
-          "UPDATE city_crm.office_events SET state=$3 WHERE organization_id=$1 AND kind='invoice' AND target=$2 AND ($4::text IS NULL OR state=$4)",
+          "UPDATE city_crm.office_events SET state=$3 WHERE organization_id=$1 AND kind='invoice' AND target=$2 AND state IN ('open','progress','done') AND ($4::text IS NULL OR state=$4)",
           [org, financialId(input.id), state,input.previous??null],
         );
         if (!updated.rowCount) fail('Η εργασία άλλαξε. Ανανέωσε τη λίστα.');

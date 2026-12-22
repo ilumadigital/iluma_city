@@ -49,7 +49,13 @@ try {
   };
   const {pushFacts}=await import('../lib/city-push-events.ts');
   const factsFor=(key,actor=user)=>inContext(db=>pushFacts(db,org,key),actor);
-  const {listWork,saveWork,meetingCard,orderWork}=await import('../lib/city-work.ts');
+  const {deleteFinancialRecord:removeRecord}=await import('../lib/city-record-deletion.ts');
+  const removalCheck=fn=>inContext(async db=>{
+    await db.query('SAVEPOINT deletion_checks');
+    await fn(db);
+    await db.query('ROLLBACK TO SAVEPOINT deletion_checks');
+  });
+  const {listWork,saveWork,meetingCard,orderWork,deleteTodo}=await import('../lib/city-work.ts');
   const {leadRows}=await import('../lib/city-lead-import.ts');
   assert.equal(leadRows('Επιχείρηση;Πόλη;Τηλέφωνο;Πηγή\n'+Array.from({length:100},(_,i)=>'"Business;'+i+'";Athens;;CSV').join('\n')).length,100);
   assert.throws(()=>leadRows('company_name;city;phone;source\n;;;'));
@@ -57,6 +63,25 @@ try {
   const item={id:randomUUID(),title:'Synthetic task',kind:'to-do',version:0,assignee:salesperson,client_id:created,priority:1,stage:'Εκκρεμεί',due_at:'2026-03-26T14:00'};
   const work=(input)=>inContext(db=>saveWork(db,org,input),salesperson);
   const todo=(archive=false)=>inContext(db=>listWork(db,org,salesperson,'sales','to-do',archive),salesperson);
+  {
+    for(const archived of [false,true]){
+      const id=randomUUID();
+      await work({...item,id});
+      if(archived)await work({...item,id,archived:true,version:1});
+      const removeTask=(args={})=>inContext(db=>deleteTodo(db,org,{
+        id,version:archived?2:1,reason:'  demo  ',...args,
+      }),salesperson);
+      await assert.rejects(removeTask({reason:'  '}),/Αιτιολογία/);
+      await assert.rejects(removeTask({version:10}),{status:409});
+      await Promise.all([removeTask(),removeTask()]);
+      assert.equal((await todo()).items.length,0);
+      assert.equal((await todo(true)).items.length,0);
+      await assert.rejects(work({...item,id,version:archived?3:2}));
+      const audit=await owner.query('SELECT reason,actor FROM city_crm.todo_deletions WHERE organization_id=$1 AND target=$2',[org,id]);
+      assert.deepEqual(audit.rows,[{reason:'demo',actor:salesperson}]);
+    }
+    console.log('PASS removing active and archived tasks, reason, stale versions, retries and audit');
+  }
   await work(item);
   assert.equal((await todo()).target,12);
   assert.equal((await todo()).items[0].due_at,item.due_at);
@@ -224,6 +249,16 @@ try {
   assert.deepEqual(await inContext(db=>lockPaymentChoice(db,org,linkData.request_id)),{bank:true,card:false});
   assert.equal(pending.state,'pending');
   assert.equal(pending.declared_cents,'12505');
+  const removeProof={id:pending.id,kind:'deposit',reason:'demo',state:'pending'};
+  await removalCheck(async db=>{
+    await removeRecord(db,org,removeProof);
+    await removeRecord(db,org,removeProof);
+    assert.ok(!(await listBankSubmissions(db,org,0)).submissions.some(s=>s.id===pending.id));
+    assert.equal(await getBankPdf(db,org,user,pending.id),null);
+    assert.equal(await pushFacts(db,org,'deposit:'+pending.id),undefined);
+    assert.deepEqual(await lockPaymentChoice(db,org,linkData.request_id),{bank:false,card:false});
+    assert.equal((await readFinancialWorkspace(db,org,created,0)).totals[0].collected_cents,'50000');
+  });
   assert.deepEqual(await factsFor('deposit:'+pending.id),{
     company:'Synthetic client',project:'Test agreement',amountCents:'12505',currency:'EUR'
   });
@@ -281,6 +316,48 @@ try {
   const reviewed=(await inContext(db=>listBankSubmissions(db,org,0))).submissions.find(row=>row.id===pending.id);
   assert.ok(reviewed.receipt_id);
   assert.equal(reviewed.receipt_email_status,'queued');
+  {
+    const id=reviewed.payment_id;
+    assert.equal(reviewed.confirmed_cents,'11500');
+    assert.equal(bankKey,'payment:'+id);
+    const removePayment={kind:'payment',id,paidCents:'11500',confirmReversal:true,reason:'demo'};
+    const attempt=(data,actor=user)=>inContext(db=>removeRecord(db,org,data),actor);
+    await assert.rejects(attempt(removeProof),{status:409});
+    await assert.rejects(attempt({...removeProof,state:'confirmed'}),{status:409});
+    await assert.rejects(attempt({...removePayment,paidCents:'12505'}),{status:409});
+    await assert.rejects(attempt({...removePayment,confirmReversal:false}),{status:409});
+    await assert.rejects(attempt({...removePayment,reason:' '}),/Αιτιολογία/);
+    await assert.rejects(attempt(removePayment,salesperson),{status:404});
+    const task={kind:'invoice_task',id,reason:'test',state:'open'};
+    await assert.rejects(attempt({...task,state:'done'}),{status:409});
+    await removalCheck(async db=>{
+      assert.ok(await pushFacts(db,org,'invoice:'+id));
+      await removeRecord(db,org,task);
+      await removeRecord(db,org,task);
+      assert.ok(!(await invoiceTasks(db,org)).some(t=>t.target===id));
+      assert.equal(await pushFacts(db,org,'invoice:'+id),undefined);
+      assert.ok(await pushFacts(db,org,bankKey));
+      assert.equal((await readFinancialWorkspace(db,org,created,0)).totals[0].collected_cents,'61500');
+    });
+    if(asOf.today>='2026-12-07')await removalCheck(async db=>{
+      await removeRecord(db,org,removePayment);
+      await removeRecord(db,org,removePayment);
+      assert.equal(await pushFacts(db,org,bankKey),undefined);
+      assert.equal(await pushFacts(db,org,'invoice:'+id),undefined);
+      assert.ok(!(await invoiceTasks(db,org)).some(t=>t.target===id));
+      assert.ok(!(await listBankSubmissions(db,org,0)).submissions.some(s=>s.id===pending.id));
+      assert.equal(await getBankPdf(db,org,user,pending.id),null);
+      const after=await readFinancialWorkspace(db,org,created,0);
+      assert.ok(!after.payments.some(p=>p.id===id||p.reversed_payment_id===id));
+      assert.equal(after.totals[0].collected_cents,'50000');
+      const [row]=await annualLedger(db,org,2026);
+      assert.equal(row.bank,'50000');
+      assert.ok(!row.movements.some(m=>m.id===id));
+      assert.equal((await readReport(db,org,'remaining',2026,0,false)).balances.find(r=>r.id===first.id).remaining,'70000');
+      assert.equal((await db.query('SELECT finished_as FROM city_crm.financial_email_queue WHERE organization_id=$1 AND document_id=$2',[org,reviewed.receipt_id])).rows[0].finished_as,'suppressed');
+    });
+    console.log('PASS pending deposits, credited amount, independent invoice tasks, stale confirmation and reversal');
+  }
 
   const mailFrom='Test <test@example.test>';
   await inContext(async db => {
@@ -576,6 +653,8 @@ try {
   await act({action:'collect',currency:'EUR',method:'bank_transfer',receivedOn:clock.today,receivableId:renewalDue.id,amount:'120'});
   const day=await inContext(db=>readFinancialOverview(db,org,30,'day',clock.today));
   assert.equal(day.startsOn,clock.today);
+  const bankTotal=o=>BigInt(o.collections.find(c=>c.currency==='EUR')?.bank_month_cents??'0');
+  assert.equal(bankTotal(day)-bankTotal(beforeRenewalPayment),12000n);
   assert.equal(day.endsOn,clock.today);
   assert.equal(day.awaitingRenewals,1);
   assert.equal(day.leadsToCall,1); // Converted lead is now Qualified.
@@ -910,9 +989,16 @@ try {
   assert.equal(liveDetails.nexi,true);
   assert.equal(liveDetails.amountCents,'100');
   assert.ok(liveDetails.project);
+  await assert.rejects(inContext(db=>removeRecord(db,org,{
+    id:livePayment.id,kind:'payment',paidCents:'100',confirmReversal:true,reason:'test'
+  })),/Nexi/);
+  await assert.rejects(act({action:'reverse',paymentId:livePayment.id,reason:'test',receivedOn:asOf.today}),/Nexi/);
+  assert.equal((await factsFor('payment:'+livePayment.id)).amountCents,'100');
   if(asOf.today>='2026-12-10'){
     const ledger=await inContext(db=>annualLedger(db,org,2026));
-    assert.equal(ledger.find(r=>r.client_id===created&&r.currency==='EUR').nexi,'100');
+    const clientYear=ledger.find(r=>r.client_id===created&&r.currency==='EUR');
+    assert.equal(clientYear.nexi,'100');
+    assert.equal(clientYear.movements.find(m=>m.id===livePayment.id).kind,'nexi');
   }
   assert.deepEqual(booked.rows,[{amount_cents:'100',received_on:'2026-12-10',recipient:'demo@example.test'}]);
   console.log('PASS Nexi Live checkout validation, verified capture, concurrent reconciliation and receipt queue');
@@ -1561,6 +1647,17 @@ try {
     await act(included);
     assert.deepEqual(await getDraft(),{...expected,vat_included:true});
     console.log('PASS save, validate and reopen agreement VAT rate with both input modes');
+  }
+  {
+    const before=await inContext(db=>readFinancialOverview(db,org,30));
+    const {paymentId:id}=await act({action:'collect',currency:'EUR',method:'cash',receivedOn:asOf.today,amount:'1'});
+    const remove=()=>inContext(db=>removeRecord(db,org,{kind:'payment',id,paidCents:'100',confirmReversal:true,reason:'  test  '}));
+    await Promise.all([remove(),remove()]);
+    assert.equal((await owner.query('SELECT id FROM city_crm.financial_payments WHERE organization_id=$1 AND reversed_payment_id=$2',[org,id])).rowCount,1);
+    const after=await inContext(db=>readFinancialOverview(db,org,30));
+    assert.deepEqual(after.collections,before.collections);
+    assert.equal(await factsFor('payment:'+id),undefined);
+    console.log('PASS concurrent deletion restores overview totals and leaves one reversal');
   }
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }

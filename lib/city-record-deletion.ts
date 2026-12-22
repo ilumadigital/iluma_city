@@ -1,4 +1,5 @@
 import 'server-only';
+import { deleteCollectionRecord } from './city-collection-deletion';
 import type { PoolClient } from 'pg';
 import { financialId, financialText, financialVersion } from './city-financial-fields';
 import { lockPaymentChoice } from './city-payment-links';
@@ -80,8 +81,10 @@ async function stopCollection(db: PoolClient, org: string, id: string, input: Re
 export async function deleteFinancialRecord(db: PoolClient, org: string, input: Record<string, unknown>) {
   const id = financialId(input.id);
   const reason = financialText(input.reason, 500, 'Αιτιολογία', true);
-  const version = financialVersion(input.version);
   const kind = input.kind;
+  if (kind === 'deposit' || kind === 'payment' || kind === 'invoice_task')
+    return deleteCollectionRecord(db,org,kind,id,reason,input);
+  const version = financialVersion(input.version);
   if (kind !== 'proposal' && kind !== 'agreement' && kind !== 'subscription' && kind !== 'renewal')
     throw new CityAccessError(400, 'Άγνωστος τύπος εγγραφής.');
   const table =

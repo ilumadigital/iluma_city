@@ -1,4 +1,5 @@
 import 'server-only';
+import { nexiPaymentSql } from './city-payment-source';
 import type { PoolClient } from 'pg';
 import type { FinancialTotals } from './city-financial-types';
 import type { FinancialCurrency } from './city-financial-fields';
@@ -54,7 +55,7 @@ export async function readFinancialOverview(db:PoolClient,org:string,days:number
       FROM dates
     ),
     payments AS MATERIALIZED (
-      SELECT p.id,p.currency,p.received_on,p.amount_cents FROM city_crm.financial_payments p
+      SELECT p.id,p.currency,p.received_on,p.amount_cents,p.method,${nexiPaymentSql} AS nexi FROM city_crm.financial_payments p
       WHERE p.organization_id=$1 AND p.reversed_payment_id IS NULL AND NOT EXISTS (
         SELECT 1 FROM city_crm.financial_payments x WHERE x.organization_id=$1 AND x.reversed_payment_id=p.id
       )
@@ -123,20 +124,12 @@ export async function readFinancialOverview(db:PoolClient,org:string,days:number
         UNION ALL SELECT currency,'projection',due_on,balance FROM projected_cycles
       ) expected CROSS JOIN dates GROUP BY currency
     ),
-    nexi_payments AS (
-      SELECT DISTINCT f.after_state->>'paymentId' AS payment_id
-      FROM city_crm.nexi_live_attempts n
-      JOIN city_crm.financial_changes f ON f.organization_id=n.organization_id AND f.idempotency_key=n.ledger_key
-      WHERE n.organization_id=$1 AND n.operation_id IS NOT NULL AND f.action='collect'
-    ),
     daily_sources AS (
       SELECT p.currency,p.received_on,
-        sum(p.amount_cents) FILTER (WHERE n.payment_id IS NOT NULL) AS nexi_cents,
-        sum(p.amount_cents) FILTER (WHERE n.payment_id IS NULL AND b.id IS NOT NULL) AS bank_cents,
-        sum(p.amount_cents) FILTER (WHERE n.payment_id IS NULL AND b.id IS NULL) AS manual_cents
+        sum(p.amount_cents) FILTER (WHERE p.nexi) AS nexi_cents,
+        sum(p.amount_cents) FILTER (WHERE NOT p.nexi AND p.method='bank_transfer') AS bank_cents,
+        sum(p.amount_cents) FILTER (WHERE NOT p.nexi AND p.method<>'bank_transfer') AS manual_cents
       FROM payments p CROSS JOIN dates
-      LEFT JOIN nexi_payments n ON n.payment_id=p.id::text
-      LEFT JOIN city_crm.financial_bank_submissions b ON b.organization_id=$1 AND b.payment_id=p.id AND b.state='confirmed'
       WHERE p.received_on BETWEEN LEAST(month_start,today-6) AND today GROUP BY p.currency,p.received_on
     ),
     monthly_sources AS (

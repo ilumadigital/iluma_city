@@ -1,4 +1,5 @@
 'use client';
+import {DeleteRecord} from './city-delete-record';
 import {useLiveVersion} from './city-live';
 
 import Link from 'next/link';
@@ -13,6 +14,7 @@ type Submission = {
   id:string;client_id:string;client_name:string;label:string;project_title:string;currency:FinancialCurrency;bank_name:string;
   declared_cents:string|null;deposited_on:string|null;depositor:string;notes:string;state:'pending'|'confirmed'|'rejected';
   created_at:string;reviewed_at:string|null;reviewed_by:string|null;review_note:string|null;
+  payment_id:string|null;confirmed_cents:string|null;received_on:string|null;reversed:boolean;
   receipt_id:string|null;receipt_email_status:'queued'|'sent'|'failed'|'suppressed'|null;
 };
 type AccountPage={accounts:Account[];uploadConfigured:boolean};
@@ -56,7 +58,7 @@ function useBankPage<T>(path:string) {
       return false;
     } finally {setBusy(false);}
   }
-  return {data,failure,status,busy,save};
+  return {data,failure,status,busy,save,reload:()=>{setStatus('');setFailure('');setVersion(v=>v+1)}};
 }
 
 export function CityBankAccounts() {
@@ -99,8 +101,13 @@ export function CityBankAccounts() {
 
 export function CityBankSubmissions() {
   const [offset,setOffset] = useState(0);
-  const {data,failure,status,busy,save} = useBankPage<SubmissionsPage>(url+'?offset='+offset);
+  const {data,failure,status,busy,save,reload} = useBankPage<SubmissionsPage>(url+'?offset='+offset);
   const [review,setReview] = useState<{submission:Submission;mode:'confirm'|'reject'}|null>(null);
+  function removed() {
+    setReview(null);
+    if(data?.submissions.length===1 && offset>0)setOffset(offset-30);
+    reload();
+  }
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!review) return;
@@ -150,12 +157,20 @@ export function CityBankSubmissions() {
           {submission.depositor&&<small>{submission.depositor}</small>}
           {submission.notes&&<small>{submission.notes}</small>}</td>
         <td data-label="Υποβολή">{new Date(submission.created_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</td>
-        <td data-label="Κατάσταση">{states[submission.state]}{submission.reviewed_at&&<small>{new Date(submission.reviewed_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</small>}
+        <td data-label="Κατάσταση">{submission.reversed?'Αντιλογισμένη':states[submission.state]}
+          {submission.confirmed_cents&&<small>Πίστωση · {money(submission.confirmed_cents,submission.currency)}</small>}
+          {submission.reviewed_at&&<small>{new Date(submission.reviewed_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</small>}
           {submission.receipt_email_status&&<small>{deliveryLabels[submission.receipt_email_status]}</small>}
           {submission.reviewed_by&&<small>Ελεγκτής: {submission.reviewed_by}</small>}{submission.review_note&&<small>{submission.review_note}</small>}</td>
         <td data-label="Ενέργειες"><div className="city-client-actions">
           <a className={button} href={url+'/'+submission.id}>Καταθετήριο PDF</a>
           {submission.receipt_id&&<a className={button} href={'/api/city/financial/documents/'+submission.receipt_id}>Απόδειξη PDF</a>}
+          {submission.payment_id&&submission.confirmed_cents&&!submission.reversed?
+            <DeleteRecord kind="payment" id={submission.payment_id} disabled={busy}
+              title={[submission.client_name,submission.project_title,submission.received_on?.split('-').reverse().join('/'),money(submission.confirmed_cents,submission.currency)].join(' · ')}
+              paidCents={submission.confirmed_cents} paid={money(submission.confirmed_cents,submission.currency)} onDeleted={removed}/>:
+            <DeleteRecord kind="deposit" id={submission.id} state={submission.state} disabled={busy}
+              title={[submission.client_name,submission.project_title,submission.bank_name,submission.deposited_on?.split('-').reverse().join('/'),submission.declared_cents&&money(submission.declared_cents,submission.currency)].filter(Boolean).join(' · ')} onDeleted={removed}/>}
           {submission.state==='pending'&&<>
             <button type="button" className={button} disabled={busy} onClick={()=>setReview({submission,mode:'confirm'})}>Έλεγχος και απόδειξη</button>
             <button type="button" className={button} onClick={()=>setReview({submission,mode:'reject'})}>Απόρριψη</button>

@@ -1,4 +1,5 @@
 'use client';
+import {DeleteRecord} from './city-delete-record';
 import {useLiveVersion} from './city-live';
 import { useState, useEffect, type FormEvent } from 'react';
 import Link from 'next/link';
@@ -346,6 +347,8 @@ export function CityWork({ mode }: { mode: string }) {
               >
                 {archive ? 'Επαναφορά' : 'Αρχείο'}
               </button>
+              {r.kind==='to-do' && <DeleteRecord kind="todo" id={r.id} version={r.version}
+                title={r.title} disabled={busy} onDeleted={()=>tick(n=>n+1)}/>}
             </div>
           )
         )}

@@ -3,7 +3,7 @@ import { projectLines } from './city-project-money';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { stages, meetingStage, type ProjectLine, type WorkItem } from './city-work-fields';
-import { financialText, financialId, financialDate } from './city-financial-fields';
+import { financialText, financialId, financialDate, financialVersion } from './city-financial-fields';
 import { CityAccessError } from './city-tenant';
 
 export async function listWork(
@@ -54,6 +54,29 @@ export async function listWork(
       grouped.get(line.card_id)?.push(line);
   }
   return { items, profiles, ...stats, actor, editable: role !== 'viewer' };
+}
+
+export async function deleteTodo(db: PoolClient, org: string, raw: Record<string, unknown>) {
+  const id = financialId(raw.id);
+  const version = financialVersion(raw.version);
+  const reason = financialText(raw.reason, 500, 'Αιτιολογία', true);
+  // Serialize with edits and moves. Bump the version before hiding the item
+  // so an already running change cannot restore it from an old snapshot.
+  const result = await db.query(
+    `UPDATE city_crm.work_items SET archived=true,version=version+1,changed_at=clock_timestamp()
+     WHERE organization_id=$1 AND id=$2 AND kind='to-do' AND version=$3`,
+    [org,id,version],
+  );
+  if (!result.rowCount) {
+    const prior = await db.query('SELECT 1 FROM city_crm.todo_deletions WHERE organization_id=$1 AND target=$2',[org,id]);
+    if (prior.rowCount) return {deleted:true};
+    throw new CityAccessError(409,'Η εργασία άλλαξε ή δεν είναι διαθέσιμη. Έλεγξε ξανά τη λίστα.');
+  }
+  await db.query(
+    'INSERT INTO city_crm.todo_deletions(organization_id,target,reason) VALUES ($1,$2,$3)',
+    [org,id,reason],
+  );
+  return {deleted:true};
 }
 
 export async function saveWork(db: PoolClient, org: string, raw: Record<string, unknown>) {
