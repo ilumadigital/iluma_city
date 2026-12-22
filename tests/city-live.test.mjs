@@ -52,8 +52,17 @@ test('Calendar has stable IDs, Athens time, optional invitation and Meet only on
       return next(specifier, ctx);
     },
   });
-  const { appointment } = await import('../lib/city-calendar.ts');
+  const { appointment, contactEvent } = await import('../lib/city-calendar.ts');
   hooks.deregister();
+  const contact={id:'first',lead_id:'test',company_name:'Bonnie',service:'SEO',contact_on:'2027-02-03',note:'private'};
+  const event=contactEvent('org',contact);
+  assert.deepEqual(event,{
+    id:event.id,summary:'ΕΠΙΚΟΙΝΩΝΙΑ - Bonnie - SEO',start:{date:'2027-02-03'},end:{date:'2027-02-04'}
+  });
+  assert.equal(contactEvent('org', contact).id,event.id);
+  assert.notEqual(contactEvent('other', contact).id,event.id);
+  assert.notEqual(contactEvent('org', {...contact,id:'rescheduled'}).id,event.id);
+  assert.equal(contactEvent('org',{...contact,contact_on:'2027-03-28'}).end.date,'2027-03-29');
   const values = { lead: 'test', when: '2032-01-20T14:30', minutes: '30', kind: 'meet' };
   const make = (input = {}) => appointment({ ...values, ...input }, 'org', 'Example');
   assert.equal(make().id, make().id);

@@ -44,8 +44,11 @@ export async function PATCH(
     if (!statuses.includes(fields.status as Status) || !statuses.includes(fields.expected_status as Status)) {
       return respond({ error: 'Invalid status' }, 400);
     }
+    if (fields.version !== undefined && (!Number.isSafeInteger(fields.version) || Number(fields.version) < 1))
+      return respond({ error: 'Invalid version' }, 400);
     const next = fields.status as Status;
     const previous = fields.expected_status as Status;
+    if (next === 'booked') return respond({ error: 'Contact date and service required' }, 400);
     if (next === previous) return respond({ error: 'Status unchanged' }, 400);
 
     const result = await withCityTenant(
@@ -72,8 +75,8 @@ export async function PATCH(
         // Optimistic lock ensures that concurrent editors cannot overwrite
         // a status that changed since the user loaded the Leads page.
         const changed = await client.query(
-          'UPDATE city_crm.leads SET status=$1,updated_at=now() WHERE id=$2 AND organization_id=$3 AND status=$4 AND deleted_at IS NULL RETURNING id,status,updated_at',
-          [next, id, organizationId, previous]
+          'UPDATE city_crm.leads SET status=$1,version=version+1,updated_at=now() WHERE id=$2 AND organization_id=$3 AND status=$4 AND client_id IS NULL AND ($5::bigint IS NULL OR version=$5) AND deleted_at IS NULL RETURNING id,status,updated_at',
+          [next, id, organizationId, previous, fields.version ?? null]
         );
         if (!changed.rows.length) {
           const check = await client.query(

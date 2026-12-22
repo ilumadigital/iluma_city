@@ -5,21 +5,29 @@ export async function leadPage(db: PoolClient, org: string, query: string, statu
     rows: [result],
   } = await db.query(
     `WITH filtered AS (
- SELECT l.id,l.client_id,l.company_name,l.city,l.phone,l.source,l.status,l.created_at,l.version
+ SELECT l.id,l.client_id,l.company_name,l.city,l.phone,l.source,l.status,l.created_at,l.timer_started_at,l.version
  FROM city_crm.leads l WHERE l.organization_id=$1 AND l.deleted_at IS NULL
  AND ($2='' OR position(lower($2) IN lower(concat_ws(' ',l.company_name,l.city,l.phone,l.source)))>0)
- AND ($3='' OR l.status=$3)
+ AND ($3='' OR l.status=$3 OR ($3='active' AND l.client_id IS NULL AND l.status IN ('to_call','retry')))
  ), page AS (
- SELECT f.* FROM filtered f ORDER BY f.created_at DESC,f.id LIMIT 100 OFFSET $4
+ SELECT f.* FROM filtered f ORDER BY coalesce(f.timer_started_at,f.created_at) DESC,f.id LIMIT 100 OFFSET $4
  ), enriched AS (
  SELECT p.*,website.details AS website_details,
+ (SELECT coalesce(json_agg(json_build_object('text',a.note,'at',a.occurred_at,'author',wp.display_name) ORDER BY a.occurred_at DESC,a.id),'[]')
+    FROM city_crm.activities a LEFT JOIN city_crm.work_profiles wp
+    ON wp.organization_id=a.organization_id AND wp.user_id=a.actor_user_id
+    WHERE a.organization_id=$1 AND a.lead_id=p.id
+    AND a.deleted_at IS NULL AND a.kind='note' AND a.outcome='lead_note') AS notes,
+ (SELECT json_build_object('on',c.contact_on,'service',c.service,'url',c.google_url,'activated',c.activated_at IS NOT NULL)
+    FROM city_crm.lead_followups c WHERE c.organization_id=$1 AND c.lead_id=p.id AND c.cancelled_at IS NULL
+    ORDER BY c.created_at DESC LIMIT 1) AS contact,
  (SELECT max(a.occurred_at) FROM city_crm.activities a WHERE a.organization_id=$1 AND a.lead_id=p.id
  AND a.deleted_at IS NULL AND a.kind IN ('call','message')) AS last_contact
  FROM page p LEFT JOIN city_crm.website_lead_submissions website
  ON website.organization_id=$1 AND website.lead_id=p.id)
  SELECT count(*)::int AS total,count(*) FILTER(WHERE status='to_call')::int AS to_call,
  count(*) FILTER(WHERE status='retry')::int AS retry,count(*) FILTER(WHERE status='booked')::int AS booked,
- coalesce((SELECT json_agg(e ORDER BY e.created_at DESC,e.id) FROM enriched e),'[]') AS leads FROM filtered`,
+ coalesce((SELECT json_agg(e ORDER BY coalesce(e.timer_started_at,e.created_at) DESC,e.id) FROM enriched e),'[]') AS leads FROM filtered`,
     [org, query, status, offset],
   );
   return { organization_id: org, now: Date.now(), ...result, more: offset + 100 < result.total };

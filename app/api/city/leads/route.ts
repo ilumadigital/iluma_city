@@ -1,3 +1,4 @@
+import {wakeLeadContacts} from '@/lib/city-lead-followup';
 import {leadPage} from '@/lib/city-lead-page';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
@@ -38,7 +39,8 @@ export async function GET(req: NextRequest) {
     const status=req.nextUrl.searchParams.get('status')||'';
     const offset=req.nextUrl.searchParams.get('offset')||'0';
     if(!/^\d{1,6}$/.test(offset))return json({error:'Invalid offset'},400);
-    const data = await withCityTenant(userId, req.headers.get('x-city-organization-id'), 'read', async (client, organizationId) => {
+    const data = await withCityTenant(userId, req.headers.get('x-city-organization-id'), 'read', async (client, organizationId, role) => {
+      if (['owner','admin','sales'].includes(role)) await wakeLeadContacts(client, organizationId);
       return leadPage(client,organizationId,query,status,Number(offset));
     });
     return json(data);
@@ -73,6 +75,7 @@ export async function POST(req: NextRequest) {
     const city = field(input.city, 120);
     const phone = field(input.phone, 60);
     const source = field(input.source, 120);
+    const note = field(input.note, 3000);
     const result = await withCityTenant(userId, req.headers.get('x-city-organization-id'), 'write', async (client, organizationId) => {
       const inserted = await client.query(
         'INSERT INTO city_crm.leads (organization_id,company_name,city,phone,source,idempotency_key) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (organization_id,idempotency_key) DO NOTHING RETURNING id,company_name,city,phone,source,status,created_at',
@@ -84,6 +87,10 @@ export async function POST(req: NextRequest) {
         await client.query(
           "INSERT INTO city_crm.activities (organization_id,lead_id,actor_user_id,kind,note,idempotency_key) VALUES ($1,$2,$3,'note',$4,$5)",
           [organizationId, lead.id, userId, 'Lead created', key]
+        );
+        if(note)await client.query(
+          "INSERT INTO city_crm.activities (organization_id,lead_id,actor_user_id,kind,outcome,note,idempotency_key) VALUES ($1,$2,$3,'note','lead_note',$4,gen_random_uuid()::text)",
+          [organizationId,lead.id,userId,note]
         );
         return { created: true, lead };
       }

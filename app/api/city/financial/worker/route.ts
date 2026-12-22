@@ -1,8 +1,9 @@
+import {activateLeadContacts,syncLeadCalendar} from '@/lib/city-lead-calendar';
 import {dispatchPush} from '@/lib/city-push';
 import {runSync} from '@/lib/city-mydata-sync';
 import { controlState } from '@/lib/city-automation';
 import { timingSafeEqual } from 'node:crypto';
-import { NextResponse, type NextRequest } from 'next/server';
+import { after, NextResponse, type NextRequest } from 'next/server';
 import {renderBrandedFinancialEmail} from '@/lib/city-financial-email-template';
 import {readDocumentSettings,issuerContactEmail} from '@/lib/city-financial-documents';
 import { claimFinancialEmail, financialDeliveryConfig, finishFinancialEmail, sendFinancialEmail, sendFinancialPreviewToMailpit } from '@/lib/city-financial-mail';
@@ -38,6 +39,13 @@ export async function POST(req:NextRequest) {
   try {
     if(testJobId===null){
       const state=await withCityTenant(actor,orgId,'finance',(db,org)=>controlState(db,org,true));
+      try {
+        const scheduler=await activateLeadContacts(actor,orgId,!state.paused&&!paused);
+        // Return due leads before claiming push events. Keep external Calendar I/O off the billing path.
+        if(scheduler)after(async()=>{
+          try{await syncLeadCalendar(scheduler,orgId)}catch{console.warn('CITY_CONTACT_CALENDAR_RETRY')}
+        });
+      } catch {console.warn('CITY_CONTACT_WORKER_UNAVAILABLE')}
       if(!state.paused&&!paused){
         try{await dispatchPush(actor,orgId)}catch{console.warn('CITY_PUSH_WORKER_UNAVAILABLE')}
       }
