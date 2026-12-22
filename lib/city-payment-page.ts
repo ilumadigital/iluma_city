@@ -1,6 +1,6 @@
 import {legalName} from './city-identity';
 import 'server-only';
-import { financialLogo } from './city-financial-logo';
+import { financialLogo, financialIcon } from './city-financial-logo';
 import { randomBytes } from 'node:crypto';
 import { centsInput, financialAmount, FinancialInputError } from './city-financial-fields';
 import { nexiSandboxAmountLimitCents } from './city-nexi-sandbox';
@@ -35,7 +35,7 @@ document.addEventListener('click',async function(event){
 </script>` : '';
   return new Response(`<!doctype html><html lang="el"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="${referrerPolicy}">
-<title>${escapeHtml(title)} | ILUMA</title><style>
+<link rel="icon" href="data:image/png;base64,${financialIcon.toString('base64')}"><title>${escapeHtml(title)} | ILUMA CITY</title><style>
 *{box-sizing:border-box}body{margin:0;background:#f6f6f6;color:#171717;font:16px/1.55 system-ui,sans-serif}
 main{width:min(calc(100% - 32px),640px);margin:clamp(16px,6vh,64px) auto;background:#fff;border:1px solid #e3e3e3;border-radius:20px;padding:clamp(20px,5vw,40px)}
 .header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:18px;border-bottom:1px solid #e8e8e8}.brand{font-weight:850;font-size:26px;letter-spacing:-.07em}.secure{font-size:.72rem;letter-spacing:.07em;color:#555;text-align:right}
@@ -63,7 +63,7 @@ input,select,textarea{border-radius:12px;border-color:#ccd5e5;font-size:16px}
 .offer-details dd{flex-shrink:0;max-width:48%}
 .offer-details .offer-confirm{display:grid;grid-template-columns:22px minmax(0,1fr);align-items:start;gap:10px;line-height:1.55;cursor:pointer}
 .offer-confirm input[type=checkbox]{width:22px;height:22px;padding:0;margin:0;accent-color:#395ad7}
-</style></head><body><main><div class="header"><img width="90" height="38" alt="ILUMA Digital Agency" src="data:image/png;base64,${financialLogo.toString('base64')}"><span class="secure">${escapeHtml(label)}</span></div><h1>${escapeHtml(title)}</h1>${contents}<footer class="footer">ILUMA Digital Agency · info@iluma.gr<br>Οικονομικές διευκρινίσεις · accounting@iluma.gr</footer></main>${script}</body></html>`,{status,headers:{...headers,'Content-Security-Policy':csp,'Referrer-Policy':referrerPolicy}});
+</style></head><body><main><div class="header"><img width="120" height="36" alt="ILUMA CITY" src="data:image/png;base64,${financialLogo.toString('base64')}"><span class="secure">${escapeHtml(label)}</span></div><h1>${escapeHtml(title)}</h1>${contents}<footer class="footer">ILUMA Digital Agency · info@iluma.gr<br>Οικονομικές διευκρινίσεις · accounting@iluma.gr</footer></main>${script}</body></html>`,{status,headers:{...headers,'Content-Security-Policy':csp,'Referrer-Policy':referrerPolicy}});
 }
 
 export function cardAmountPreview(request: PaymentRequestView, submitted?: FormData, canStartSandbox=false, canSendSandboxReceipt=false) {

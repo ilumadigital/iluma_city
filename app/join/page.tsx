@@ -1,4 +1,5 @@
 'use client';
+import { CityMark } from '@/components/city-symbol';
 import { useState } from 'react';
 export default function Join() {
   const [busy, lock] = useState(false),
@@ -30,7 +31,7 @@ export default function Join() {
   return (
     <main className="city-auth-shell">
       <section className="city-auth-card">
-        <p className="city-auth-brand">ILUMA CITY</p>
+        <p className="city-auth-brand"><CityMark/></p>
         <h1>Πρόσκληση στην ομάδα</h1>
         <details>
           <summary>1. Δημιουργία νέου λογαριασμού</summary>

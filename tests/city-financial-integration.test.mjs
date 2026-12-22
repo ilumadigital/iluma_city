@@ -134,7 +134,7 @@ try {
   const brandedPreview=previewFinancialEmail({...proformaForPreview,snapshot:{
     ...proformaForPreview.snapshot,projectTitle:'<strong>Synthetic project</strong>'
   }},'demo@example.test');
-  assert.ok(brandedPreview.html.includes('#D4FF00')||brandedPreview.html.includes('ilumadigitalagencyblk.png'));
+  assert.ok(brandedPreview.html.includes('iluma-city-wh.png') && brandedPreview.html.includes('iluma-city-blk.png'));
   assert.ok(brandedPreview.html.includes('&lt;strong&gt;Synthetic project&lt;/strong&gt;'));
   assert.ok(!brandedPreview.html.includes('<strong>Synthetic project</strong>'));
   assert.ok(!brandedPreview.html.includes('class="cta" href='));
@@ -1432,6 +1432,62 @@ try {
     assert.equal((await queue('pending')).matches,0);
     assert.equal((await queue('final')).matches,1);
     console.log('PASS agreement badge, unique pending rows, older drafts, pagination, archive, search, focus and finalization');
+  }
+  {
+    const {deleteFinancialRecord}=await import('../lib/city-record-deletion.ts');
+    const remove=(values,actor=user)=>inContext(db=>deleteFinancialRecord(db,org,{reason:'  demo  ',version:1,...values}),actor);
+    const {agreementCountSql}=await import('../lib/city-agreement-status.ts');
+    const badge=async()=>(await inContext(db=>db.query(agreementCountSql,[org]))).rows[0].count;
+    const start=await badge();
+    const offer=await inContext(db=>addProposal(db,org,{...spec,key:randomUUID()}));
+    const input={kind:'proposal',id:offer.id,state:'open'};
+    await assert.rejects(remove({...input,reason:'  \n'}),/Αιτιολογία/);
+    await assert.rejects(remove({...input,reason:'x'.repeat(501)}),/Αιτιολογία/);
+    await assert.rejects(remove(input,salesperson),{status:404});
+    await assert.rejects(remove({...input,version:2}),{status:409});
+    await Promise.all([remove(input),remove(input)]);
+    await assert.rejects(inContext(db=>respondProposal(db,org,user,offer.id,'accepted','Demo')));
+    assert.ok(!(await inContext(db=>listProposals(db,org))).some(p=>p.id===offer.id));
+    const temp=await act({...form,intent:'draft'});
+    const linked=(await owner.query(`INSERT INTO city_crm.proposals
+     (organization_id,series,revision,client_id,title,description,items,amount_cents,vat_cents,expires_on,author,state,resolved_at,agreement_id)
+     VALUES($1,gen_random_uuid(),1,$2,'Demo','','[]',300000,0,current_date,$3,'accepted',now(),$4) RETURNING id`,
+     [org,created,user,temp.id])).rows[0];
+    assert.equal(await badge(),start+1);
+    const accepted={kind:'proposal',id:linked.id,state:'accepted'};
+    await assert.rejects(remove(accepted),{status:409});
+    await remove({kind:'agreement',id:temp.id,paidCents:'0'});
+    assert.equal(await badge(),start);
+    await remove(accepted);
+    const deal=await act({...form,intent:'finalize',title:randomUUID()});
+    const installment=(await inContext(db=>db.query('SELECT id FROM city_crm.financial_receivables WHERE agreement_id=$1 AND ordinal=1',[deal.id]))).rows[0];
+    await act({...collect,receivableId:installment.id,amount:'4'});
+    const paid={kind:'agreement',id:deal.id,version:deal.version,paidCents:'400'};
+    await assert.rejects(remove(paid),/πληρωμές/);
+    await assert.rejects(remove({...paid,paidCents:'0',keepPayments:true}),{status:409});
+    await remove({...paid,keepPayments:true});
+    assert.equal((await inContext(db=>db.query('SELECT 1 FROM city_crm.financial_receivables WHERE agreement_id=$1',[deal.id]))).rowCount,0);
+    assert.equal((await inContext(db=>db.query('SELECT 1 FROM city_crm.financial_allocations WHERE receivable_id=$1',[installment.id]))).rowCount,1);
+    assert.equal((await owner.query(`SELECT 1 FROM city_crm.financial_receivables r
+     JOIN city_crm.financial_payment_requests q ON q.receivable_id=r.id
+     LEFT JOIN city_crm.financial_public_links l ON l.request_id=q.id
+     LEFT JOIN city_crm.financial_documents d ON d.request_id=q.id
+     LEFT JOIN city_crm.financial_email_queue m ON m.document_id=d.id
+     WHERE r.agreement_id=$1 AND ((l.request_id IS NOT NULL AND l.revoked_at IS NULL) OR (m.id IS NOT NULL AND m.finished_as IS NULL))`,[deal.id])).rowCount,0);
+    for(const source of [monthly,domain]){
+      const id=randomUUID(),kind=source.kind==='recurring'?'subscription':'renewal';
+      await inContext(db=>writeSubscription(db,org,user,{...source,id}));
+      await assert.rejects(remove({kind,id,version:2}),{status:409});
+      await remove({kind,id});
+      assert.equal((await inContext(db=>db.query('SELECT 1 FROM city_crm.financial_subscriptions WHERE id=$1',[id]))).rowCount,0);
+      assert.ok(!(await inContext(db=>dueSubscriptions(db,org))).some(s=>s.id===id));
+    }
+    const audit=async actor=>(await inContext(db=>db.query('SELECT reason,actor FROM city_crm.record_deletions'),actor)).rows;
+    assert.equal((await audit(user)).length,6);
+    assert.ok((await audit(user)).every(r=>r.reason==='demo'&&r.actor===user));
+    assert.deepEqual(await audit(salesperson),[]);
+    await assert.rejects(inContext(db=>db.query('DELETE FROM city_crm.record_deletions')),{code:'42501'});
+    console.log('PASS deletion reason, tenant roles, payment preservation, revocation, stale changes, retries, counters and services');
   }
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }

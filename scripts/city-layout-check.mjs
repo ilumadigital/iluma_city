@@ -145,6 +145,24 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
       assert.ok(await evaluate("((d)=>d.scrollWidth<=d.clientWidth+1)(document.querySelector('.city-alert-panel'))"));
     }
    }
+   if(name==='home'||name==='installments'){
+     const trigger=name==='home'?'.city-alert-panel [data-device-setup]':'[data-delete-record=agreement]';
+     await evaluate('document.querySelector('+JSON.stringify(trigger)+').click()');
+     for(let i=0;i<30;i++){
+       if(await evaluate("!!document.querySelector('dialog.city-editor:modal')"))break;
+       await delay(100);
+     }
+     if(name==='home'){
+       assert.ok(await evaluate("!!document.querySelector('dialog.city-editor:modal .city-device')"),'Missing notification setup');
+     }else{
+       assert.ok(await evaluate("!!document.querySelector('dialog.city-editor:modal textarea[required]')"));
+       assert.ok(await evaluate("document.querySelector('dialog.city-editor:modal button[type=submit]').disabled"),'Deletion without a reason');
+     }
+     await send('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:false});
+     await delay(120);
+     assert.ok(await evaluate("((d)=>d.scrollWidth<=d.clientWidth+1)(document.querySelector('dialog.city-editor:modal'))"),name+' mobile dialog overflow');
+     await evaluate("document.querySelector('dialog.city-editor:modal header button').click()");
+   }
    if(entry){
      await evaluate("document.querySelector('dialog.city-entry .entry-heading button').click()");
      await delay(120);

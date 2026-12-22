@@ -81,7 +81,8 @@ async function handle(req: NextRequest, write: boolean) {
         async (db, org, role) => {
           if (!write)
             return {
-              offers: await listProposals(db, org),
+              offers: await listProposals(db, org, req.nextUrl.searchParams.has('client')
+                ? financialId(req.nextUrl.searchParams.get('client')) : null),
               admin:['owner','admin'].includes(role),
               template:(await db.query('SELECT template FROM city_crm.office_settings WHERE organization_id=$1',[org])).rows[0]?.template??defaultMail,
               canSend: canSend && ['owner', 'admin'].includes(role) && !(await controlState(db, org)).paused,

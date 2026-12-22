@@ -10,7 +10,7 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(msg.title || 'ILUMA CITY', {
       body: msg.body || 'Υπάρχει νέα ενημέρωση.',
       tag: msg.tag,
-      icon: '/city-icon/192',
+      icon: '/city-icon/192?v=2',
       data: { path: msg.path },
     }),
   );
@@ -47,7 +47,7 @@ self.addEventListener('fetch', (event) => {
     fetch(req).catch(
       () =>
         new Response(
-          '<!doctype html><html lang="el"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CITY</title><body style="font:17px system-ui;color:#172444;padding:12vw"><b style="color:#304fc8">ILUMA CITY</b><h1>Χωρίς σύνδεση</h1><p>Έλεγξε το δίκτυο για να δεις τα πιο πρόσφατα δεδομένα.</p><a href="">Νέα προσπάθεια</a></body></html>',
+          '<!doctype html><html lang="el"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CITY</title><body style="font:17px system-ui;color:#172444;padding:12vw"><img src="/iluma-city-wh.webp" alt="ILUMA CITY" width="150" height="45"><h1>Χωρίς σύνδεση</h1><p>Έλεγξε το δίκτυο για να δεις τα πιο πρόσφατα δεδομένα.</p><a href="">Νέα προσπάθεια</a></body></html>',
           { headers: { 'Content-Type': 'text/html;charset=utf-8', 'Cache-Control': 'no-store' } },
         ),
     ),

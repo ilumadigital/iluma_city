@@ -1,4 +1,5 @@
 'use client';
+import {DeleteRecord} from './city-delete-record';
 import {useSearchParams} from 'next/navigation';
 import {agreementViews,type AgreementView} from '@/lib/city-financial-types';
 import {AgreementFilters,AgreementHeading} from './city-agreement-list';
@@ -509,7 +510,11 @@ export function CityFinancial({client}:{client?:Customer}) {
       {data.agreements.map(agreement=><article id={'agreement-'+agreement.id} data-attention={agreement.attention||undefined} className="city-financial-agreement" key={agreement.id}>
         <AgreementHeading agreement={agreement} date={dateLabel(agreement.agreed_on)} amount={euro(agreement.total_cents,agreement.currency)} client={!!client}
           busy={busy} edit={()=>editAgreement(agreement)}/>
-        {client&&<button className="button button-outline" type="button" onClick={async()=>{if(confirm(archive?'Επαναφορά της συμφωνίας;':'Απόκρυψη από τις συμφωνίες και τα υπόλοιπα; Διατηρούνται '+agreement.draft_plan.length+' δόσεις, προσφορά, έργο και ιστορικό. Δεν ακυρώνονται εξωτερικές πράξεις.'))try{await office('archive',{id:agreement.id,hide:!archive});refresh()}catch(e){setError(String(e))}}}>{archive?'Επαναφορά':'Αρχειοθέτηση'}</button>}
+        <div className="city-client-actions">
+        <DeleteRecord kind="agreement" id={agreement.id} version={agreement.version} disabled={busy||!!form||!!editing}
+          title={agreement.client_name+' · '+agreement.title} paidCents={agreement.paid_cents} paid={euro(agreement.paid_cents,agreement.currency)}
+          onDeleted={()=>{setNotice('Η συμφωνία διαγράφηκε.');setError('');setFocus('');refresh()}}/>
+        {client&&<button className="button button-outline" type="button" onClick={async()=>{if(confirm(archive?'Επαναφορά της συμφωνίας;':'Απόκρυψη από τις συμφωνίες και τα υπόλοιπα; Διατηρούνται '+agreement.draft_plan.length+' δόσεις, προσφορά, έργο και ιστορικό. Δεν ακυρώνονται εξωτερικές πράξεις.'))try{await office('archive',{id:agreement.id,hide:!archive});refresh()}catch(e){setError(String(e))}}}>{archive?'Επαναφορά':'Αρχειοθέτηση'}</button>}</div>
         <details open={!!client}><summary>{agreement.settlement?'Αρχικό πλάνο':agreement.finalized_at?'Δόσεις και εισπράξεις':'Προτεινόμενες δόσεις'} · ΦΠΑ {euro(agreement.vat_cents,agreement.currency)}</summary>
         {(!agreement.finalized_at||agreement.settlement)&&(agreement.original_plan??agreement.draft_plan).map((d,i)=><p key={i}>{d.label} · {euro(d.amountCents,agreement.currency)}</p>)}
         {agreement.description&&<p>{agreement.description}</p>}

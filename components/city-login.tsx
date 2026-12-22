@@ -1,4 +1,5 @@
 "use client";
+import { CityMark } from '@/components/city-symbol';
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
@@ -39,7 +40,7 @@ export function CityLogin() {
 
   return <main className="city-auth-shell">
     <section className="city-auth-card">
-      <p className="city-auth-brand">✳ ILUMA CITY</p>
+      <p className="city-auth-brand"><CityMark/></p>
       <p className="city-auth-kicker">Ασφαλής πρόσβαση · ILUMA Digital</p>
       <h1>Σύνδεση</h1>
       <p>Προσωπικός λογαριασμός και επαλήθευση δύο παραγόντων. Οι εγγραφές είναι κλειστές.</p>

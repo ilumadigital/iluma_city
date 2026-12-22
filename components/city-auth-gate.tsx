@@ -1,4 +1,5 @@
 "use client";
+import { CityMark } from '@/components/city-symbol';
 
 import type { ReactNode } from "react";
 import Link from "next/link";
@@ -9,7 +10,7 @@ function GateNotice({ title, body, href, action }: {
 }) {
   return <main className="city-auth-shell">
     <section className="city-auth-card">
-      <p className="city-auth-brand">✳ ILUMA CITY</p>
+      <p className="city-auth-brand"><CityMark/></p>
       <h1>{title}</h1>
       <p>{body}</p>
       <Link className="city-auth-primary" href={href}>{action}</Link>

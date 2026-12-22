@@ -1,4 +1,5 @@
 'use client';
+import {DeleteRecord} from './city-delete-record';
 import {useLiveVersion} from './city-live';
 
 import {campaignParts} from '@/lib/city-recurring-fields';
@@ -194,6 +195,9 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
                   void save({action:'state',id:s.id,version:s.version,state:'cancelled'},'Η υπηρεσία ακυρώθηκε.');
               }}>Ακύρωση</button>
             </>}
+            <DeleteRecord kind={s.kind==='recurring'?'subscription':'renewal'} id={s.id} version={s.version}
+              title={s.client_name+' · '+s.title} disabled={busy||!!renew}
+              onDeleted={()=>{setOffset(0);setRefresh(n=>n+1);setNotice(s.kind==='recurring'?'Η συνδρομή διαγράφηκε.':'Η ανανέωση διαγράφηκε.')}}/>
           </div></td>
         </tr>)}</tbody>
       </table></div>}

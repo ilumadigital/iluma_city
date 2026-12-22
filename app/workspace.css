@@ -339,3 +339,37 @@
   .city-ui .agreement-links {gap:2px 14px}
   .city-ui .agreement-links a {min-height:42px}
 }
+
+.city-mark {display:inline-flex;align-items:center;width:150px;max-width:100%;vertical-align:middle}
+.city-mark img {max-width:100%;height:auto}
+.city-mark .city-mark-night {display:none}
+.city-mark .city-mark-day,.theme-dark .city-mark .city-mark-night {display:block}
+.theme-dark .city-mark .city-mark-day {display:none}
+@media (prefers-color-scheme:dark) {
+ .city-auth-shell .city-mark {box-sizing:content-box;padding:12px 16px;border-radius:12px;background:#141a26}
+ .city-auth-shell .city-mark-day {display:none}
+ .city-auth-shell .city-mark-night {display:block}
+}
+.city-ui .city-removal {display:grid;gap:16px;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.city-ui .city-removal p {margin:0}
+.city-ui .city-removal textarea {display:block;width:100%;margin-top:7px;min-height:90px}
+.city-ui .city-removal .city-confirm-payment {display:flex;align-items:start;gap:10px}
+.city-ui .city-removal input[type=checkbox] {flex:0 0 20px;width:20px;height:20px;min-height:0;margin:0}
+.city-ui .city-setup-banner {display:flex;flex-wrap:wrap;align-items:center;gap:14px;border:1px solid var(--edge);background:var(--surface);padding:16px 18px;border-radius:16px;margin-bottom:18px}
+.city-ui .city-setup-banner>img {border-radius:11px}
+.city-ui .city-setup-banner>div {flex:1 1 255px}
+.city-ui .city-setup-banner strong {font-size:16px}
+.city-ui .city-setup-banner p {margin:3px 0 0;color:var(--muted)}
+.city-ui button.nav-link {appearance:none;background:transparent;border:0;cursor:pointer}
+.city-ui .city-setup-link {width:100%;text-align:left;white-space:normal;line-height:1.35;min-height:48px}
+.city-ui .city-setup-link svg {flex-shrink:0}
+.city-ui .city-editor .city-device {margin:0;padding:0;border:0;background:transparent}
+.city-ui .city-device summary {font-weight:650;padding:12px 0;cursor:pointer}
+.city-ui .city-device details {border-top:1px solid var(--edge)}
+.city-ui .city-device ol {padding-left:22px;display:grid;gap:8px;list-style:decimal}
+.city-ui .city-device small {color:var(--muted)}
+.city-ui .city-device [role=status] {font-weight:600}
+@media (max-width:600px){
+ .city-ui .city-setup-banner {display:grid;grid-template-columns:40px 1fr;gap:12px;padding:14px}
+ .city-ui .city-setup-banner button {grid-column:1/-1}
+}

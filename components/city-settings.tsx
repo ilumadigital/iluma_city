@@ -29,7 +29,7 @@ const sections:{id:Section;icon:string;label:string;description:string;active:bo
   {id:'team',icon:'◉',label:'Ομάδα και πρόσβαση',description:'Μέλη, προσκλήσεις, ρόλοι και ενημερώσεις',active:true},
   {id:'security',icon:'◇',label:'Ασφάλεια',description:'2FA, πρόσβαση, συνεδρίες',active:true},
   {id:'integrations',icon:'↔',label:'Διασυνδέσεις',description:'BackStage, API και υπηρεσίες',active:true},
-  {id:'notifications',icon:'◎',label:'Ειδοποιήσεις',description:'Push συσκευής και πρότυπα email',active:true},
+  {id:'notifications',icon:'◎',label:'Ειδοποιήσεις',description:'Ενεργοποίηση, εγκατάσταση και πρότυπα email',active:true},
   {id:'automation',icon:'↻',label:'Οικονομικοί αυτοματισμοί',description:'Ρύθμιση worker και κατάσταση ουράς email',active:true},
   {id:'data',icon:'▦',label:'Δεδομένα',description:'Εξαγωγή επαφών και εισαγωγές',active:true}
 ];
