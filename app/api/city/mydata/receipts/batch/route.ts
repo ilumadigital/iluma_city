@@ -68,7 +68,7 @@ export async function POST(req:NextRequest) {
         const claims=[...rows].map(([mark,value])=>({mark,...value,claim:verifyReceiptToken(org,user,value.token)}));
         const first=claims[0].claim;
         if (!first || claims.some(({mark,claim})=>!claim || claim.mark!==mark || claim.clientId!==first.clientId ||
-            claim.country!==first.country || claim.vat!==first.vat || claim.issuer!==first.issuer))
+            claim.archiveAt!==first.archiveAt || claim.country!==first.country || claim.vat!==first.vat || claim.issuer!==first.issuer))
           throw new CityAccessError(409,'Επίλεξε τιμολόγια του ίδιου πελάτη από την τρέχουσα προβολή.');
         await assertReceiptIdentity(db,org,first);
         const entries=await readInvoiceReceipts(db,org,marks);

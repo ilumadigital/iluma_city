@@ -101,13 +101,14 @@ export async function GET(req:NextRequest) {
         const amounts = calculateMydataCollectibles(settlementRows,issuer);
         for (const {invoice,client} of matched) {
           const amount = amounts.get(invoice.mark);
-          const collectibleCents = local.captured ? amount?.collectibleCents ?? null : null;
+          const collectibleCents = local.verified ? amount?.collectibleCents ?? null : null;
           const token = collectibleCents && collectibleCents!=='0'
             ? receiptToken(stored.organization_id,userId,{mark:invoice.mark,clientId:client.id,
+              archiveAt:local.complete?local.captured!.toISOString():null,
               country:client.vat_country,vat:client.vat_number,issuer,grossCents:collectibleCents}) : null;
           receipts[invoice.mark] = {token,entries:[],collectibleCents,
             creditCents:collectibleCents!==null ? amount?.creditCents ?? '0' : '0',
-            creditMarks:local.captured ? amount?.creditMarks ?? [] : [],
+            creditMarks:local.verified ? amount?.creditMarks ?? [] : [],
             creditReview:!!amount?.review};
         }
         const marks=Object.keys(receipts);

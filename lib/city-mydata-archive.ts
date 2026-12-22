@@ -51,7 +51,8 @@ export async function downloadChanges(key:ArchiveKey, read=fetchMydataPage, stat
   let remaining=12;
   for(const source of sources){
     const pages=state.pending[source];
-    const seen=new Set(pages.map(page=>JSON.stringify(page.continuation)));
+    const cursorId=(c:MydataPage['continuation'])=>JSON.stringify([c?.nextPartitionKey,c?.nextRowKey]);
+    const seen=new Set(pages.map(page=>cursorId(page.continuation)));
     let continuation=pages.at(-1)?.continuation;
     while(!pages.length || continuation){
       if(!remaining--) return {outcome:'partial',issue:'page_limit',source};
@@ -64,9 +65,9 @@ export async function downloadChanges(key:ArchiveKey, read=fetchMydataPage, stat
         const retryMs=error instanceof MydataReadError?error.retryAfterMs:undefined;
         return {outcome:pages.length?'partial':'failed',issue:readIssue(error),source,...(retryMs?{retryMs}:{})};
       }
-      if(page.continuation && seen.has(JSON.stringify(page.continuation)))
+      if(page.continuation && seen.has(cursorId(page.continuation)))
         return {outcome:'partial',issue:'cursor_repeat',source};
-      seen.add(JSON.stringify(page.continuation));
+      seen.add(cursorId(page.continuation));
       pages.push(page);
       await checkpoint?.(source,page);
       continuation=page.continuation;
@@ -74,13 +75,15 @@ export async function downloadChanges(key:ArchiveKey, read=fetchMydataPage, stat
     let i=1;
     const batch=await collectMydataPages(pages[0],async()=>pages[i++],Infinity,{pageLimit:pages.length,keepPartial:false});
     if(batch.conflicting) return {outcome:'partial',issue:'conflict',source};
-    if(batch.unreadableCredits||batch.unreadableInvoices||batch.excludedMalformed!==batch.identical)
+    if(batch.unreadableCredits || batch.excludedMalformed!==batch.identical+batch.unreadableInvoices)
       return {outcome:'partial',issue:'unreadable',source};
     batches[source]=batch;
     for(const mark of [...batch.invoices.map(row=>row.mark),...batch.cancellations.values()])
       if(BigInt(mark)>BigInt(marks[source])) marks[source]=mark;
   }
   const sent=batches.transmitted!,received=batches.received!;
+  if(sent.unreadableInvoices||received.unreadableInvoices)
+    return {outcome:'partial',issue:'unreadable',source:sent.unreadableInvoices?'transmitted':'received'};
   if(crossSourceConflicts(sent.invoices,received.invoices)) return {outcome:'partial',issue:'conflict'};
   return {outcome:'complete',marks,documents:mergeMydataPeriod(batches,'0001-01-01','9999-12-31'),
     cancellations:new Map([...sent.cancellations,...received.cancellations])};
@@ -117,7 +120,8 @@ export async function refreshArchive(key:ArchiveKey, read=fetchMydataPage, run=t
     const {rows}=await db.query<Lease>(`INSERT INTO city_crm.mydata_archive AS a
       (organization_id,credentials_at,lease,lease_until)
       SELECT $1,$2,$3,now()+interval '90 seconds' WHERE ${currentCredentials}
-      ON CONFLICT(organization_id,credentials_at) DO UPDATE SET lease=$3,lease_until=excluded.lease_until
+      ON CONFLICT(organization_id,credentials_at) DO UPDATE SET lease=$3,lease_until=excluded.lease_until,
+         pending=CASE WHEN a.issue='unreadable' THEN excluded.pending ELSE a.pending END
       WHERE a.next_attempt<=now() AND (a.lease IS NULL OR a.lease_until<=now())
       RETURNING sent_mark::text,received_mark::text,pending`,values);
     return rows[0];
@@ -157,7 +161,7 @@ export async function refreshArchive(key:ArchiveKey, read=fetchMydataPage, run=t
       result={outcome:'partial',issue:'conflict'};
     }
     // A broken cursor or malformed batch must be replayed from the last published MARK.
-    const reset=['cursor_repeat','unreadable','conflict','response'].includes(result.issue);
+    const reset=['cursor_repeat','conflict','response'].includes(result.issue);
     await db.query(`UPDATE city_crm.mydata_archive SET lease=NULL,lease_until=NULL,issue=$4,issue_source=$5,
       pending=CASE WHEN $6 THEN '{"transmitted":[],"received":[]}'::jsonb ELSE pending END,
       next_attempt=now()+greatest(interval '30 minutes' * CASE WHEN $4='rate_limit' THEN (1<<least(failures,3)) ELSE 1 END,
@@ -183,15 +187,37 @@ export async function localArchive(db:PoolClient,key:ArchiveKey,filter:Filter){
       AND (issued<=$4 OR ($5 AND document->>'invoice_type'='5.1'))
       AND ($6::text IS NULL OR document->>'counterpart_vat'=$6)
       ORDER BY issued,length(mark),mark`,[...values,filter.from,filter.to,!!filter.laterCredits,filter.vat??null]);
-    return {...local,complete:true,legacyFrom:null,captured:state.captured_at,documents:rows.map(r=>r.document)};
+    return {...local,complete:true,verified:true,captured:state.captured_at,documents:rows.map(r=>r.document)};
   }
   // Existing installations already have a fully verified 31-day issuer snapshot.
   // Never claim that it covers older transactions or the expenses stream.
   const {rows:[legacy]}=await db.query<{captured_at:Date;starts_on:string;documents:PeriodInvoice[]}>(`
     SELECT captured_at,starts_on::text,documents FROM city_crm.mydata_snapshot
     WHERE organization_id=$1 AND credentials_at=$2 AND ${currentCredentials}`,values);
-  const docs=legacy?.documents??[];
-  return {...local,complete:false,legacyFrom:legacy?.starts_on??null,captured:legacy?.captured_at??null,
+  let docs=legacy?.documents??[];
+  let verified=!!legacy;
+  if(!legacy&&state&&!state.running){
+    // On a cold start, display downloaded pages even before both streams finish.
+    // Never use them for balances if more credits or cancellations may still be missing.
+    const {rows:[row]}=await db.query<{pending:Pending}>(`SELECT pending FROM city_crm.mydata_archive
+      WHERE organization_id=$1 AND credentials_at=$2 AND ${currentCredentials}`,values);
+    if(row){
+      const batches:Partial<Record<MydataSource,Awaited<ReturnType<typeof collectMydataPages>>>>={};
+      for(const source of sources){
+        const pages=row.pending[source];
+        if(!pages.length)continue;
+        let i=1;
+        batches[source]=await collectMydataPages(pages[0],async()=>pages[i++],Infinity,{pageLimit:pages.length,keepPartial:true});
+      }
+      docs=mergeMydataPeriod(batches,filter.from,'9999-12-31');
+      verified=sources.every(source=>{
+        const batch=batches[source];
+        return batch?.complete && !batch.conflicting && !batch.unreadableCredits &&
+          batch.excludedMalformed===batch.identical+batch.unreadableInvoices;
+      }) && !crossSourceConflicts(batches.transmitted!.invoices,batches.received!.invoices);
+    }
+  }
+  return {...local,complete:false,verified,captured:legacy?.captured_at??null,
     documents:docs.filter(d=>d.issue_date>=filter.from && (d.issue_date<=filter.to ||
       (filter.laterCredits&&d.invoice_type==='5.1')) && (!filter.vat||d.counterpart_vat===filter.vat))};
 }
@@ -201,7 +227,7 @@ export async function readArchive(key:ArchiveKey,filter:Filter,defer:(task:()=>P
   const load=()=>run(db=>localArchive(db,key,filter));
   const local=await load();
   if(!local.due||local.running) return local;
-  if(local.captured){
+  if(local.captured||local.documents.length){
     defer(async()=>{try{await refreshArchive(key)}catch{console.warn('CITY_MYDATA_REFRESH_FAILED')}});
     return {...local,running:true};
   }

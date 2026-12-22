@@ -95,7 +95,7 @@ export async function POST(req:NextRequest) {
             if (used+row.cents>BigInt(claim.grossCents)) {
               message='Το ποσό υπερβαίνει το διαθέσιμο υπόλοιπο.';
             } else {
-              const identity=JSON.stringify([claim.clientId,claim.country,claim.vat,claim.issuer]);
+              const identity=JSON.stringify([claim.clientId,claim.country,claim.vat,claim.issuer,claim.archiveAt]);
               if (!identities.has(identity)) {
                 await assertReceiptIdentity(db,org,claim);
                 identities.add(identity);

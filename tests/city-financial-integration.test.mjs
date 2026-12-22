@@ -650,7 +650,10 @@ try {
    await run(db=>scheduleSync(db,org,admin,false,1));
    assert.equal(await run(db=>finishSync(db,stale,snapshot)),false);
    const archive=()=>run(db=>localArchive(db,job,{from:'0001-01-01',to:job.finish}));
-   assert.equal((await archive()).complete,false);
+   const fallback=await archive();
+   assert.equal(fallback.complete,false);
+   assert.ok(fallback.verified);
+   assert.equal(fallback.documents[0].mark,'101');
    const due=()=>owner.query("UPDATE city_crm.mydata_archive SET next_attempt=now() WHERE organization_id=$1",[org]);
    const calls=[];
    const refresh=reader=>refreshArchive(job,async q=>{
@@ -662,6 +665,13 @@ try {
    const empty={...page,invoices:[]};
    const receiptPage={...page,invoices:[{...synthetic,mark:'98765432101234567890',issuer_vat:'999999999'}]};
    const begin=()=>refresh(q=>q.source==='transmitted'?page:receiptPage);
+   await refresh(()=>{throw new MydataReadError('AADE_RATE_LIMITED',429)});
+   assert.equal((await archive()).issue,'rate_limit');
+   assert.deepEqual((await archive()).documents,fallback.documents);
+   await begin();
+   assert.equal(calls.length,1);
+   await due();
+   calls.length=0;
    await Promise.all([begin(),begin(),begin()]);
    await begin();
    assert.deepEqual(calls,[['transmitted','0',false],['received','0',false]]);
@@ -679,6 +689,10 @@ try {
    });
    const previous=await archive();
    assert.equal(previous.issue,'rate_limit');
+   const {assertReceiptIdentity}=await import('../lib/city-invoice-receipts.ts');
+   const checkVersion=()=>run(db=>assertReceiptIdentity(db,org,{clientId:created,mark:'101',country:'GR',vat:'100000001',
+     issuer:'100000009',grossCents:'2500',archiveAt:initial.captured.toISOString()}));
+   await checkVersion();
    assert.ok(previous.complete);
    assert.ok(previous.next.getTime()>Date.now()+3590000);
    assert.deepEqual(previous.documents,initial.documents);
@@ -692,6 +706,7 @@ try {
    await due();
    await refresh(q=>q.source==='received'?empty:{...empty,cancellations:[{invoice_mark:'101',cancellation_mark:'212'}]});
    const amended=await archive();
+   await assert.rejects(checkVersion(),/ενημερώθηκαν/);
    assert.equal(amended.documents.find(d=>d.mark==='101').cancelled_by_mark,'212');
    assert.equal(amended.documents.length,4);
    await due();
@@ -702,6 +717,20 @@ try {
    await refresh(()=>empty);
    assert.equal(calls.at(-2)[1],'212');
    assert.deepEqual((await archive()).documents,amended.documents);
+   await due();
+   await refresh(q=>{
+     if(q.continuation)throw limit;
+     return {...page,invoices:[{...synthetic,mark:'300'}],continuation:cursor};
+   });
+   assert.equal((await archive()).issue,'rate_limit');
+   await due();
+   await refresh(q=>q.source==='received'?empty:{...page,invoices:[{...synthetic,mark:'300'},{...synthetic,mark:'301'}]});
+   assert.deepEqual(calls.at(-2),['transmitted','212',true]);
+   assert.equal((await archive()).documents.length,6);
+   await due();
+   await refresh(q=>q.source==='transmitted'?{...page,invoices:[{...synthetic,mark:'350',invoice_type:'5.1',related_marks:['201']}]}:empty);
+   const historicalView=await run(db=>localArchive(db,job,{from:'0001-01-01',to:'2000-01-01',laterCredits:true}));
+   assert.deepEqual(historicalView.documents.map(r=>r.mark),['350']);
    console.log('PASS persistent shared archive, concurrent readers, 429 checkpoint, high MARK, atomic conflict and cancellation');
    console.log('PASS scheduled read-only myDATA, duplicate VAT, unique lease, pause, RLS and retention of last complete snapshot');
   }

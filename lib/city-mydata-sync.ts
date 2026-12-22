@@ -1,6 +1,5 @@
 import 'server-only';
 import type { PoolClient } from 'pg';
-
 import { randomUUID } from 'node:crypto';
 import { CityAccessError, withCityTenant } from './city-tenant';
 import { decryptMydataCredentials } from './city-settings-crypto';
