@@ -62,12 +62,12 @@ function installationHint(device: Platform) {
   const ua = navigator.userAgent;
   if (device === 'ios') {
     if (/CriOS|FxiOS|EdgiOS|Instagram|FBAN|FBAV/.test(ua))
-      return 'Άνοιξε το CITY στο Safari και πάτησε Κοινή χρήση → Προσθήκη στην οθόνη Αφετηρίας.';
+      return 'Άνοιξε το ILUMA CRM στο Safari και πάτησε Κοινή χρήση → Προσθήκη στην οθόνη Αφετηρίας.';
     return 'Κοινή χρήση → Προσθήκη στην οθόνη Αφετηρίας → Προσθήκη.';
   }
   if (device === 'android') {
     if (/SamsungBrowser/.test(ua)) return 'Μενού → Προσθήκη σελίδας → Αρχική οθόνη.';
-    if (/; wv\)|Instagram|FBAN|FBAV/.test(ua)) return 'Άνοιξε το CITY στο Chrome για εγκατάσταση.';
+    if (/; wv\)|Instagram|FBAN|FBAV/.test(ua)) return 'Άνοιξε το ILUMA CRM στο Chrome για εγκατάσταση.';
     return 'Μενού ⋮ → Προσθήκη στην αρχική οθόνη → Εγκατάσταση.';
   }
   if (/Safari/.test(ua) && !/Chrome|Chromium|Edg/.test(ua))
@@ -77,10 +77,10 @@ function installationHint(device: Platform) {
   return 'Επίλεξε το εικονίδιο εγκατάστασης στη γραμμή διευθύνσεων, αν είναι διαθέσιμο.';
 }
 const deniedHint = {
-  ios: 'Ρυθμίσεις → Ειδοποιήσεις → CITY → Να επιτρέπονται ειδοποιήσεις.',
+  ios: 'Ρυθμίσεις → Ειδοποιήσεις → ILUMA CRM → Να επιτρέπονται ειδοποιήσεις.',
   android:
     'Στις ρυθμίσεις του ιστοτόπου επίτρεψε τις ειδοποιήσεις. Έλεγξε και τις άδειες ειδοποιήσεων της εφαρμογής στο Android.',
-  desktop: 'Άνοιξε τα δικαιώματα του ιστοτόπου και επίτρεψε τις ειδοποιήσεις για το CITY.',
+  desktop: 'Άνοιξε τα δικαιώματα του ιστοτόπου και επίτρεψε τις ειδοποιήσεις για το ILUMA CRM.',
 };
 export function DeviceSetup({ home }: { home: boolean }) {
   const [open, show] = useState(false),
@@ -194,7 +194,7 @@ export function PushSettings({
     const check = async () => {
       fail('');
       if (platform() === 'ios' && !installed()) return;
-      if (!window.isSecureContext) throw Error('Άνοιξε το CITY μέσω HTTPS για να επιτρέψεις ειδοποιήσεις.');
+      if (!window.isSecureContext) throw Error('Άνοιξε το ILUMA CRM μέσω HTTPS για να επιτρέψεις ειδοποιήσεις.');
       if (!('serviceWorker' in navigator) || !('Notification' in window) || !('PushManager' in window))
         throw Error('Ο browser δεν υποστηρίζει Web Push σε αυτή τη συσκευή.');
       permit(Notification.permission);
@@ -240,7 +240,7 @@ export function PushSettings({
       }
       note(
         result.outcome === 'accepted'
-          ? 'Άνοιξε το CITY από το νέο εικονίδιο.'
+          ? 'Άνοιξε το ILUMA CRM από το νέο εικονίδιο.'
           : 'Μπορείς να κάνεις εγκατάσταση αργότερα από το μενού του browser.',
       );
     } catch {
@@ -343,14 +343,14 @@ export function PushSettings({
         <div className="device-row">
           <img src="/cityfavicon.webp" width="40" height="40" alt="" />
           <div>
-            <h3>{iosTab ? 'Το CITY στην Αφετηρία' : 'Εφαρμογή CITY'}</h3>
+            <h3>{iosTab ? 'Το ILUMA CRM στην Αφετηρία' : 'Εφαρμογή ILUMA CRM'}</h3>
             {!canInstall && <p>{installationHint(device)}</p>}
-            {iosTab && <p>Άνοιξε το CITY από το εικονίδιο για να ενεργοποιήσεις τις ειδοποιήσεις.</p>}
+            {iosTab && <p>Άνοιξε το ILUMA CRM από το εικονίδιο για να ενεργοποιήσεις τις ειδοποιήσεις.</p>}
           </div>
           {canInstall && (
             <button className="button button-green" type="button" onClick={install} disabled={busy}>
               <CitySymbol name="download" size={16} />
-              Εγκατάσταση CITY
+              Εγκατάσταση ILUMA CRM
             </button>
           )}
         </div>
@@ -385,8 +385,8 @@ export function PushSettings({
             ) : (
               <p>
                 {info.financial
-                  ? 'Νέα leads, προθεσμίες, καταθέσεις, πληρωμές και εκκρεμή τιμολόγια.'
-                  : 'Νέα leads και υπενθυμίσεις στις 8 και στις 2 ώρες πριν τη λήξη.'}
+                  ? 'Leads, προθεσμίες, μετατροπές, αποδοχές προσφορών, εισπράξεις και εκκρεμή τιμολόγια. Οι προεπισκοπήσεις μπορεί να δείχνουν ονόματα και ποσά στην κλειδωμένη οθόνη.'
+                  : 'Νέα leads, υπενθυμίσεις στις 8 και στις 2 ώρες και μετατροπές σε πελάτες. Στην κλειδωμένη οθόνη μπορεί να εμφανίζονται ονόματα.'}
               </p>
             )}
           </div>

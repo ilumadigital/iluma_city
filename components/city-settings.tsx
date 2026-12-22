@@ -85,7 +85,7 @@ export function CitySettings() {
       // Clear secret fields from the form as soon as the server confirms.
       setUsername('');setSubscriptionKey('');
       await fetchStatus();
-      setNotice('Τα API credentials αποθηκεύτηκαν κρυπτογραφημένα στο CITY. Δεν έγινε καμία αποστολή στην ΑΑΔΕ.');
+      setNotice('Τα API credentials αποθηκεύτηκαν κρυπτογραφημένα στο ILUMA CRM. Δεν έγινε καμία αποστολή στην ΑΑΔΕ.');
     } catch (caught) {
       setError(caught instanceof Error?caught.message:'Σφάλμα αποθήκευσης');
     } finally {setSaving(false);}
@@ -95,7 +95,7 @@ export function CitySettings() {
 
   return <section className="panel">
     <header>
-      <h2>Ρυθμίσεις ILUMA CITY</h2>
+      <h2>Ρυθμίσεις ILUMA CRM</h2>
       <p>Κεντρικό σημείο παραμετροποίησης της πλατφόρμας και των συνδεδεμένων υπηρεσιών.</p>
     </header>
     <div className="panel-body">
@@ -172,7 +172,7 @@ export function CitySettings() {
               <p style={{fontSize:13,opacity:.8,margin:0}}>
                 Χρησιμοποίησε το <b>myDATA API Username και Subscription Key</b>,
                 όχι TAXISnet, ΓΕΜΗ ή φιλικούς κωδικούς timologio.
-                Η αποθήκευση γίνεται μόνο στη βάση του CITY, με κρυπτογράφηση.
+                Η αποθήκευση γίνεται μόνο στη βάση του ILUMA CRM, με κρυπτογράφηση.
               </p>
               <button type="submit" className="button button-green"
                 disabled={saving||loading||!username.trim()||!subscriptionKey}>

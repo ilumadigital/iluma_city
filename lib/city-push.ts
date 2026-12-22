@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { sendNotification, type PushSubscription } from 'web-push';
 import { withCityTenant } from './city-tenant';
 import { decryptIntegrationCredentials } from './city-settings-crypto';
-import { alerts, subscription, type PushKind } from './city-push-fields';
+import { pushMessage, subscription, type PushFacts, type PushKind } from './city-push-fields';
+import { isLeadEvent, pushFacts, type EventKind } from './city-push-events';
 
 export function pushKey(org: string) {
   return (
@@ -17,8 +18,8 @@ export function pushKey(org: string) {
 export function digest(value: string) {
   return createHash('sha256').update(value).digest('hex');
 }
-export async function notify(sub: PushSubscription, kind: PushKind, key: string) {
-  const [title, body, path] = alerts[kind];
+export async function notify(sub: PushSubscription, kind: PushKind, key: string, facts?: PushFacts) {
+  const { title, body, path } = pushMessage(kind, facts);
   const topic = digest(key).slice(0, 30);
   return sendNotification(sub, JSON.stringify({ title, body, path, tag: topic }), {
     topic,
@@ -47,6 +48,12 @@ export const claimSql = `
    CROSS JOIN LATERAL (SELECT coalesce(l.timer_started_at,l.created_at) AS clock_start) start_time
    WHERE l.organization_id=$1 AND l.deleted_at IS NULL AND l.client_id IS NULL
     AND l.status IN ('to_call','retry') AND clock_start>now()-interval '24 hours' AND clock_start+x.delay<=now() AND now()<clock_start+x.until_age
+   UNION ALL SELECT 'converted',l.id::text,h.created_at
+     FROM city_crm.client_changes h JOIN city_crm.leads l
+       ON l.organization_id=h.organization_id AND l.client_id=h.client_id AND l.id::text=h.request_payload->>'lead_id'
+     WHERE h.organization_id=$1 AND h.action='link_lead' AND l.deleted_at IS NULL AND h.created_at>=now()-interval '1 day'
+   UNION ALL SELECT 'offer',p.id::text,p.resolved_at FROM city_crm.proposals p
+     WHERE p.organization_id=$1 AND p.state='accepted' AND p.resolved_at>=now()-interval '1 day'
    UNION ALL SELECT 'deposit',id::text,created_at FROM city_crm.financial_bank_submissions
      WHERE organization_id=$1 AND state='pending' AND created_at>=now()-interval '1 day'
    UNION ALL SELECT 'payment',p.id::text,p.created_at FROM city_crm.financial_payments p
@@ -61,7 +68,7 @@ export const claimSql = `
      AND NOT EXISTS(SELECT 1 FROM city_crm.financial_payments v WHERE v.organization_id=$1 AND v.reversed_payment_id=p.id)
  ), eligible AS (
    SELECT kind||':'||ref AS event_key,due FROM events,device
-   WHERE due>=device.activated_at AND ($4::boolean OR kind IN ('lead','orange','red'))
+   WHERE due>=device.activated_at AND ($4::boolean OR kind IN ('lead','orange','red','converted'))
  ), candidates AS (
    SELECT e.event_key FROM eligible e LEFT JOIN city_crm.push_delivery d ON d.organization_id=$1
     AND d.recipient=$2 AND d.device=$3 AND d.event_key=e.event_key
@@ -103,26 +110,13 @@ export async function dispatchPush(actor: string, org: string) {
       jobs.map(async (job) => {
         const sub = subscription(decryptIntegrationCredentials(org, 'push', job.secret));
         if (!sub || digest(sub.endpoint) !== device) return;
-        const kind = job.event_key.split(':')[0] as PushKind;
-        if (kind === 'invoice') {
-          const open = await withCityTenant(
-            recipient,
-            org,
-            'finance',
-            async (db, id) =>
-              (
-                await db.query(
-                  `
-     SELECT 1 FROM city_crm.office_events e WHERE e.organization_id=$1 AND e.kind='invoice' AND e.target=$2 AND e.state='open'
-     AND NOT EXISTS(SELECT 1 FROM city_crm.financial_payments p WHERE p.organization_id=$1 AND p.reversed_payment_id=e.target)`,
-                  [id, job.event_key.split(':')[1]],
-                )
-              ).rowCount,
-          );
-          if (!open) return;
-        }
+        const kind = job.event_key.split(':')[0] as EventKind;
+        const facts = await withCityTenant(recipient, org, isLeadEvent(kind) ? 'read' : 'finance', (db, id) =>
+          pushFacts(db, id, job.event_key),
+        );
+        if (!facts) return;
         try {
-          await notify(sub, kind, job.event_key);
+          await notify(sub, kind, job.event_key, facts);
         } catch (error) {
           if (![404, 410].includes((error as { statusCode: number }).statusCode)) {
             console.warn('CITY_PUSH_RETRY');
