@@ -1,6 +1,5 @@
 import 'server-only';
-import type {RegistryLookup} from './city-vat-fields';
-import {saveVat} from './city-approved-vat';
+import {saveVat,type AcceptedVat} from './city-approved-vat';
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {CityAccessError} from './city-tenant';
@@ -8,7 +7,7 @@ import {validateClientDetails} from './city-client-fields';
 
 // Called in the same RLS transaction as /clients. A link is explicit, never inferred
 // from a name or shared email address. Retrying a completed conversion is read-only.
-export async function convertLead(db:PoolClient,org:string,actor:string,id:string,version:number,lookup:RegistryLookup){
+export async function convertLead(db:PoolClient,org:string,actor:string,id:string,version:number,lookup:AcceptedVat,manual?:unknown){
  const {rows:[lead]}=await db.query(`
   SELECT l.company_name,l.city,l.phone,l.client_id,l.version,w.details->>'email' AS email
   FROM city_crm.leads l LEFT JOIN city_crm.website_lead_submissions w
@@ -18,9 +17,14 @@ export async function convertLead(db:PoolClient,org:string,actor:string,id:strin
  if(!lead)throw new CityAccessError(404,'Το lead δεν βρέθηκε.');
  if(lead.client_id)return {id:lead.client_id,created:false};
  if(lead.version!==version)throw new CityAccessError(409,'Το lead έχει αλλάξει. Ανανέωσε τη λίστα.');
- const entry=lookup.result;
- const details=validateClientDetails({name:entry.name||lead.company_name,trade_name:entry.title,city:entry.city||lead.city,
-   phone:lead.phone||entry.phone,email:lead.email||entry.email});
+ if (lookup.source==='manual' && (!manual || typeof manual!=='object' || Array.isArray(manual))) {
+   throw new CityAccessError(400,'Συμπλήρωσε τα στοιχεία πελάτη.');
+ }
+ const details=lookup.source==='manual'
+   ?validateClientDetails(Object.fromEntries(['name','trade_name','city','phone','email'].map(field=>
+     [field,(manual as Record<string,unknown>)[field]])))
+   :validateClientDetails({name:lookup.result.name||lead.company_name,trade_name:lookup.result.title,city:lookup.result.city||lead.city,
+     phone:lead.phone||lookup.result.phone,email:lead.email||lookup.result.email});
  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[org+':lead-conversion']);
  const {rowCount}=await db.query(`
    SELECT 1 FROM city_crm.clients WHERE organization_id=$1 AND deleted_at IS NULL AND
@@ -28,7 +32,7 @@ export async function convertLead(db:PoolClient,org:string,actor:string,id:strin
     (length(regexp_replace($4::text,'[^0-9]','','g'))>=7 AND
      regexp_replace(phone,'[^0-9]','','g')=regexp_replace($4::text,'[^0-9]','','g')))
    LIMIT 1`,[org,details.name,details.email,details.phone]);
- if(rowCount)throw new CityAccessError(409,'Υπάρχει πιθανή αντιστοίχιση. Άνοιξε τους πελάτες και σύνδεσε το lead με την κατάλληλη καρτέλα.');
+ if(rowCount)throw new CityAccessError(409,'Υπάρχει πιθανή αντιστοίχιση. Επίλεξε «Υπάρχων πελάτης» για να συνδέσεις το lead με την κατάλληλη καρτέλα.');
  const key=randomUUID();
  const {rows:[client]}=await db.query(`
    INSERT INTO city_crm.clients (organization_id,name,email,phone,city,idempotency_key,trade_name)

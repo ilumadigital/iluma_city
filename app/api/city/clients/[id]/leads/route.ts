@@ -2,7 +2,9 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 import { getVerifiedCityUserId } from '@/lib/city-session';
-import { clientChangeKey } from '@/lib/city-client-fields';
+import { clientChangeKey, clientVersion } from '@/lib/city-client-fields';
+import { normalizeVat } from '@/lib/city-vat-fields';
+import { vatClient } from '@/lib/city-approved-vat';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -29,8 +31,12 @@ export async function POST(req:NextRequest,context:{params:Promise<{id:string}>}
     const fields=raw as Record<string,unknown>;
     const leadId=fields.lead_id;
     if (typeof leadId!=='string' || !uuidRe.test(leadId) ||
-        Object.keys(fields).some(k=>k!=='lead_id'))
+        Object.keys(fields).some(k=>!['lead_id','version','identity'].includes(k)))
       return json({error:'Invalid Lead ID'},400);
+    const version=fields.version===undefined?null:clientVersion(fields.version);
+    const vat=fields.identity as Record<string,unknown>|undefined;
+    const identity=normalizeVat(vat?.country,vat?.vat);
+    if(fields.identity!==undefined&&!identity)return json({error:'Έλεγξε το ΑΦΜ.'},400);
 
     const data=await withCityTenant(userId,req.headers.get('x-city-organization-id'),'write',
       async (db,org) => {
@@ -52,19 +58,24 @@ export async function POST(req:NextRequest,context:{params:Promise<{id:string}>}
           [id,org]
         );
         if (!active.rows.length) throw new CityAccessError(404,'Active Client not found');
+        if(identity && (await vatClient(db,org,identity))?.id!==id)
+          throw new CityAccessError(409,'Το ΑΦΜ δεν αντιστοιχεί στην καρτέλα. Κάνε νέο έλεγχο.');
 
         // One Lead can be assigned only when currently unlinked.
         const linked=await db.query(
-          'UPDATE city_crm.leads SET client_id=$1,version=version+1,updated_at=now() WHERE id=$2 AND organization_id=$3 AND client_id IS NULL AND deleted_at IS NULL RETURNING id,company_name,client_id,version',
-          [id,leadId,org]
+          `UPDATE city_crm.leads SET client_id=$1,status='qualified',version=version+1,updated_at=now()
+           WHERE id=$2 AND organization_id=$3 AND client_id IS NULL AND deleted_at IS NULL
+           AND ($4::int IS NULL OR version=$4) RETURNING id,company_name,client_id,status,version`,
+          [id,leadId,org,version]
         );
         if (!linked.rows.length) {
           const exists=await db.query(
-            'SELECT 1 FROM city_crm.leads WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL',
+            'SELECT client_id FROM city_crm.leads WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL',
             [leadId,org]
           );
+          if(exists.rows[0]?.client_id===id)return {replayed:true};
           throw new CityAccessError(exists.rows.length?409:404,
-            exists.rows.length?'Lead already linked':'Lead not found');
+            exists.rows.length?'Το lead άλλαξε ή συνδέθηκε ήδη. Άνοιξε ξανά την καρτέλα.':'Το lead δεν είναι διαθέσιμο.');
         }
         const linkedLead=linked.rows[0];
         await db.query(

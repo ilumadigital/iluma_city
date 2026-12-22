@@ -1274,5 +1274,45 @@ try {
     assert.equal(updated.request_id,null);
     assert.equal((await inContext(db=>db.query('SELECT * FROM city_crm.office_events'),salesperson)).rowCount,0);
   }
+  {
+    const {vatClient,vatKey}=await import('../lib/city-approved-vat.ts');
+    const identity={country:'EL',vat:'709123458'};
+    const manual={...identity,source:'manual',address:'Example street 9'};
+    const check=async (source,status,age='0 seconds')=>owner.query(`
+      INSERT INTO city_crm.client_vat_checks(organization_id,provider,subject_key,request_id,result,requested_at)
+      VALUES ($1,$2,$3,$4,$5,now()-$6::interval) ON CONFLICT (organization_id,provider,subject_key)
+      DO UPDATE SET result=excluded.result,requested_at=excluded.requested_at`,
+      [org,source,vatKey(identity),randomUUID(),{identity,source,result:{status}},age]);
+    const accept=(input=manual)=>inContext(db=>approvedVat(db,org,input),salesperson);
+    await assert.rejects(accept(),{status:409});
+    await check('gemi','not_found');
+    await assert.rejects(accept(),{status:409});
+    for (const status of ['unavailable','valid','pending','needs_review']){
+      await check('vies',status);
+      await assert.rejects(accept(),{status:409});
+    }
+    await check('vies','invalid','25 hours');
+    await assert.rejects(accept(),{status:409});
+    await check('vies','invalid');
+    await assert.rejects(accept({...manual,vat:'709123459'}),{status:409});
+    await assert.rejects(accept({...manual,address:'a'.repeat(301)}),{status:400});
+    assert.equal((await accept()).source,'manual');
+    const {rows:[lead]}=await owner.query(`INSERT INTO city_crm.leads
+      (organization_id,company_name,source,idempotency_key) VALUES($1,'Manual lead','manual',$2)
+      RETURNING id,version`,[org,randomUUID()]);
+    const convertManual=()=>inContext(async db=>convertLead(db,org,salesperson,lead.id,lead.version,
+       await approvedVat(db,org,manual),{name:'Manual client',city:'Athens'}),salesperson);
+    const pair=await Promise.all([convertManual(),convertManual()]);
+    assert.equal(pair.filter(c=>c.created).length,1);
+    const profile=await inContext(db=>vatClient(db,org,identity),salesperson);
+    assert.equal(profile.id,pair[0].id);
+    assert.equal(profile.name,'Manual client');
+    assert.equal(await inContext(db=>vatClient(db,org,identity),user),null);
+    const {rows:[saved]}=await owner.query(`SELECT b.registry_data,b.registry_source,b.billing_address,l.status
+      FROM city_crm.client_billing_profiles b JOIN city_crm.leads l ON l.client_id=b.client_id
+      WHERE b.organization_id=$1 AND l.id=$2`,[org,lead.id]);
+    assert.deepEqual(saved,{registry_data:null,registry_source:'manual',billing_address:manual.address,status:'qualified'});
+    console.log('PASS manual VAT requires two recent negative results, isolates access and saves one profile');
+  }
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }

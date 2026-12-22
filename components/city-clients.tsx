@@ -5,7 +5,7 @@ import {CityEditor} from './city-editor';
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { CityTimologioImport } from './city-timologio-import';
-import { CityRegistryDetails, AutomaticVat, type Approval } from './city-vat-lookup';
+import { CityRegistryDetails, ManualAddress, AutomaticVat, type Approval } from './city-vat-lookup';
 import type { VatLookupResult } from '@/lib/city-vat-fields';
 
 type ClientForm = {
@@ -14,7 +14,7 @@ type ClientForm = {
 type Client = ClientForm & {
   id:string; version:number; created_at:string; linked_leads:number;
   timologio_customer_code:string|null; vat_country:string|null; vat_number:string|null;
-  billing_address:string|null; registry_source:'gemi'|'vies'|null; registry_data:VatLookupResult|null;
+  billing_address:string|null; registry_source:'gemi'|'vies'|'manual'|null; registry_data:VatLookupResult|null;
 };
 type Lead = { id:string; company_name:string };
 type LinkedLead = Lead & {client_id:string};
@@ -89,7 +89,8 @@ export function CityClients() {
       const response=await fetch('/api/city/clients',{
         method:'POST',credentials:'same-origin',
         headers:{'Content-Type':'application/json','Idempotency-Key':key},
-        body:JSON.stringify({...payload(form),registry})
+        body:JSON.stringify({...payload(form),registry:registry?.source==='manual'?
+          {...registry,address:new FormData(event.currentTarget).get('billing_address')}:registry})
       });
       if (!response.ok) throw new Error(response.status===409&&registry?'Το ΑΦΜ υπάρχει ήδη ή ο έλεγχος έληξε. Έλεγξε το πελατολόγιο.':failure(response.status));
       createKey.current=null;setForm(blank);setShowNew(false);
@@ -215,6 +216,7 @@ export function CityClients() {
               return updated;
             });
           }}/>
+          {registry?.source==='manual'&&<><ManualAddress/><small>Το ΑΦΜ θα αποθηκευτεί με ένδειξη «Χειροκίνητη καταχώριση».</small></>}
           {renderForm(form,v=>{createKey.current=null;setForm(v);},'new')}
           <button type="submit" className="button button-green" disabled={busy||registry===null} style={{marginTop:12}}>Αποθήκευση πελάτη</button>
         </form></CityEditor>}
@@ -228,6 +230,7 @@ export function CityClients() {
                   <td data-label="Πελάτης"><Link href={'/clients/'+client.id}><b>{client.name}</b></Link>{client.trade_name&&<small>Δ. τίτλος · {client.trade_name}</small>}{client.vat_number&&<small style={{display:'block'}}>
                     {['ΑΦΜ',client.vat_country,client.vat_number].filter(Boolean).join(' ')}
                   </small>}
+                  {client.registry_source==='manual'&&<small>Χειροκίνητη καταχώριση ΑΦΜ</small>}
                   {client.registry_data&&<details><summary>{client.registry_source==='gemi'?'Στοιχεία ΓΕΜΗ':'Στοιχεία VIES'}</summary>
                     <CityRegistryDetails result={client.registry_data} />
                   </details>}</td>

@@ -26,6 +26,18 @@ export async function GET(req: NextRequest) {
     const search = (req.nextUrl.searchParams.get('q') ?? '').trim().slice(0, 200);
     const data = await withCityTenant(userId,req.headers.get('x-city-organization-id'),'read',
       async (db,org,role) => {
+        if(req.nextUrl.searchParams.get('view')==='link'){
+          if(!['owner','admin','sales'].includes(role))throw new CityAccessError(403,'Δεν επιτρέπεται η σύνδεση.');
+          if(!search)return {clients:[]};
+          const matches=await db.query(`
+            SELECT id,name,trade_name,city,phone,email FROM city_crm.clients
+            WHERE organization_id=$1 AND deleted_at IS NULL AND (
+              position(lower($2) IN lower(concat_ws(' ',name,trade_name,phone,email)))>0 OR
+              (length(regexp_replace($2,'[^0-9]','','g'))>=5 AND
+               position(regexp_replace($2,'[^0-9]','','g') IN regexp_replace(phone,'[^0-9]','','g'))>0))
+            ORDER BY (lower(name)=lower($2)) DESC,name,id LIMIT 20`,[org,search]);
+          return {clients:matches.rows};
+        }
         const clients = await db.query(
           "SELECT c.id,c.name,c.trade_name,c.email,c.phone,c.city,c.notes,c.backstage_reference,c.version,c.created_at, " +
           "b.timologio_customer_code,b.vat_country,b.vat_number,b.billing_address,b.registry_source,b.registry_data, " +
@@ -71,12 +83,12 @@ export async function POST(req: NextRequest) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw))
       return json({ error: 'Invalid JSON body' },400);
     if('fromLead' in raw){
-      const {fromLead,version,registry}=raw as Record<string,unknown>;
+      const {fromLead,version,registry,manual}=raw as Record<string,unknown>;
       if(typeof fromLead!=='string'||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(fromLead)||
-         typeof version!=='number'||!Number.isSafeInteger(version)||!registry||Object.keys(raw).length!==3)
+         typeof version!=='number'||!Number.isSafeInteger(version)||!registry||Object.keys(raw).some(k=>!['fromLead','version','registry','manual'].includes(k)))
         return json({error:'Μη έγκυρο lead.'},400);
       const result=await withCityTenant(userId,req.headers.get('x-city-organization-id'),'write',
-        async(db,org)=>convertLead(db,org,userId,fromLead,version,await approvedVat(db,org,registry)));
+        async(db,org)=>convertLead(db,org,userId,fromLead,version,await approvedVat(db,org,registry),manual));
       return json(result,result.created?201:200);
     }
     const {registry,...fields}=raw as Record<string,unknown>;

@@ -45,6 +45,7 @@ function Identity({profile}:{profile:ClientProfile}) {
   const fields=[
     ['Διακριτικός τίτλος',client.trade_name],
     ['ΑΦΜ',[client.vat_country,client.vat_number].filter(Boolean).join(' ')],
+    ['Πηγή ΑΦΜ',client.registry_source==='manual'?'Χειροκίνητη καταχώριση':null],
     ['Κωδικός timologio',client.timologio_customer_code],
     ['Διεύθυνση τιμολόγησης',client.billing_address],['Πόλη',client.city],
     ['Email',client.email],['Τηλέφωνο',client.phone],['BackStage',client.backstage_reference],

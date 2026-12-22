@@ -3,7 +3,7 @@ import {CityEditor} from './city-editor';
 
 import {LeadCsv} from './city-lead-csv';
 import Link from 'next/link';
-import {LeadActionForm,LeadTimer,type LeadAction} from './city-lead-actions';
+import {DeleteLead,LeadActionForm,LeadTimer,type LeadAction} from './city-lead-actions';
 import {leadNames as names} from '@/lib/city-live-fields';
 import {useCityLive} from './city-live';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -50,6 +50,7 @@ export function CityLeads() {
   const [saving, setSaving] = useState(false);
   const [changing, setChanging] = useState<string | null>(null);
   const [modal,open]=useState<{action:LeadAction;lead:Lead}>();
+  const [deleting,confirmDelete]=useState<Lead>();
   const skew=useRef(0);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
@@ -182,12 +183,16 @@ export function CityLeads() {
                  <Link key={action} className="button button-outline" href={'/clients/'+lead.client_id}>Καρτέλα πελάτη</Link>:
                  <button key={action} type="button" disabled={changing!==null} className={'button '+(action==='Meet'?'button-green':'button-outline')}
                    onClick={()=>open({action,lead})}>{action}</button>)}
+               <button type="button" className="button button-red" disabled={changing!==null}
+                 aria-label={'Διαγραφή lead · '+lead.company_name} onClick={()=>confirmDelete(lead)}>Διαγραφή</button>
               </div>
             </td>
           </tr>) : <tr><td colSpan={6}>Δεν υπάρχουν Leads ακόμη.</td></tr>}</tbody></table>
         </div>}
       </div>
     </section>
+    {deleting&&<DeleteLead lead={deleting} close={()=>confirmDelete(undefined)}
+      complete={msg=>{confirmDelete(undefined);setSaved(msg);void load()}}/>}
     {modal&&<LeadActionForm {...modal} close={()=>open(undefined)} complete={msg=>{open(undefined);setSaved(msg);void load()}}/>}
   </>;
 }

@@ -1,7 +1,13 @@
 'use client';
 import { useEffect, useState, type FormEvent } from 'react';
 import { CityEditor } from './city-editor';
-import { AutomaticVat, type Approval } from './city-vat-lookup';
+import {
+  AutomaticVat,
+  ManualClientFields,
+  type Approval,
+  type ExistingMatch,
+  type ClientMatch,
+} from './city-vat-lookup';
 import { leadClock } from '@/lib/city-live-fields';
 
 export function LeadTimer({ created, offset }: { created: string; offset: number }) {
@@ -34,8 +40,138 @@ type Lead = {
   id: string;
   company_name: string;
   version: number;
+  city?: string | null;
+  phone?: string | null;
+  client_id?: string | null;
   website_details?: Record<string, unknown> | null;
 };
+
+function ClientFinder({
+  lead,
+  busy,
+  link,
+}: {
+  lead: Lead;
+  busy: boolean;
+  link: (client: ClientMatch) => void;
+}) {
+  const [query, search] = useState(lead.company_name),
+    [clients, list] = useState<ClientMatch[]>([]);
+  const [message, note] = useState('');
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) {
+      note('Συμπλήρωσε επωνυμία, τηλέφωνο ή email.');
+      return;
+    }
+    const abort = new AbortController();
+    note('Αναζήτηση…');
+    const timer = setTimeout(async () => {
+      try {
+        const r = await fetch('/api/city/clients?' + new URLSearchParams({ view: 'link', q }), {
+          signal: abort.signal,
+          cache: 'no-store',
+        });
+        if (!r.ok) throw Error();
+        const data = await r.json();
+        if (abort.signal.aborted) return;
+        list(data.clients);
+        note(data.clients.length ? '' : 'Δεν βρέθηκε καρτέλα. Δοκίμασε άλλη αναζήτηση.');
+      } catch {
+        if (!abort.signal.aborted) note('Η αναζήτηση δεν ολοκληρώθηκε.');
+      }
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [query]);
+  return (
+    <div className="auto-vat">
+      <label>
+        Επωνυμία, τηλέφωνο ή email
+        <input
+          type="search"
+          maxLength={200}
+          disabled={busy}
+          value={query}
+          onChange={(e) => {
+            list([]);
+            search(e.target.value);
+          }}
+        />
+      </label>
+      <small role="status">{message}</small>
+      {clients.map((c) => (
+        <div key={c.id} className="vat-notice">
+          <a href={'/clients/' + c.id} target="_blank" rel="noopener noreferrer">
+            {c.name} ↗
+          </a>
+          <small>{[c.trade_name, c.city, c.phone, c.email].filter(Boolean).join(' · ')}</small>
+          <button type="button" className="button button-outline" disabled={busy} onClick={() => link(c)}>
+            Σύνδεση με πελάτη
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function DeleteLead({
+  lead,
+  close,
+  complete,
+}: {
+  lead: Lead;
+  close: () => void;
+  complete: (message: string) => void;
+}) {
+  const [busy, lock] = useState(false),
+    [error, fail] = useState('');
+  const [key] = useState(() => crypto.randomUUID());
+  async function remove() {
+    if (busy) return;
+    lock(true);
+    fail('');
+    try {
+      const r = await fetch('/api/city/leads/' + lead.id, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+        body: JSON.stringify({ version: lead.version }),
+      });
+      if (!r.ok)
+        throw Error(
+          r.status === 403
+            ? 'Δεν έχεις δικαίωμα διαγραφής.'
+            : [404, 409].includes(r.status)
+              ? 'Το lead άλλαξε ή διαγράφηκε. Κλείσε το παράθυρο και έλεγξε τη λίστα.'
+              : 'Η διαγραφή απέτυχε.',
+        );
+      complete('Το lead «' + lead.company_name + '» διαγράφηκε.');
+    } catch (e) {
+      fail(e instanceof Error ? e.message : 'Η διαγραφή απέτυχε.');
+    } finally {
+      lock(false);
+    }
+  }
+  return (
+    <CityEditor title="Διαγραφή lead" busy={busy} error={error} dismiss={close}>
+      <p>
+        Να διαγραφεί το lead <strong>«{lead.company_name}»</strong> από τη λίστα;
+      </p>
+      {lead.client_id && <p>Η συνδεδεμένη καρτέλα πελάτη θα διατηρηθεί.</p>}
+      <div className="city-client-actions">
+        <button type="button" className="button button-outline" disabled={busy} onClick={close}>
+          Ακύρωση
+        </button>
+        <button type="button" className="button button-red" disabled={busy} onClick={remove}>
+          {busy ? 'Διαγραφή…' : 'Διαγραφή lead'}
+        </button>
+      </div>
+    </CityEditor>
+  );
+}
+
 export function LeadActionForm({
   action,
   lead,
@@ -52,10 +188,38 @@ export function LeadActionForm({
     [approval, setApproval] = useState<Approval | null>();
   const [result, show] = useState<{ url: string; meet?: string; localError?: boolean }>();
   const convert = action === 'Μετατροπή σε πελάτη';
+  const [searching, search] = useState(false),
+    [match, setMatch] = useState<ExistingMatch | null>(null);
+  async function link(client: ClientMatch, identity?: ExistingMatch['identity']) {
+    if (busy) return;
+    lock(true);
+    fail('');
+    try {
+      const r = await fetch('/api/city/clients/' + client.id + '/leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({ lead_id: lead.id, version: lead.version, identity }),
+      });
+      if (!r.ok)
+        throw Error(r.status === 409 ? (await r.json()).error : 'Δεν ολοκληρώθηκε η σύνδεση με την καρτέλα.');
+      complete('Το lead συνδέθηκε με την καρτέλα «' + client.name + '».');
+    } catch (e) {
+      fail(e instanceof Error ? e.message : 'Η σύνδεση απέτυχε.');
+    } finally {
+      lock(false);
+    }
+  }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (searching) return;
+    if (convert && match) return link(match.client, match.identity);
     if (busy || (convert && !approval)) return;
     const fields = Object.fromEntries(new FormData(e.currentTarget));
+    const { billing_address, ...manual } = fields;
+    const conversion =
+      approval?.source === 'manual'
+        ? { registry: { ...approval, address: billing_address }, manual }
+        : { registry: approval };
     lock(true);
     fail('');
     try {
@@ -64,7 +228,7 @@ export function LeadActionForm({
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify(
           convert
-            ? { fromLead: lead.id, version: lead.version, registry: approval }
+            ? { fromLead: lead.id, version: lead.version, ...conversion }
             : { lead: lead.id, kind: action === 'Meet' ? 'meet' : 'visit', ...fields },
         ),
       });
@@ -99,48 +263,96 @@ export function LeadActionForm({
           )}
         </div>
       ) : (
-        <form onSubmit={submit}>
-          {convert ? (
-            <AutomaticVat required disabled={busy} change={(value) => setApproval(value)} />
-          ) : (
-            <>
-              <p>Google Calendar · sales@iluma.gr</p>
-              <label>
-                Ημερομηνία και ώρα Αθήνας
-                <input name="when" type="datetime-local" required />
-              </label>
-              <label>
-                Διάρκεια
-                <select name="minutes" defaultValue="30">
-                  {[15, 30, 45, 60, 90, 120].map((v) => (
-                    <option key={v} value={v}>
-                      {v} λεπτά
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {action === 'Ραντεβού' && (
-                <label>
-                  Τοποθεσία
-                  <input name="location" maxLength={240} required />
-                </label>
-              )}
-              <label>
-                Email για αποστολή πρόσκλησης (προαιρετικό)
-                <input
-                  type="email"
-                  name="guest"
-                  placeholder={String(lead.website_details?.email || '')}
-                  maxLength={254}
-                />
-              </label>
-              {action === 'Meet' && <small>Θα δημιουργηθεί σύνδεσμος Google Meet.</small>}
-            </>
+        <>
+          {convert && (
+            <div className="lead-stages conversion-mode" role="group" aria-label="Τρόπος σύνδεσης">
+              <button
+                type="button"
+                disabled={busy}
+                aria-pressed={!searching}
+                onClick={() => {
+                  fail('');
+                  search(false);
+                }}
+              >
+                Με ΑΦΜ
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                aria-pressed={searching}
+                onClick={() => {
+                  fail('');
+                  search(true);
+                }}
+              >
+                Υπάρχων πελάτης
+              </button>
+            </div>
           )}
-          <button className="button button-green" disabled={busy || (convert && !approval)}>
-            {busy ? 'Αποθήκευση…' : convert ? action : 'Δημιουργία συμβάντος'}
-          </button>
-        </form>
+          {searching && <ClientFinder lead={lead} busy={busy} link={link} />}
+          <div hidden={searching}>
+            <form onSubmit={submit}>
+              {convert ? (
+                <>
+                  <AutomaticVat
+                    required
+                    disabled={busy}
+                    onExisting={setMatch}
+                    change={(value) => {
+                      setApproval(value);
+                      fail('');
+                    }}
+                  />
+                  {approval?.source === 'manual' && <ManualClientFields lead={lead} />}
+                </>
+              ) : (
+                <>
+                  <p>Google Calendar · sales@iluma.gr</p>
+                  <label>
+                    Ημερομηνία και ώρα Αθήνας
+                    <input name="when" type="datetime-local" required />
+                  </label>
+                  <label>
+                    Διάρκεια
+                    <select name="minutes" defaultValue="30">
+                      {[15, 30, 45, 60, 90, 120].map((v) => (
+                        <option key={v} value={v}>
+                          {v} λεπτά
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {action === 'Ραντεβού' && (
+                    <label>
+                      Τοποθεσία
+                      <input name="location" maxLength={240} required />
+                    </label>
+                  )}
+                  <label>
+                    Email για αποστολή πρόσκλησης (προαιρετικό)
+                    <input
+                      type="email"
+                      name="guest"
+                      placeholder={String(lead.website_details?.email || '')}
+                      maxLength={254}
+                    />
+                  </label>
+                  {action === 'Meet' && <small>Θα δημιουργηθεί σύνδεσμος Google Meet.</small>}
+                </>
+              )}
+              <button className="button button-green" disabled={busy || (convert && !approval && !match)}>
+                {busy
+                  ? 'Αποθήκευση…'
+                  : match
+                    ? 'Σύνδεση με πελάτη'
+                    : convert
+                      ? action
+                      : 'Δημιουργία συμβάντος'}
+              </button>
+            </form>
+          </div>
+        </>
       )}
     </CityEditor>
   );
