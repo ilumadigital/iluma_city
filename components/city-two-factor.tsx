@@ -1,5 +1,6 @@
 "use client";
 
+import { CityMark } from "./city-symbol";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
@@ -32,12 +33,12 @@ export function CityTwoFactor() {
 
   return <main className="city-auth-shell">
     <section className="city-auth-card">
-      <p className="city-auth-brand">✳ ILUMA CITY</p>
-      <h1>Επαλήθευση 2FA</h1>
-      <p>{useRecovery ? "Χρησιμοποίησε έναν αχρησιμοποίητο recovery code." : "Πληκτρολόγησε τον εξαψήφιο κωδικό από το authenticator app σου."}</p>
+      <p className="city-auth-brand"><CityMark/></p>
+      <h1>Επαλήθευση σύνδεσης</h1>
+      <p>{useRecovery ? "Χρησιμοποίησε έναν αχρησιμοποίητο recovery code." : "Συμπλήρωσε τον εξαψήφιο κωδικό από το Authenticator."}</p>
       <form onSubmit={submit} className="city-auth-form">
         <label>{useRecovery ? "Recovery code" : "Κωδικός authenticator"}
-          <input autoComplete={useRecovery ? "off" : "one-time-code"}
+          <input className={useRecovery ? "" : "city-passcode"} pattern={useRecovery ? undefined : "[0-9]{6}"} autoComplete={useRecovery ? "off" : "one-time-code"}
             inputMode={useRecovery ? "text" : "numeric"}
             maxLength={useRecovery ? 64 : 6}
             required value={code} onChange={event => setCode(event.target.value)} />

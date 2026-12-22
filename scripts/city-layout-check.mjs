@@ -130,6 +130,7 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
     await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
     const result=await evaluate("(async()=>{await document.fonts.ready;await new Promise(r=>setTimeout(r,90));return [innerWidth,document.documentElement.scrollWidth,document.querySelectorAll('.city-dash .city-kpi').length]})()");
     assert.equal(result[0],width);
+    if(width<=1024) assert.ok(await evaluate("[...document.querySelectorAll('input:not([type=hidden],[type=radio],[type=checkbox],[type=range],[type=color]),select,textarea')].every(e=>!e.getClientRects().length || parseFloat(getComputedStyle(e).fontSize)>=16)"),name+' mobile field size '+width);
     assert.ok(result[1]<=width+1,name+' overflow at '+width+'px, rendered '+result[1]+'px');
     if(editor) assert.ok(await evaluate("((d)=>d.scrollWidth<=d.clientWidth+1)(document.querySelector('dialog.city-editor'))"),name+' editor overflow '+width);
     if(editor||name==='bank'||name==='year'||name==='todo'||name==='installments'){
@@ -154,6 +155,7 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
      }
      if(name==='home'){
        assert.ok(await evaluate("!!document.querySelector('dialog.city-editor:modal .city-device')"),'Missing notification setup');
+       assert.ok(await evaluate("!document.querySelector('dialog.city-editor:modal .city-device details')"),'Show only guidance for this device');
      }else{
        assert.ok(await evaluate("!!document.querySelector('dialog.city-editor:modal textarea[required]')"));
        assert.ok(await evaluate("document.querySelector('dialog.city-editor:modal button[type=submit]').disabled"),'Deletion without a reason');

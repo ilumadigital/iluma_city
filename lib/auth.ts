@@ -1,3 +1,5 @@
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { verifyTurnstile } from "./city-turnstile.ts";
 import { betterAuth } from "better-auth";
 import { admin, twoFactor } from "better-auth/plugins";
 import { Pool } from "pg";
@@ -45,6 +47,17 @@ function createCityAuth() {
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
     }),
+    hooks: {
+      // Better Auth supplies the matched endpoint path, including for direct POST requests.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/sign-in/email") return;
+        const valid = await verifyTurnstile(config.baseURL, process.env.CITY_TURNSTILE_SECRET,
+          ctx.headers?.get("x-captcha-response") ?? null);
+        if (!valid) throw new APIError("FORBIDDEN", {
+          code: "CITY_CHALLENGE_REQUIRED", message: "Επανάλαβε την επαλήθευση ασφαλείας.",
+        });
+      }),
+    },
     emailAndPassword: {
       enabled: true,
       disableSignUp: true,
