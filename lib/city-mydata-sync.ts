@@ -1,5 +1,6 @@
 import 'server-only';
 import type { PoolClient } from 'pg';
+import { recentTransmission } from './city-live-fields';
 import { randomUUID } from 'node:crypto';
 import { CityAccessError, withCityTenant } from './city-tenant';
 import { decryptMydataCredentials } from './city-settings-crypto';
@@ -133,7 +134,7 @@ function readIssue(e: unknown): Issue {
     default: return 'response';
   }
 }
-export async function syncDownload(job: Job, read = fetchMydataPage): Promise<Result> {
+export async function syncDownload(job: Job, read = fetchMydataPage, onSent?: (dates:string[])=>void): Promise<Result> {
   let credentials: ReturnType<typeof decryptMydataCredentials>;
   try {
     credentials = decryptMydataCredentials(job.org, job.encrypted);
@@ -170,6 +171,13 @@ export async function syncDownload(job: Job, read = fetchMydataPage): Promise<Re
   }
   const [sent, incoming] = await Promise.allSettled([batch('transmitted'), batch('received')]);
   if (sent.status === 'rejected') return { outcome: 'failed', source: 'transmitted', issue: readIssue(sent.reason) };
+  // A failure in the received stream must not hide verified outgoing documents.
+  const sentBatch=sent.value;
+  if(onSent && sentBatch.complete && !sentBatch.conflicting && sentBatch.excludedMalformed===sentBatch.identical &&
+     !sentBatch.unreadableCredits && !sentBatch.unreadableInvoices){
+    onSent(mergeMydataPeriod({transmitted:sentBatch},job.start,job.finish)
+     .filter(d=>isIssuedBy(d,issuer)&&recentTransmission(d,job.finish)).map(d=>d.issue_date).sort());
+  }
   if (incoming.status === 'rejected') return { outcome: 'failed', source: 'received', issue: readIssue(incoming.reason) };
   const transmitted = sent.value, received = incoming.value;
   for (const [source, b] of [['transmitted', transmitted], ['received', received]] as const) {
@@ -235,6 +243,17 @@ export async function runSync(worker: string, org: string) {
     role === 'finance' ? null : claimSync(db, id, actor),
   );
   if (!job) return;
-  const result = await syncDownload(job);
-  await withCityTenant(actor, org, 'finance', (db) => finishSync(db, job, result));
+  const started=new Date();
+  let dates:string[]|undefined;
+  const result = await syncDownload(job,fetchMydataPage,values=>{dates=values});
+  await withCityTenant(actor, org, 'finance', async db=>{
+    const current=await finishSync(db,job,result);
+    if(!current||result.outcome==='complete'||!dates)return;
+    await db.query(`INSERT INTO city_crm.recent_transmissions(organization_id,credentials_at,captured_at,dates)
+       SELECT organization_id,updated_at,$3,$4 FROM city_crm.integration_credentials
+       WHERE organization_id=$1 AND provider='mydata' AND updated_at=$2::timestamptz
+       ON CONFLICT(organization_id) DO UPDATE SET credentials_at=excluded.credentials_at,
+       captured_at=excluded.captured_at,dates=excluded.dates WHERE recent_transmissions.captured_at<excluded.captured_at`,
+       [org,job.revision,started,JSON.stringify(dates)]);
+  });
 }

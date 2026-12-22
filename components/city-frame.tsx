@@ -1,4 +1,6 @@
 'use client';
+import {useCityStream,useLiveVersion} from './city-live';
+import {registerCity,disableCityPush} from './city-push-settings';
 import {CityInbox} from './city-team';
 import Link from 'next/link';
 import { useState,useRef,useEffect,type ReactNode } from 'react';
@@ -7,9 +9,9 @@ import { authClient } from '@/lib/auth-client';
 import { CityMark,CitySymbol,type SymbolName } from './city-symbol';
 
 const groups={Overview:'Χώρος εργασίας',Sales:'Πελατολόγιο',Operations:'Οργάνωση',Finance:'Οικονομικά',System:'Σύστημα'};
-const labels:Partial<Record<ModuleSlug,string>>={home:'Επισκόπηση',clients:'Πελάτες',calendar:'Ημερολόγιο',monthly:'Συνδρομές',renewals:'Ανανεώσεις',invoices:'Παραστατικά myDATA',projects:'Συμφωνίες',board:'Έργα · Board',remaining:'Υπόλοιπα',year:'Ετήσια εικόνα',callbacks:'Επικοινωνίες'};
-const icons:Record<ModuleSlug,SymbolName>={home:'layout-dashboard',clients:'users',leads:'contact-round',calendar:'calendar-days',monthly:'repeat',renewals:'refresh-cw',invoices:'receipt-text',proposals:'file-text',projects:'files',remaining:'wallet',year:'calendar-days',callbacks:'circle-user-round','bank-transfers':'landmark',settings:'settings',board:'layout-dashboard',ideas:'file-text','quick-log':'notebook-pen','to-do':'circle-check'};
-const navigation=modules.filter(m=>!['quick-log','board','calendar'].includes(m.slug));
+const labels:Partial<Record<ModuleSlug,string>>={home:'Επισκόπηση',clients:'Πελάτες',calendar:'Ημερολόγιο',monthly:'Συνδρομές',renewals:'Ανανεώσεις',invoices:'Παραστατικά myDATA',projects:'Συμφωνίες',board:'Έργα · Board',remaining:'Υπόλοιπα',year:'Ετήσια εικόνα'};
+const icons:Record<ModuleSlug,SymbolName>={home:'layout-dashboard',clients:'users',leads:'contact-round',calendar:'calendar-days',monthly:'repeat',renewals:'refresh-cw',invoices:'receipt-text',proposals:'file-text',projects:'files',remaining:'wallet',year:'calendar-days','bank-transfers':'landmark',settings:'settings',board:'layout-dashboard',ideas:'file-text','vat-lookup':'search','to-do':'circle-check'};
+const navigation=modules.filter(m=>!['board','calendar'].includes(m.slug));
 const label=(m:typeof modules[number])=>labels[m.slug]||m.label;
 const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 type Hit={name:string;id:string;kind:string};
@@ -24,6 +26,7 @@ function Finder(){
  const [hits,setHits]=useState<Hit[]>([]);
  const [notice,setNotice]=useState('');
  const term=query.trim();
+ const searchVersion=useLiveVersion('clients leads work documents agreements payments');
  function open(){ref.current?.showModal();ref.current?.querySelector('input')?.focus()}
  useEffect(()=>{
   function shortcut(e:KeyboardEvent){if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();open()}}
@@ -44,7 +47,7 @@ function Finder(){
    }catch{if(!abort.signal.aborted)setNotice('Η αναζήτηση πελατών δεν είναι διαθέσιμη.')}
   },280);
   return ()=>{clearTimeout(id);abort.abort()};
- },[term]);
+ },[term,searchVersion]);
  return <>
   <button type="button" className="city-search flex items-center gap-3" aria-label="Αναζήτηση" onClick={open}><CitySymbol name="search"/><span>Αναζήτηση στο CITY</span><kbd>Ctrl K</kbd></button>
   <dialog className="city-finder" ref={ref} aria-label="Αναζήτηση" onClose={()=>setQuery('')}>
@@ -56,9 +59,12 @@ function Finder(){
  </>
 }
 export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:boolean;client:boolean;children:ReactNode}){
+ useCityStream();
+ useEffect(()=>{void registerCity().catch(()=>{})},[]);
+ const revision=useLiveVersion('team leads bank office proposals agreements mydata settings invoices day');
  const [badges,badge]=useState<Record<string,number>>({});
  useEffect(()=>{let alive=true;async function refresh(){try{const r=await fetch('/api/city/office?view=counts',{cache:'no-store'});if(r.ok){const info=await r.json();if(alive)badge(info)}}catch{}}
- void refresh();const timer=setInterval(refresh,45000);window.addEventListener('city-refresh',refresh);return()=>{alive=false;clearInterval(timer);window.removeEventListener('city-refresh',refresh)}},[active]);
+ void refresh();const timer=setInterval(refresh,45000);window.addEventListener('city-refresh',refresh);return()=>{alive=false;clearInterval(timer);window.removeEventListener('city-refresh',refresh)}},[active,revision]);
  const [dark,setDark]=useState(false);
  const menu=useRef<HTMLDialogElement>(null);
  const current=modules.find(m=>m.slug===active)!;
@@ -68,7 +74,7 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
   <Link href="/home" className="identity" onClick={()=>menu.current?.close()}><CityMark/><b>CITY</b></Link>
   <div className="sidebar-nav">{Object.entries(groups).map(([group,title])=><nav key={group} aria-label={title}>
    <div className="nav-heading">{title}</div>
-   {navigation.filter(m=>m.group===group).map(m=><Link key={m.slug} onClick={()=>menu.current?.close()} href={'/'+m.slug} aria-current={active===m.slug||(active==='quick-log'&&m.slug==='settings')?'page':undefined} className={'nav-link'+(active===m.slug||(active==='quick-log'&&m.slug==='settings')?' selected':'')}><CitySymbol name={icons[m.slug]}/>{label(m)} {badges[m.slug]>0&&<b className="badge badge-red">{badges[m.slug]}</b>}</Link>)}
+   {navigation.filter(m=>m.group===group).map(m=><Link key={m.slug} onClick={()=>menu.current?.close()} href={'/'+m.slug} aria-current={active===m.slug?'page':undefined} className={'nav-link'+(active===m.slug?' selected':'')}><CitySymbol name={icons[m.slug]}/>{label(m)} {badges[m.slug]>0&&<b className="badge badge-red">{badges[m.slug]}</b>}</Link>)}
   </nav>)}</div>
  </>;
  return <div className={'shell city-ui'+(dark?' theme-dark':'')}>
@@ -84,9 +90,10 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
      <button className="button-icon" onClick={toggle} aria-pressed={dark} aria-label="Σκούρο θέμα">{dark?'☀':'☾'}</button>
      <details className="city-profile"><summary><span className="avatar">IL</span><span>ILUMA Digital Agency</span><CitySymbol name="chevron-down" size={16}/></summary>
       <div className="grid gap-2"><Link className="nav-link" href="/security">Ασφάλεια · 2FA</Link>
+      <a className="nav-link" href="/settings?push=1">Ειδοποιήσεις συσκευής</a>
       <Link className="nav-link" href="/settings">Ρυθμίσεις</Link>
       <a className="nav-link" href="https://backstage.iluma.gr" target="_blank" rel="noopener noreferrer">BackStage ↗</a>
-      <button className="button button-outline" onClick={()=>{void authClient.signOut().then(()=>window.location.assign('/login'))}}>Έξοδος</button></div>
+      <button className="button button-outline" onClick={()=>{void disableCityPush().catch(()=>{}).then(()=>authClient.signOut()).then(()=>window.location.assign('/login'))}}>Έξοδος</button></div>
      </details>
     </div>
    </header>
@@ -103,6 +110,7 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
    <nav className="city-dock" aria-label="Γρήγορη πλοήγηση">
     {(['home','leads','clients','to-do'] as const).map((slug,i)=>
       <Link key={slug} href={'/'+slug} aria-current={active===slug?'page':undefined}>
+        {slug==='leads'&&badges.leads>0&&<b className="badge badge-red">{badges.leads}</b>}
         <CitySymbol name={icons[slug]}/>{['Αρχική','Leads','Πελάτες','To Do'][i]}
       </Link>)}
     <button type="button" onClick={()=>menu.current?.showModal()}><CitySymbol name="menu"/>Μενού</button>

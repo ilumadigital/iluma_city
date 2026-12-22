@@ -1,4 +1,5 @@
 'use client';
+import {useLiveVersion} from './city-live';
 
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -34,12 +35,13 @@ function useBankPage<T>(path:string) {
   const [status,setStatus] = useState('');
   const [version,setVersion] = useState(0);
   const [busy,setBusy] = useState(false);
+  const liveRevision=useLiveVersion('bank settings payments');
   useEffect(()=>{
     const controller=new AbortController();
     void call<T>(path,controller.signal).then(result=>setData(result))
       .catch(issue=>{if (!controller.signal.aborted) setFailure(issue.message);});
     return ()=>controller.abort();
-  },[path,version]);
+  },[liveRevision,path,version]);
   async function save(values:Record<string,unknown>,message:string) {
     if (busy) return false;
     setBusy(true);setFailure('');setStatus('');

@@ -1,4 +1,5 @@
 'use client';
+import {useLiveVersion} from './city-live';
 import { useEffect, useState } from 'react';
 import { encoding, endpoint, mobile } from '@/lib/city-bulker';
 import { statementMoney } from '@/lib/city-client-statement';
@@ -19,6 +20,7 @@ export async function office(action: string, values: Record<string, unknown> = {
 function useView<T>(view: string) {
   const [data, set] = useState<T>();
   const [version, reload] = useState(0);
+  const liveRevision=useLiveVersion('settings');
   useEffect(() => {
     const a = new AbortController();
     fetch(api + '?view=' + view, { cache: 'no-store', signal: a.signal })
@@ -27,7 +29,7 @@ function useView<T>(view: string) {
       })
       .catch(() => {});
     return () => a.abort();
-  }, [view, version]);
+  }, [liveRevision,view, version]);
   return [data, () => reload((v) => v + 1)] as const;
 }
 export function OfficeSettings() {
@@ -117,6 +119,7 @@ const invoiceStages = ['open','progress','done'];
 export function useInvoiceTasks(enabled:boolean, revision:number) {
   const [tasks,set]=useState<Task[]>([]);
   const [error,warn]=useState('');
+  const listRevision=useLiveVersion('payments office clients');
   useEffect(()=>{
     if(!enabled)return;
     const a=new AbortController();
@@ -131,7 +134,7 @@ export function useInvoiceTasks(enabled:boolean, revision:number) {
     }
     void read();
     return ()=>a.abort();
-  },[enabled,revision]);
+  },[listRevision,enabled,revision]);
   return {tasks:enabled?tasks:[],error:enabled?error:''};
 }
 export function invoiceLane(t:Task){return stages['to-do'][invoiceStages.indexOf(t.state)]}

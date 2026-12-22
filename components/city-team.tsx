@@ -1,4 +1,5 @@
 'use client';
+import {useLiveVersion,useCityLive} from './city-live';
 import { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
 
@@ -83,6 +84,7 @@ export function TeamPanel() {
   useEffect(() => {
     void run();
   }, []);
+  useCityLive('team',()=>{void request().then(setTeam).catch(()=>{})});
   const owner = team?.role === 'owner';
   const name = (id: string) => {
     const m = team?.members.find((m) => m.user === id);
@@ -273,6 +275,7 @@ export function CityInbox() {
     [only, toggle] = useState(false),
     [error, fail] = useState('');
   const [rev, tick] = useState(0);
+  const liveRevision=useLiveVersion('work team proposals documents bank');
   useEffect(() => {
     let active = true;
     const refresh = async () => {
@@ -299,7 +302,7 @@ export function CityInbox() {
       clearInterval(t);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [only, rev]);
+  }, [liveRevision,only, rev]);
   async function seen(ids: string[]) {
     try {
       await request({ action: 'seen', ids });window.dispatchEvent(new Event('city-refresh'));

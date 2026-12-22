@@ -1,4 +1,5 @@
 'use client';
+import {useLiveVersion} from './city-live';
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -26,7 +27,7 @@ type FinanceTab='documents'|'movements'|'receipts';
 const tabs = {
   documents:'Εκδοθέντα παραστατικά',movements:'Όλες οι κινήσεις',receipts:'Εισπράξεις',
   projects:'Έργα και συμφωνίες',subscriptions:'Συνδρομές',renewals:'Domains και hosting',
-  cityDocuments:'Έγγραφα City',communications:'Επικοινωνίες',details:'Στοιχεία πελάτη'
+  cityDocuments:'Έγγραφα City',details:'Στοιχεία πελάτη'
 } as const;
 type Tab=keyof typeof tabs;
 const greekDate=(date:string)=>date.split('-').reverse().join('/');
@@ -136,7 +137,7 @@ function PrintStatement({profile,data,statement}:{profile:ClientProfile;data:Cli
   </section>;
 }
 
-const internalFinanceTabs:Tab[]=['projects','subscriptions','renewals','cityDocuments','communications'];
+const internalFinanceTabs:Tab[]=['projects','subscriptions','renewals','cityDocuments'];
 
 export function CityClientPage({id,initialView}:{id:string;initialView?:string}) {
   const [profile,setProfile]=useState<ClientProfile|null>(null);
@@ -147,11 +148,12 @@ export function CityClientPage({id,initialView}:{id:string;initialView?:string})
   const [limit,setLimit]=useState(statementPageSize);
   const [version,setVersion]=useState(0);
 
+  const liveRevision=useLiveVersion('clients leads payments receipts mydata');
   useEffect(()=>{
     const controller=new AbortController();
     const base='/api/city/clients/'+encodeURIComponent(id);
     const {signal}=controller;
-    setError('');setFinanceError('');setData(null);
+    setError('');setFinanceError('');
     async function load() {
       try {
         const profile=await readJson<ClientProfile>(base,signal);
@@ -170,7 +172,7 @@ export function CityClientPage({id,initialView}:{id:string;initialView?:string})
     }
     void load();
     return ()=>controller.abort();
-  },[id,version]);
+  },[liveRevision,id,version]);
 
   const statement=data?buildClientStatement(data):null;
   const financeTab:FinanceTab=tab==='movements'||tab==='receipts'?tab:'documents';
@@ -206,8 +208,8 @@ export function CityClientPage({id,initialView}:{id:string;initialView?:string})
             :(tab==='subscriptions'||tab==='renewals')&&profile.agreementsAvailable
               ?<CitySubscriptions key={tab} mode={tab==='subscriptions'?'monthly':'renewals'}
                 client={{id,name:profile.client.name,email:profile.client.email}}/>
-            :(tab==='communications'||tab==='cityDocuments')&&profile.agreementsAvailable
-              ?<CityClientFinancialHistory id={id} key={tab} view={tab==='cityDocuments'?'documents':'communications'}/>
+            :tab==='cityDocuments'&&profile.agreementsAvailable
+              ?<CityClientFinancialHistory id={id} key={tab} view="documents"/>
             :(!profile.financeAvailable||tab==='details')?<Identity profile={profile}/>:<>
             {financeError&&<p role="alert">{financeError}</p>}
             {data?.notice&&<p role="status">{data.notice}</p>}

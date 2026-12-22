@@ -1,4 +1,5 @@
 'use client';
+import {useLiveVersion} from './city-live';
 import { useEffect, useState } from 'react';
 import { CustomerPicker } from './city-financial';
 import { EntryDialog } from './city-entry-dialog';
@@ -67,6 +68,7 @@ export function CityProposals() {
       ? mailFor({ ...sample, link: 'https://example.invalid/preview' }, draft.mail)
       : null;
   const [revision, load] = useState(0);
+  const liveRevision=useLiveVersion('proposals clients office settings');
   useEffect(() => {
     const a = new AbortController();
     void fetch(path, { signal: a.signal, cache: 'no-store' })
@@ -84,7 +86,7 @@ export function CityProposals() {
         if (!a.signal.aborted) message(e.message);
       });
     return () => a.abort();
-  }, [revision]);
+  }, [liveRevision,revision]);
   async function submit(input: unknown) {
     if (busy) return;
     lock(true);

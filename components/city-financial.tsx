@@ -1,4 +1,5 @@
 'use client';
+import {useLiveVersion} from './city-live';
 
 import {EntryDialog} from './city-entry-dialog';
 import {office,Sms} from './city-office';
@@ -38,6 +39,7 @@ export function CustomerPicker({chosen,onChoose}:{chosen:Customer|null;onChoose:
   const [query,setQuery] = useState('');
   const [rows,setRows] = useState<Customer[]>([]);
   const [status,setStatus] = useState('');
+  const liveRevision=useLiveVersion('clients');
   useEffect(()=>{
     if (chosen) return;
     const controller = new AbortController();
@@ -47,7 +49,7 @@ export function CustomerPicker({chosen,onChoose}:{chosen:Customer|null;onChoose:
         .catch(error=>{if (!controller.signal.aborted) setStatus(error.message);});
     },200);
     return ()=>{window.clearTimeout(timer);controller.abort();};
-  },[query,chosen]);
+  },[liveRevision,query,chosen]);
   if (chosen) return <p>{chosen.name} <button type="button" className="button button-outline" onClick={()=>onChoose(null)}>Αλλαγή πελάτη</button></p>;
   return <div className="city-financial-form">
     <label>Αναζήτηση πελάτη<input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Επωνυμία, email ή ΑΦΜ"/></label>
@@ -338,17 +340,24 @@ export function CityFinancial({client}:{client?:Customer}) {
   const last = useRef<{key:string;body:string}|null>(null);
   const section = useRef<HTMLDivElement>(null);
   const clientId = client?.id;
+  const live=useLiveVersion('agreements payments clients office bank documents subscriptions proposals');
   useEffect(()=>{
     const controller=new AbortController();
-    const params=new URLSearchParams({offset:String(offset)});
-    if (clientId) params.set('client',clientId);
-    void request<FinancialWorkspace>('/api/city/financial?'+params,{signal:controller.signal})
-      .then(result=>setData(current=>current&&offset ? {...result,agreements:[...current.agreements,...result.agreements],
-        receivables:[...current.receivables,...result.receivables]} : result))
-      .catch(issue=>{if (!controller.signal.aborted) setError(issue.message);})
-      .finally(()=>{if (!controller.signal.aborted) setLoading(false);});
+    async function read(){
+      let all:FinancialWorkspace|undefined;
+      do {
+        const params=new URLSearchParams({offset:String(all?.agreements.length??0)});
+        if(clientId)params.set('client',clientId);
+        const page:FinancialWorkspace=await request('/api/city/financial?'+params,{signal:controller.signal});
+        all=all?{...page,agreements:[...all.agreements,...page.agreements],receivables:[...all.receivables,...page.receivables]}:page;
+        if(!page.agreements.length)break;
+      }while(all.more&&all.agreements.length<=offset);
+      if(!controller.signal.aborted)setData(all);
+    }
+    void read().catch(issue=>{if(!controller.signal.aborted)setError(issue.message)})
+      .finally(()=>{if(!controller.signal.aborted)setLoading(false)});
     return ()=>controller.abort();
-  },[clientId,offset,version]);
+  },[clientId,offset,version,live]);
   function refresh() {
     setLoading(true);
     window.dispatchEvent(new Event('city-refresh'));setOffset(0);

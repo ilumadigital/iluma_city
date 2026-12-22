@@ -4,9 +4,9 @@ import {legalName,splitIdentity} from '@/lib/city-identity';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { normalizeVat, viesCountries, type RegistryLookup, type VatLookupResult } from '@/lib/city-vat-fields';
 
-type Reply = RegistryLookup & { cached: boolean; requestedAt: string; approvalId: string | null };
+export type Reply = RegistryLookup & { canImport?:boolean; cached: boolean; requestedAt: string; approvalId: string | null };
 const regions = new Intl.DisplayNames('el', { type: 'region' });
-const resultLabel = {
+export const resultLabel = {
   valid: 'Ενεργό για ενδοκοινοτικές συναλλαγές',
   invalid: 'Δεν βρέθηκε ενεργή εγγραφή VIES για ενδοκοινοτικές συναλλαγές',
   found: 'Βρέθηκαν εταιρικά στοιχεία',
@@ -36,7 +36,7 @@ export function CityRegistryDetails({ result }: { result: VatLookupResult }) {
 
 export function CityVatLookup({ initialCountry, initialVat, onClose, onImported }: {
   initialCountry: string; initialVat: string;
-  onClose: () => void; onImported: (message: string) => void;
+  onClose?: () => void; onImported: (message: string) => void;
 }) {
   const [country, setCountry] = useState(initialCountry === 'GR' ? 'EL' : initialCountry);
   const [provider,setProvider]=useState<'gemi'|'vies'>('gemi');
@@ -115,7 +115,7 @@ export function CityVatLookup({ initialCountry, initialVat, onClose, onImported 
       </label>
       {country==='EL'&&<label>Μητρώο<select value={provider} onChange={event=>{setProvider(event.target.value==='gemi'?'gemi':'vies');clearPreview();}} disabled={busy} style={{display:'block',padding:9}}><option value="gemi">ΓΕΜΗ</option><option value="vies">VIES</option></select></label>}
       <button className="button button-green" disabled={busy || !identity}>Αναζήτηση {source==='gemi'?'ΓΕΜΗ':'VIES'}</button>
-      <button className="button button-outline" type="button" disabled={busy} onClick={onClose}>Κλείσιμο</button>
+      {onClose&&<button className="button button-outline" type="button" disabled={busy} onClick={onClose}>Κλείσιμο</button>}
     </form>
     {busy && <p role="status">Επεξεργασία…</p>}
     {error && <p role="alert">{error}</p>}
@@ -125,7 +125,7 @@ export function CityVatLookup({ initialCountry, initialVat, onClose, onImported 
       <p role="status">{resultLabel[reply.result.status]}</p>
       <p>ΑΦΜ {reply.identity.country}{reply.identity.vat}</p>
       <CityRegistryDetails result={reply.result} />
-      {reply.approvalId && <form onSubmit={importApproved}>
+      {reply.canImport!==false && reply.approvalId && <form onSubmit={importApproved}>
         <p>Η εισαγωγή δημιουργεί πελάτη ή συμπληρώνει κενά στοιχεία του υπάρχοντος πελάτη με το ίδιο ΑΦΜ.</p>
         {!reply.result.name && <label>Επωνυμία
           <input required value={name} onChange={event => setName(event.target.value)} maxLength={200} disabled={busy} />
@@ -134,4 +134,69 @@ export function CityVatLookup({ initialCountry, initialVat, onClose, onImported 
       </form>}
     </>}
   </section>;
+}
+
+export function CityVatPage(){
+ const [initial,setInitial]=useState<{country:string;vat:string}>();
+ const [message,setMessage]=useState('');
+ useEffect(()=>{
+  const p=new URLSearchParams(location.search);
+  setInitial({country:p.get('country')||'EL',vat:p.get('vat')||''});
+ },[]);
+ return <section className="panel"><div className="panel-body">
+  {initial&&<CityVatLookup initialCountry={initial.country} initialVat={initial.vat} onImported={setMessage}/>}
+  {message&&<p role="status">{message}</p>}
+ </div></section>;
+}
+
+export type Approval={country:string;vat:string;source:'gemi'|'vies';approvalId:string};
+// null = incomplete or rejected. undefined = no optional VAT supplied.
+export function AutomaticVat({required=false,disabled,change}:{
+ required?:boolean;disabled:boolean;change:(approval:Approval|null|undefined,details?:VatLookupResult)=>void
+}){
+ const [vat,setVat]=useState(''),[country,setCountry]=useState('EL'),[provider,pick]=useState<'gemi'|'vies'>('gemi');
+ const [reply,show]=useState<Reply>(),[message,notify]=useState(''),[attempt,retry]=useState(0);
+ const callback=useRef(change);
+ callback.current=change;
+ const source=country==='EL'?provider:'vies';
+ function invalidate(value:string){
+  show(undefined);notify('');change(value.trim()||required?null:undefined);
+ }
+ useEffect(()=>{
+  if(!vat.trim())return;
+  const identity=normalizeVat(country,vat);
+  if(!identity){notify(country==='EL'?'Συμπλήρωσε 9 ψηφία.':'Έλεγξε τον αριθμό ΦΠΑ.');return}
+  const abort=new AbortController();
+  notify('Έλεγχος στο μητρώο…');
+  const timer=setTimeout(async()=>{
+   try{
+    const response=await fetch('/api/city/clients/vat-lookup',{method:'POST',headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({...identity,action:source}),signal:abort.signal,cache:'no-store'});
+    if(!response.ok)throw Error();
+    const data:Reply=await response.json();
+    if(abort.signal.aborted)return;
+    show(data);notify(resultLabel[data.result.status]);
+    if(data.approvalId)callback.current({...identity,source,approvalId:data.approvalId},data.result);
+   }catch{if(!abort.signal.aborted)notify('Δεν ολοκληρώθηκε ο έλεγχος ΑΦΜ.')}
+  },500);
+  return ()=>{clearTimeout(timer);abort.abort()};
+ },[vat,country,source,attempt]);
+ return <div className="auto-vat">
+  <label>ΑΦΜ {required?'*':'(προαιρετικό)'}
+   <input required={required} disabled={disabled} maxLength={32} inputMode={country==='EL'?'numeric':'text'} value={vat}
+    onChange={e=>{setVat(e.target.value);invalidate(e.target.value)}}/>
+  </label>
+  <div className="city-client-actions">
+   <label>Χώρα<select disabled={disabled} value={country} onChange={e=>{setCountry(e.target.value);invalidate(vat)}}>
+    {viesCountries.map(code=><option key={code} value={code}>{regions.of(code==='EL'?'GR':code)}</option>)}
+   </select></label>
+   {country==='EL'&&<label>Μητρώο<select disabled={disabled} value={provider} onChange={e=>{pick(e.target.value==='gemi'?'gemi':'vies');invalidate(vat)}}>
+    <option value="gemi">ΓΕΜΗ</option><option value="vies">VIES</option>
+   </select></label>}
+  </div>
+  <small role="status">{message}</small>
+  {message&&!reply?.approvalId&&message!=='Έλεγχος στο μητρώο…'&&normalizeVat(country,vat)&&
+   <button type="button" className="button button-outline" disabled={disabled} onClick={()=>{invalidate(vat);retry(n=>n+1)}}>Νέος έλεγχος</button>}
+  {reply?.approvalId&&<CityRegistryDetails result={reply.result}/>}
+ </div>;
 }

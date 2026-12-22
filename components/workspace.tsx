@@ -20,10 +20,10 @@ const CityFinancial = dynamic(() => import('@/components/city-financial').then(m
 const CityClientPage = dynamic(() => import('@/components/city-client-page').then(m => m.CityClientPage), { loading: LoadingPanel });
 const CityMydataInvoices = dynamic(() => import('@/components/city-mydata-invoices').then(m => m.CityMydataInvoices), { loading: LoadingPanel });
 const CitySettings = dynamic(() => import('@/components/city-settings').then(m => m.CitySettings), { loading: LoadingPanel });
-const CityQuickLog = dynamic(() => import('@/components/city-quick-log').then(m => m.CityQuickLog), { loading: LoadingPanel });
+const CityVatPage = dynamic(() => import('./city-vat-lookup').then(m => m.CityVatPage), { loading: LoadingPanel });
 const CityWork = dynamic(() => import('./city-work').then(m => m.CityWork), { loading: LoadingPanel });
 
-const liveModules: ModuleSlug[]=['board','ideas','callbacks','to-do','home','calendar','leads','quick-log','proposals','projects','bank-transfers','monthly','renewals','clients','invoices','settings','remaining','year'];
+const liveModules: ModuleSlug[]=['board','ideas','to-do','home','calendar','leads','vat-lookup','proposals','projects','bank-transfers','monthly','renewals','clients','invoices','settings','remaining','year'];
 function Panel({title,subtitle,children}:{title:string;subtitle?:string;children:ReactNode}){return <section className="panel"><header><h2>{title}</h2>{subtitle&&<p>{subtitle}</p>}</header><div className="panel-body">{children}</div></section>}
 export function Workspace({active,clientId,clientView}:{active:ModuleSlug;clientId?:string;clientView?:string}){
  return <CityAuthGate><WorkspaceContent active={active} clientId={clientId} clientView={clientView}/></CityAuthGate>;
@@ -31,7 +31,7 @@ export function Workspace({active,clientId,clientView}:{active:ModuleSlug;client
 function WorkspaceContent({active,clientId,clientView}:{active:ModuleSlug;clientId?:string;clientView?:string}){
  return <CityFrame active={active} live={liveModules.includes(active)} client={Boolean(clientId)}>
  {active==='home'&&<CityFinanceOverview/>}
-   {active==='quick-log'&&<CityQuickLog/>}
+   {active==='vat-lookup'&&<CityVatPage/>}
    {active==='leads'&&<CityLeads/>}
    {active==='clients'&&(clientId?<CityClientPage id={clientId} initialView={clientView}/>:<CityClients/>)}
    {active==='proposals'&&<CityProposals/>}
@@ -39,7 +39,7 @@ function WorkspaceContent({active,clientId,clientView}:{active:ModuleSlug;client
    {active==='bank-transfers'&&<Panel title="Έλεγχος τραπεζικών καταθέσεων"><CityBankSubmissions/></Panel>}
    {active==='invoices'&&<CityMydataInvoices/>}
    {active==='settings'&&<CitySettings/>}
-   {['board','ideas','callbacks','to-do','calendar','home'].includes(active)&&<CityWork key={active} mode={active}/>}
+   {['board','ideas','to-do','calendar','home'].includes(active)&&<CityWork key={active} mode={active}/>}
    {active==='calendar'&&<CityFinanceOverview calendarOnly/>}
    {(active==='monthly'||active==='renewals')&&<CitySubscriptions key={active} mode={active}/>}
    {(active==='year'||active==='remaining')&&<CityReport key={active} mode={active}/>}

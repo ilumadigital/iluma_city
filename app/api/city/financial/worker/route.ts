@@ -1,3 +1,4 @@
+import {dispatchPush} from '@/lib/city-push';
 import {runSync} from '@/lib/city-mydata-sync';
 import { controlState } from '@/lib/city-automation';
 import { timingSafeEqual } from 'node:crypto';
@@ -37,6 +38,9 @@ export async function POST(req:NextRequest) {
   try {
     if(testJobId===null){
       const state=await withCityTenant(actor,orgId,'finance',(db,org)=>controlState(db,org,true));
+      if(!state.paused&&!paused){
+        try{await dispatchPush(actor,orgId)}catch{console.warn('CITY_PUSH_WORKER_UNAVAILABLE')}
+      }
       if(state.paused||(paused&&delivery?.mode!=='mailpit'))return json({paused:true});
     }
     let cycles=0;

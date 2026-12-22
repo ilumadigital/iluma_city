@@ -1,4 +1,6 @@
 import 'server-only';
+import type {RegistryLookup} from './city-vat-fields';
+import {saveVat} from './city-approved-vat';
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {CityAccessError} from './city-tenant';
@@ -6,7 +8,7 @@ import {validateClientDetails} from './city-client-fields';
 
 // Called in the same RLS transaction as /clients. A link is explicit, never inferred
 // from a name or shared email address. Retrying a completed conversion is read-only.
-export async function convertLead(db:PoolClient,org:string,actor:string,id:string,version:number){
+export async function convertLead(db:PoolClient,org:string,actor:string,id:string,version:number,lookup:RegistryLookup){
  const {rows:[lead]}=await db.query(`
   SELECT l.company_name,l.city,l.phone,l.client_id,l.version,w.details->>'email' AS email
   FROM city_crm.leads l LEFT JOIN city_crm.website_lead_submissions w
@@ -16,7 +18,9 @@ export async function convertLead(db:PoolClient,org:string,actor:string,id:strin
  if(!lead)throw new CityAccessError(404,'Το lead δεν βρέθηκε.');
  if(lead.client_id)return {id:lead.client_id,created:false};
  if(lead.version!==version)throw new CityAccessError(409,'Το lead έχει αλλάξει. Ανανέωσε τη λίστα.');
- const details=validateClientDetails({name:lead.company_name,city:lead.city,phone:lead.phone,email:lead.email});
+ const entry=lookup.result;
+ const details=validateClientDetails({name:entry.name||lead.company_name,trade_name:entry.title,city:entry.city||lead.city,
+   phone:lead.phone||entry.phone,email:lead.email||entry.email});
  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[org+':lead-conversion']);
  const {rowCount}=await db.query(`
    SELECT 1 FROM city_crm.clients WHERE organization_id=$1 AND deleted_at IS NULL AND
@@ -30,8 +34,9 @@ export async function convertLead(db:PoolClient,org:string,actor:string,id:strin
    INSERT INTO city_crm.clients (organization_id,name,email,phone,city,idempotency_key,trade_name)
    VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id,name,trade_name,email,phone,city,version
  `,[org,details.name,details.email,details.phone,details.city,key,details.trade_name]);
+ await saveVat(db,org,actor,client.id,lookup);
  const {rows:[link]}=await db.query(`
-   UPDATE city_crm.leads SET client_id=$1,version=version+1,updated_at=now()
+   UPDATE city_crm.leads SET client_id=$1,status='qualified',version=version+1,updated_at=now()
     WHERE organization_id=$2 AND id=$3 AND client_id IS NULL AND deleted_at IS NULL
     RETURNING id,client_id,version`,[client.id,org,id]);
  if(!link)throw new CityAccessError(409,'Το lead έχει ήδη συνδεθεί.');

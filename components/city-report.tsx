@@ -1,4 +1,5 @@
 'use client';
+import {useLiveVersion} from './city-live';
 import {useEffect,useState} from 'react';
 import Link from 'next/link';
 import {CityAnnual} from './city-annual';
@@ -28,7 +29,8 @@ export function CityReport({mode}:{mode:'remaining'|'year'}){
  const [overdue,setOverdue]=useState(false);
  const [response,setResponse]=useState<{key:string;data?:Report&Awaited<ReturnType<typeof costReport>>;error?:string}>();
  const key=new URLSearchParams({report:mode,held:held?'1':'0',revision:String(revision),year:String(year),offset:String(offset),overdue:overdue?'1':'0'}).toString();
- useEffect(()=>{
+ const liveRevision=useLiveVersion('payments receipts costs clients agreements subscriptions mydata office');
+  useEffect(()=>{
   const controller=new AbortController();
   void fetch('/api/city/financial/overview?'+key,{cache:'no-store',signal:controller.signal}).then(async res=>{
    const body=await res.json();
@@ -36,7 +38,7 @@ export function CityReport({mode}:{mode:'remaining'|'year'}){
    if(!controller.signal.aborted)setResponse({key,data:body});
   }).catch(issue=>{if(!controller.signal.aborted)setResponse({key,error:issue.message})});
   return ()=>controller.abort();
- },[key]);
+ },[liveRevision,key]);
  const result=response?.key===key?response:undefined;
  const data=result?.data;
  return <section className="panel"><div className="panel-body city-financial">

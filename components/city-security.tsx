@@ -1,5 +1,6 @@
 "use client";
 
+import {disableCityPush} from './city-push-settings';
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import QRCode from "react-qr-code";
@@ -92,6 +93,6 @@ export function CitySecurity() {
       <Link className="city-auth-primary" href="/">Συνέχεια στο CITY</Link>
     </div>}
     {message && <p role="alert" className="city-auth-error">{message}</p>}
-    <Link href="/login" className="city-auth-text-link" onClick={() => { void authClient.signOut(); }}>Αποσύνδεση</Link>
+    <Link href="/login" className="city-auth-text-link" onClick={e=>{e.preventDefault();void disableCityPush().catch(()=>{}).then(()=>authClient.signOut()).then(()=>location.assign('/login'))}}>Αποσύνδεση</Link>
   </section></main>;
 }

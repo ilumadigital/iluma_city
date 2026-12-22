@@ -1,0 +1,152 @@
+import 'server-only';
+import { createHash } from 'node:crypto';
+import { sendNotification, type PushSubscription } from 'web-push';
+import { withCityTenant } from './city-tenant';
+import { decryptIntegrationCredentials } from './city-settings-crypto';
+import { alerts, subscription, type PushKind } from './city-push-fields';
+
+export function pushKey(org: string) {
+  return (
+    (org === process.env.CITY_FINANCIAL_AUTOMATION_ORG &&
+      process.env.CITY_FINANCIAL_AUTOMATION_ACTOR &&
+      process.env.CITY_VAPID_PRIVATE &&
+      process.env.CITY_VAPID_PUBLIC) ||
+    null
+  );
+}
+export function digest(value: string) {
+  return createHash('sha256').update(value).digest('hex');
+}
+export async function notify(sub: PushSubscription, kind: PushKind, key: string) {
+  const [title, body, path] = alerts[kind];
+  const topic = digest(key).slice(0, 30);
+  return sendNotification(sub, JSON.stringify({ title, body, path, tag: topic }), {
+    topic,
+    TTL: kind === 'invoice' ? 300 : 1800,
+    urgency: 'high',
+    timeout: 5000,
+    vapidDetails: {
+      subject: 'mailto:sales@iluma.gr',
+      publicKey: process.env.CITY_VAPID_PUBLIC!,
+      privateKey: process.env.CITY_VAPID_PRIVATE!,
+    },
+  });
+}
+
+// Query each recipient under their current RLS context. An event ceases to be eligible
+// as soon as the underlying task changes or a payment is reversed, even during retries.
+export const claimSql = `
+ WITH clock AS (SELECT now() AT TIME ZONE 'Europe/Athens' AS local_time),
+ device AS (SELECT * FROM city_crm.push_devices WHERE organization_id=$1 AND recipient=$2 AND device=$3 AND secret IS NOT NULL),
+ events(kind,ref,due) AS (
+   SELECT x.kind,l.id::text,l.created_at+x.delay
+   FROM city_crm.leads l CROSS JOIN (VALUES
+     ('lead',interval '0 hours',interval '16 hours'),
+     ('orange',interval '16 hours',interval '22 hours'),
+     ('red',interval '22 hours',interval '24 hours')) x(kind,delay,until_age)
+   WHERE l.organization_id=$1 AND l.deleted_at IS NULL AND l.client_id IS NULL
+    AND l.created_at>now()-interval '24 hours' AND l.created_at+x.delay<=now() AND now()<l.created_at+x.until_age
+   UNION ALL SELECT 'deposit',id::text,created_at FROM city_crm.financial_bank_submissions
+     WHERE organization_id=$1 AND state='pending' AND created_at>=now()-interval '1 day'
+   UNION ALL SELECT 'payment',p.id::text,p.created_at FROM city_crm.financial_payments p
+     WHERE p.organization_id=$1 AND p.created_at>=now()-interval '1 day' AND p.reversed_payment_id IS NULL
+     AND NOT EXISTS(SELECT 1 FROM city_crm.financial_payments v WHERE v.organization_id=$1 AND v.reversed_payment_id=p.id)
+   UNION ALL SELECT 'receipt',coalesce(batch_id,id)::text,min(created_at) FROM city_crm.invoice_receipts
+     WHERE organization_id=$1 AND created_at>=now()-interval '1 day' AND voided_at IS NULL GROUP BY coalesce(batch_id,id)
+   UNION ALL SELECT 'invoice',e.target::text||':'||local_time::date,now()
+     FROM city_crm.office_events e JOIN city_crm.financial_payments p ON p.organization_id=e.organization_id AND p.id=e.target
+     CROSS JOIN clock WHERE e.organization_id=$1 AND e.kind='invoice' AND e.state='open'
+     AND p.reversed_payment_id IS NULL AND local_time::time>=time '09:00'
+     AND NOT EXISTS(SELECT 1 FROM city_crm.financial_payments v WHERE v.organization_id=$1 AND v.reversed_payment_id=p.id)
+ ), eligible AS (
+   SELECT kind||':'||ref AS event_key,due FROM events,device
+   WHERE due>=device.activated_at AND ($4::boolean OR kind IN ('lead','orange','red'))
+ ), candidates AS (
+   SELECT e.event_key FROM eligible e LEFT JOIN city_crm.push_delivery d ON d.organization_id=$1
+    AND d.recipient=$2 AND d.device=$3 AND d.event_key=e.event_key
+   WHERE d.event_key IS NULL OR (d.attempts<5 AND d.retry_at<=now())
+   ORDER BY e.due,e.event_key LIMIT 8
+ )
+ INSERT INTO city_crm.push_delivery AS d(organization_id,recipient,device,event_key,retry_at)
+ SELECT $1,$2,$3,event_key,now()+interval '2 minutes' FROM candidates
+ ON CONFLICT(organization_id,recipient,device,event_key) DO UPDATE SET attempts=d.attempts+1,
+ retry_at=now()+interval '2 minutes'*(d.attempts+1) WHERE d.attempts<5 AND d.retry_at<=now()
+ RETURNING event_key,(SELECT secret FROM device) AS secret,attempts`;
+
+export async function dispatchPush(actor: string, org: string) {
+  if (!pushKey(org)) return;
+  const devices = await withCityTenant(actor, org, 'finance', async (db, id) => {
+    await db.query("SELECT set_config('app.city_push_worker','on',true)");
+    return (
+      await db.query<{ recipient: string; device: string }>(
+        'SELECT recipient,device FROM city_crm.push_devices WHERE organization_id=$1 AND secret IS NOT NULL',
+        [id],
+      )
+    ).rows;
+  });
+  async function deliver({ recipient, device }: (typeof devices)[number]) {
+    const keys = [org, recipient, device];
+    const jobs = await withCityTenant(
+      recipient,
+      org,
+      'read',
+      async (db, _, role) =>
+        (
+          await db.query<{ event_key: string; secret: string; attempts: number }>(claimSql, [
+            ...keys,
+            ['owner', 'admin', 'finance'].includes(role),
+          ])
+        ).rows,
+    );
+    await Promise.all(
+      jobs.map(async (job) => {
+        const sub = subscription(decryptIntegrationCredentials(org, 'push', job.secret));
+        if (!sub || digest(sub.endpoint) !== device) return;
+        const kind = job.event_key.split(':')[0] as PushKind;
+        if (kind === 'invoice') {
+          const open = await withCityTenant(
+            recipient,
+            org,
+            'finance',
+            async (db, id) =>
+              (
+                await db.query(
+                  `
+     SELECT 1 FROM city_crm.office_events e WHERE e.organization_id=$1 AND e.kind='invoice' AND e.target=$2 AND e.state='open'
+     AND NOT EXISTS(SELECT 1 FROM city_crm.financial_payments p WHERE p.organization_id=$1 AND p.reversed_payment_id=e.target)`,
+                  [id, job.event_key.split(':')[1]],
+                )
+              ).rowCount,
+          );
+          if (!open) return;
+        }
+        try {
+          await notify(sub, kind, job.event_key);
+        } catch (error) {
+          if (![404, 410].includes((error as { statusCode: number }).statusCode)) {
+            console.warn('CITY_PUSH_RETRY');
+            return;
+          }
+          await withCityTenant(recipient, org, 'read', (db) =>
+            db.query(
+              'UPDATE city_crm.push_devices SET secret=NULL WHERE organization_id=$1 AND recipient=$2 AND device=$3 AND secret=$4',
+              [...keys, job.secret],
+            ),
+          );
+        }
+        await withCityTenant(recipient, org, 'read', (db) =>
+          db.query(
+            'UPDATE city_crm.push_delivery SET retry_at=NULL WHERE organization_id=$1 AND recipient=$2 AND device=$3 AND event_key=$4 AND attempts=$5',
+            [...keys, job.event_key, job.attempts],
+          ),
+        );
+      }),
+    );
+  }
+  for (let i = 0; i < devices.length; i += 4)
+    await Promise.all(
+      devices
+        .slice(i, i + 4)
+        .map((device) => deliver(device).catch(() => console.warn('CITY_PUSH_DEVICE_UNAVAILABLE'))),
+    );
+}

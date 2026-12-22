@@ -1,8 +1,10 @@
 'use client';
+import {useLiveVersion} from './city-live';
 import { useEffect, useState } from 'react';
+import {recentTransmission,athensDay} from '@/lib/city-live-fields';
 import Link from 'next/link';
 type Doc = {
-  mark: string;
+  source:string;mark: string;
   issue_date: string;
   invoice_type: string;
   gross: string;
@@ -84,9 +86,10 @@ export function MydataSync({onInspect}: {onInspect: (attempt: string) => void}) 
       lock(false);
     }
   }
+  const liveRevision=useLiveVersion('schedule mydata clients day');
   useEffect(() => {
     void load();
-  }, []);
+  }, [liveRevision]);
   const plan = data?.plan,
     snap = data?.snapshot;
   const incomplete = plan && !plan.running && plan.outcome && plan.outcome !== 'complete';
@@ -180,7 +183,7 @@ export function MydataSync({onInspect}: {onInspect: (attempt: string) => void}) 
                 )}
               </strong>
               <span>
-                {d.issue_date} · {d.invoice_type} · MARK {d.mark}
+                {recentTransmission(d,athensDay(new Date()))&&<b className="badge badge-red">NEW</b>} {d.issue_date} · {d.invoice_type} · MARK {d.mark}
               </span>
               <span>
                 {d.cancelled_by_mark ? 'Ακυρωμένο' : d.gross}{' '}

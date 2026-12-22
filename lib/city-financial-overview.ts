@@ -186,7 +186,7 @@ export async function readFinancialOverview(db:PoolClient,org:string,days:number
       (SELECT count(*)::int FROM city_crm.financial_bank_submissions WHERE organization_id=$1 AND state='pending') AS "pendingTransfers",
       (SELECT count(*)::int FROM services WHERE kind<>'recurring' OR expires_on IS NULL OR expires_on>=(SELECT today FROM dates)) AS "activeServices" ,
       (SELECT count(*)::int FROM city_crm.leads
-        WHERE organization_id=$1 AND deleted_at IS NULL AND status='to_call') AS "leadsToCall",
+        WHERE organization_id=$1 AND deleted_at IS NULL AND client_id IS NULL AND status='to_call') AS "leadsToCall",
       (SELECT count(*)::int
         FROM services s JOIN city_crm.financial_billing_cycles y
           ON y.organization_id=s.organization_id AND y.subscription_id=s.id AND y.due_on=s.next_due_on

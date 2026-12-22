@@ -1,8 +1,10 @@
 'use client';
+import {useCityLive} from './city-live';
+import {recentTransmission,athensDay} from '@/lib/city-live-fields';
 import { fieldLabels, invoiceFields, syncRange, type FieldIssues } from '@/lib/mydata-diagnostics';
 import { MydataSync } from './city-mydata-sync';
 
-import { Suspense, useEffect, useState, type KeyboardEvent } from 'react';
+import { Suspense, useEffect, useState, useRef, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { CityMydataIssuerSetting } from './city-mydata-issuer-setting';
@@ -63,7 +65,7 @@ export function CityMydataInvoices() {
 }
 
 function InvoiceRoute() {
-  const clientId = useSearchParams().get('client')??'';
+  const clientId = useSearchParams()?.get('client')??'';
   return <InvoiceList key={clientId} clientId={clientId}/>;
 }
 
@@ -87,6 +89,12 @@ function InvoiceList({clientId}:{clientId:string}) {
   const [open,setOpen] = useState(false);
   const [active,setActive] = useState(-1);
   const [page,setPage] = useState(0);
+  const soft=useRef(false);
+  useCityLive('day',()=>{
+    if(period!=='custom')setRange(presetRange(period));
+    else {soft.current=true;setVersion(n=>n+1)}
+  });
+  useCityLive('mydata clients receipts',()=>{soft.current=true;setVersion(n=>n+1)});
   const [version,setVersion] = useState(0);
   const [data,setData] = useState<Preview|null>(null);
   const [busy,setBusy] = useState(true);
@@ -162,7 +170,9 @@ function InvoiceList({clientId}:{clientId:string}) {
 
   useEffect(()=>{
     const controller = new AbortController();
-    setBusy(true);setError('');setData(null);setPage(0);
+    setError('');
+    if(!soft.current){setBusy(true);setData(null);setPage(0)}
+    soft.current=false;
     async function read() {
       try {
         const query = new URLSearchParams({...range,view:'period'});
@@ -364,7 +374,7 @@ function InvoiceList({clientId}:{clientId:string}) {
               const credit = related.credits.get(item.mark);
               const credits = data.receipts?.[item.mark]?.creditMarks ?? related.creditsByInvoice.get(item.mark)?.map(row=>row.mark) ?? [];
               return <tr key={item.mark}>
-              <td data-label="Πηγή">{sourceLabels[item.source]}</td>
+              <td data-label="Πηγή">{sourceLabels[item.source]} {issued&&recentTransmission(item,athensDay(new Date()))&&<b className="badge badge-red">NEW</b>}</td>
               <td data-label="Ημερομηνία">{item.issue_date}</td>
               <td data-label="Παραστατικό">{item.invoice_type} · {[item.series,item.serial].filter(Boolean).join(' / ')||'—'}
                 {['5.1','5.2'].includes(item.invoice_type)&&<small> · Πιστωτικό</small>}

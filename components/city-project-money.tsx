@@ -1,4 +1,5 @@
 'use client';
+import {useLiveVersion} from './city-live';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { projectTotals, type WorkItem } from '@/lib/city-work-fields';
@@ -40,6 +41,7 @@ export function ProjectMoney({
   const hasBase = lines.some((l) => l.kind === 'base');
   const totals = projectTotals(lines);
   const canEdit = !card.archived && !disabled;
+  const liveRevision=useLiveVersion('agreements payments');
   useEffect(() => {
     if (!open || card.archived) return;
     const abort = new AbortController();
@@ -56,7 +58,7 @@ export function ProjectMoney({
           setError('Δεν φορτώθηκαν οι συμφωνίες. Κλείσε και άνοιξε ξανά την ενότητα.');
       });
     return () => abort.abort();
-  }, [open, card]);
+  }, [liveRevision,open, card]);
   return (
     <section aria-label={'Οικονομικά έργου ' + card.title} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
       {totals.map(([currency, s]) => (

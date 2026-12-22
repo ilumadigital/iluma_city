@@ -83,11 +83,11 @@ export async function notices(db: PoolClient, org: string, user: string, unread:
  WHERE n.organization_id=$1 AND n.created_at>now()-interval '90 days'
  UNION ALL
  SELECT 'work:'||w.id||':'||w.version,w.title,'Ανάθεση · '||w.stage,w.changed_at,'/'||w.kind
- FROM city_crm.work_items w WHERE w.organization_id=$1 AND w.assignee=$2 AND NOT w.archived
+ FROM city_crm.work_items w WHERE w.organization_id=$1 AND w.assignee=$2 AND w.kind<>'callbacks' AND NOT w.archived
  AND w.changed_at>now()-interval '90 days'
  UNION ALL
  SELECT 'due:'||w.id||':'||w.version,w.title,'Εκπρόθεσμο · '||w.stage,w.due_at AT TIME ZONE 'Europe/Athens','/'||w.kind
- FROM city_crm.work_items w WHERE w.organization_id=$1 AND w.assignee=$2 AND NOT w.archived
+ FROM city_crm.work_items w WHERE w.organization_id=$1 AND w.assignee=$2 AND w.kind<>'callbacks' AND NOT w.archived
  AND w.due_at<now() AT TIME ZONE 'Europe/Athens' AND w.stage NOT IN ('Επικοινωνήσαμε','Κλειστή','Ολοκληρώθηκε','Παραδόθηκε','Χαμένο')
  AND (w.kind<>'calendar' OR w.stage='Ραντεβού')
  UNION ALL

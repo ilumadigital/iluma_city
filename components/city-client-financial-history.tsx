@@ -1,4 +1,5 @@
 'use client';
+import {useLiveVersion} from './city-live';
 
 import { useEffect, useState } from 'react';
 import type { ClientCommunications, ClientDocuments } from '@/lib/city-financial-history';
@@ -13,9 +14,10 @@ export function CityClientFinancialHistory({id,view}:{id:string;view:'documents'
   const [offset,setOffset]=useState(0);
   const [page,setPage]=useState<ClientCommunications|ClientDocuments|null>(null);
   const [error,setError]=useState('');
+  const liveRevision=useLiveVersion('documents');
   useEffect(()=>{
     const controller=new AbortController();
-    setPage(null);setError('');
+    setError('');
     void fetch('/api/city/clients/'+encodeURIComponent(id)+'/financial-history?view='+view+'&offset='+offset,{
       cache:'no-store',signal:controller.signal
     }).then(async response=>{
@@ -24,7 +26,7 @@ export function CityClientFinancialHistory({id,view}:{id:string;view:'documents'
       if (!controller.signal.aborted) setPage(result);
     }).catch(issue=>{if (!controller.signal.aborted) setError(issue.message);});
     return ()=>controller.abort();
-  },[id,offset,view]);
+  },[liveRevision,id,offset,view]);
 
   const deliveries=page&&'deliveries' in page?page.deliveries:null;
   const documents=page&&'documents' in page?page.documents:null;

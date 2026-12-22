@@ -1,3 +1,4 @@
+import {approvedVat,saveVat} from '@/lib/city-approved-vat';
 import {convertLead} from '@/lib/city-lead-conversion';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
@@ -12,6 +13,7 @@ const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 function fail(error: unknown) {
   if (error instanceof CityAccessError) return json({ error: error.message }, error.status);
+  if ((error as {code?:string})?.code==='23505') return json({error:'Το ΑΦΜ υπάρχει ήδη. Σύνδεσε το lead με την υπάρχουσα καρτέλα.'},409);
   if (error instanceof SyntaxError) return json({ error: 'Malformed JSON' }, 400);
   return json({ error: 'Service unavailable' }, 503);
 }
@@ -69,23 +71,26 @@ export async function POST(req: NextRequest) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw))
       return json({ error: 'Invalid JSON body' },400);
     if('fromLead' in raw){
-      const {fromLead,version}=raw as Record<string,unknown>;
+      const {fromLead,version,registry}=raw as Record<string,unknown>;
       if(typeof fromLead!=='string'||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(fromLead)||
-         typeof version!=='number'||!Number.isSafeInteger(version)||Object.keys(raw).length!==2)
+         typeof version!=='number'||!Number.isSafeInteger(version)||!registry||Object.keys(raw).length!==3)
         return json({error:'Μη έγκυρο lead.'},400);
       const result=await withCityTenant(userId,req.headers.get('x-city-organization-id'),'write',
-        (db,org)=>convertLead(db,org,userId,fromLead,version));
+        async(db,org)=>convertLead(db,org,userId,fromLead,version,await approvedVat(db,org,registry)));
       return json(result,result.created?201:200);
     }
-    const details = validateClientDetails(raw as Record<string,unknown>);
+    const {registry,...fields}=raw as Record<string,unknown>;
+    const details = validateClientDetails(fields);
     const saved = await withCityTenant(userId,req.headers.get('x-city-organization-id'),'write',
       async (db,org) => {
+        const vat=registry===undefined?null:await approvedVat(db,org,registry);
         const created = await db.query(
           'INSERT INTO city_crm.clients (organization_id,name,email,phone,city,notes,backstage_reference,idempotency_key,trade_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING RETURNING id,name,trade_name,email,phone,city,notes,backstage_reference,version,created_at',
           [org,details.name,details.email,details.phone,details.city,details.notes,details.backstage_reference,key,details.trade_name]
         );
         if (created.rows.length) {
           const value = created.rows[0];
+          if(vat)await saveVat(db,org,userId,value.id,vat);
           await db.query(
             'INSERT INTO city_crm.client_changes (organization_id,client_id,actor_user_id,action,request_payload,before_state,after_state,idempotency_key) VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8)',
             [org,value.id,userId,'create',JSON.stringify(details),'{}',JSON.stringify(value),key]
@@ -99,6 +104,11 @@ export async function POST(req: NextRequest) {
         if (!original.rows.length || original.rows[0].deleted_at !== null ||
             !sameClientDetails(original.rows[0],details))
           throw new CityAccessError(409, 'Idempotency key reused');
+        if(vat){
+          const matched=await db.query('SELECT 1 FROM city_crm.client_billing_profiles WHERE organization_id=$1 AND client_id=$2 AND vat_number=$3 AND vat_country=$4',
+            [org,original.rows[0].id,vat.identity.vat,vat.identity.country==='EL'?'GR':vat.identity.country]);
+          if(!matched.rowCount)throw new CityAccessError(409,'Το ΑΦΜ διαφέρει από την αρχική εγγραφή.');
+        }
         return { client:original.rows[0],created:false };
       });
     return json(saved.client,saved.created ? 201 : 200);
