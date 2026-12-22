@@ -20,7 +20,9 @@ import { uniqueBillingClients, billingVatKey, customerVatOptions, isBillableInvo
 type ReadStatus = {
   unreadable?: number; fields?: FieldIssues; identical?: number; conflicting?: number;
   complete: boolean; pages: number; skipped: number; error: string | null };
+const syncTime=(value:string)=>new Date(value).toLocaleString('el-GR',{timeZone:'Europe/Athens',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 type Preview = {
+  archive:{captured:string|null;next:string|null;notice:string};
   invoices: PeriodInvoice[];
   clients: BillingClient[];
   crossConflicts: number;
@@ -210,6 +212,17 @@ function InvoiceList({clientId}:{clientId:string}) {
     return ()=>controller.abort();
   },[range,version]);
 
+  // Refresh short-lived receipt tokens locally, preserving forms and the selected customer.
+  useEffect(()=>{
+    if(!data) return;
+    const update=()=>{soft.current=true;setVersion(n=>n+1)};
+    const delay=data.archive.next?Math.min(600000,Math.max(5000,Date.parse(data.archive.next)-Date.now()+1500)):60000;
+    const timer=setTimeout(update,delay);
+    const resume=()=>{if(!document.hidden) update()};
+    document.addEventListener('visibilitychange',resume);
+    return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',resume)};
+  },[data,version]);
+
   function clearClient() {
     setOpenOnly(false);
     setFollowLink(false);
@@ -312,8 +325,8 @@ function InvoiceList({clientId}:{clientId:string}) {
           </ul>
         </div>}
         <button type="button" className="button button-outline" disabled={busy}
-          title="Οι ίδιες αναγνώσεις από την ΑΑΔΕ μπορούν να χρησιμοποιηθούν για 2 λεπτά."
-          onClick={()=>setVersion(value=>value+1)}>Ανανέωση</button>
+          title="Ανανέωση από τα αποθηκευμένα παραστατικά. Έλεγχος στην ΑΑΔΕ ανά 30 λεπτά."
+          onClick={()=>{soft.current=true;setVersion(value=>value+1)}}>Ανανέωση</button>
       </div>
       {period==='custom'&&<form onSubmit={event=>{event.preventDefault();setRange(custom);}}
         style={{display:'flex',gap:12,alignItems:'flex-end',flexWrap:'wrap',marginTop:12}}>
@@ -327,9 +340,14 @@ function InvoiceList({clientId}:{clientId:string}) {
       {error&&<p role="alert">{error}</p>}
       {!expenses&&importNotice&&<p role="status">{importNotice}</p>}
       {data&&<>
+        <div className="mydata-freshness" role="status">
+          {data.archive.captured&&<span>Αποθηκευμένα στο CRM · {syncTime(data.archive.captured)}</span>}
+          {data.archive.notice&&<span>{data.archive.notice}</span>}
+          {data.archive.next&&<span>Επόμενος έλεγχος από {syncTime(data.archive.next)}</span>}
+        </div>
         {(['transmitted','received'] as const).map(source=>{
           const status = data.sources[source];
-          if (status.complete && !status.skipped && !status.identical) return null;
+          if (!status.skipped && !status.identical) return null;
           const fields = invoiceFields.filter(key=>status.fields?.[key])
             .map(key=>fieldLabels[key]+' ('+status.fields?.[key]+')');
           return <div key={source} role="status" style={{marginBlock:12}}>
@@ -373,10 +391,10 @@ function InvoiceList({clientId}:{clientId:string}) {
           {receiptsSummary.review>0&&' · Προς έλεγχο '+receiptsSummary.review+' τιμολόγια'}
         </p>}
         {filtering&&!data.balancesComplete&&<p role="status">
-          Η ανάκτηση πιστωτικών από το myDATA έμεινε ημιτελής. Πάτησε «Ανανέωση» για να εμφανιστούν τα υπόλοιπα.
+          Ο συγχρονισμός του πλήρους ιστορικού εκκρεμεί.
         </p>}
         {forReview>0&&<p role="status">Πιστωτικά για έλεγχο στην περίοδο {forReview}.</p>}
-        {filtering&&buyer&&<CityBatchReceipt key={buyer.id+range.from+range.to+version}
+        {filtering&&buyer&&<CityBatchReceipt key={buyer.id+range.from+range.to}
           invoices={eligible} onSaved={applyReceipts}/>}
         {reminder&&<CityMydataReminder key={buyer?.id} text={reminder}/>}
         {filtering&&<label style={{display:'inline-flex',gap:6,marginTop:8}}>

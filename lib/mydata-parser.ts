@@ -205,7 +205,8 @@ export function parseRequestedDoc(value: unknown): MydataPage {
   for (const raw of list(docItems(root.cancelledInvoicesDoc, 'cancelledInvoice'))) {
     const event=obj(raw);
     const original=mark(event.invoiceMark), cancellation=mark(event.cancellationMark);
-    if (original && cancellation) cancellations.push({invoice_mark:original,cancellation_mark:cancellation});
+    if (!original || !cancellation) throw new Error('INVALID_MYDATA_CANCELLATION');
+    cancellations.push({invoice_mark:original,cancellation_mark:cancellation});
   }
   const token = container(root.continuationToken);
   const pk=text(token.nextPartitionKey), rk=text(token.nextRowKey);

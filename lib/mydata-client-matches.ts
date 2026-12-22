@@ -289,7 +289,7 @@ export function customerVatOptions(clients: BillingClient[], input: string) {
 }
 
 export function matchMydataInvoices(
-  batch: MydataBatch, issuer: string, from: string, to: string,
+  batch: Pick<MydataBatch,'invoices'|'cancellations'>, issuer: string, from: string, to: string,
   clients: BillingClient[]
 ) {
   const byVat = uniqueBillingClients(clients);

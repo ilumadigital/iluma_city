@@ -895,3 +895,18 @@ html:has(dialog.city-entry[open]) { overflow:hidden }
   .city-ui .city-entry .city-financial-form :is(input,textarea,select):not([type=checkbox]){font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){.city-ui .city-entry[open]{animation:none}}
+
+.mydata-freshness {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px 18px;
+  padding:12px 0;
+  font-size: .85rem;
+}
+.mydata-freshness span:first-child { font-weight:600 }
+.mydata-freshness span:last-child { margin-inline-start:auto }
+@media (max-width:640px) {
+  .mydata-freshness { flex-direction:column;align-items:flex-start }
+  .mydata-freshness span:last-child { margin-inline-start:0 }
+}
