@@ -20,7 +20,18 @@ export function financialAction(value: unknown) {
         try{url=new URL(contract)}catch{throw new FinancialInputError('Έλεγξε τον σύνδεσμο συμφωνητικού.')}
         if(url.protocol!=='https:'||url.username||url.password)throw new FinancialInputError('Χρησιμοποίησε ασφαλή σύνδεσμο HTTPS.');
       }
-      return { action: raw.action, clientId, id, version, ...(contract?{contract}:{}),intent, ...(raw.noEmail===true?{noEmail:true}:{}),...(raw.resolution==='approve'||raw.resolution==='fallback'?{resolution:String(raw.resolution)}:{}),agreement: agreementInput(raw) };
+      let priorDeposit;
+      if (raw.priorDeposit !== undefined) {
+        const deposit = raw.priorDeposit;
+        if (intent !== 'finalize' || !deposit || typeof deposit !== 'object' || Array.isArray(deposit) ||
+            !('receivedOn' in deposit) || !('amount' in deposit))
+          throw new FinancialInputError('Η κατάθεση χρειάζεται οριστικοποίηση της συμφωνίας.');
+        priorDeposit = {
+          receivedOn: financialDate(deposit.receivedOn,'Ημερομηνία κατάθεσης',true)!,
+          amountCents: String(financialAmount(deposit.amount,'Ποσό κατάθεσης')),
+        };
+      }
+      return { action: raw.action, clientId, id, version, ...(priorDeposit?{priorDeposit}:{}), ...(contract?{contract}:{}),intent, ...(raw.noEmail===true?{noEmail:true}:{}),...(raw.resolution==='approve'||raw.resolution==='fallback'?{resolution:String(raw.resolution)}:{}),agreement: agreementInput(raw) };
     }
     case 'revise_pending': {
       if(!Array.isArray(raw.rows)||!raw.rows.length||raw.rows.length>100)throw new FinancialInputError('Έλεγξε τις δόσεις.');

@@ -4,6 +4,7 @@ import { EntryDialog } from './city-entry-dialog';
 import { useLiveVersion } from './city-live';
 import type { Customer } from './city-financial';
 import type { FinancialAgreement } from '@/lib/city-financial-types';
+import { depositCutoff } from '@/lib/city-deposit-date';
 import { centsInput } from '@/lib/city-financial-fields';
 import {
   calculatePlan,
@@ -138,6 +139,9 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
   const [step, go] = useState(1);
   const [warn, flag] = useState(false);
   const [noEmail, skip] = useState(false);
+  const [recordDeposit, setRecordDeposit] = useState(false);
+  const [depositDate, setDepositDate] = useState('');
+  const [depositAmount, setDepositAmount] = useState('');
   const [resolution, decide] = useState('');
   const [singleDue, setSingleDue] = useState(
     draft?.draft_plan.length === 1 ? draft.draft_plan[0].dueOn || '' : '',
@@ -188,7 +192,7 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
     }
   const defaultEmail = draft ? (draft.client_email ?? client?.email) : selected?.email;
   const recipient = email.trim() || defaultEmail || '';
-  const suppress = noEmail || !recipient;
+  const suppress = recordDeposit || noEmail || !recipient;
   function nextStep() {
     const form = agreementForm.current!;
     flag(true);
@@ -272,6 +276,7 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
     if (
       await save({
         ...formPayload(event.currentTarget),
+        ...(recordDeposit ? {priorDeposit:{receivedOn:depositDate,amount:depositAmount}} : {}),
         action: 'save',
         intent:
           submitter instanceof HTMLButtonElement && submitter.value === 'finalize' ? 'finalize' : 'draft',
@@ -516,20 +521,44 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
             </section>
             <section className="deal-box">
               <h3>Πρώτο αίτημα πληρωμής · {money(preview[0].amountCents, price.currency)}</h3>
-              <p>
-                {suppress
-                  ? 'Δεν θα σταλεί email με την οριστικοποίηση.'
-                  : 'Με την οριστικοποίηση το προτιμολόγιο θα μπει σε αναμονή αποστολής στο ' +
-                    recipient +
-                    '.'}
-              </p>
-              {recipient && (
+              {!draft?.settlement && (
                 <label className="deal-check">
-                  <input type="checkbox" checked={noEmail} onChange={(e) => skip(e.target.checked)} /> Χωρίς
-                  email πρώτης πληρωμής
+                  <input type="checkbox" checked={recordDeposit} onChange={e=>{
+                    setRecordDeposit(e.target.checked);
+                    setEmailPreview(null);
+                  }} />
+                  Παλιά κατάθεση (3+ ημερών)
                 </label>
               )}
-              {!recipient && <small>Για αποστολή email συμπλήρωσε τον παραλήπτη στο πρώτο βήμα.</small>}
+              {recordDeposit ? <>
+                <div className="deal-grid">
+                  <label>Ημερομηνία κατάθεσης
+                    <input type="date" value={depositDate} max={depositCutoff()} required
+                      onChange={e=>setDepositDate(e.target.value)} />
+                  </label>
+                  <label>Ποσό κατάθεσης ({price.currency})
+                    <input inputMode="decimal" value={depositAmount} required maxLength={20}
+                      placeholder={centsInput(preview[0].amountCents)} onChange={e=>setDepositAmount(e.target.value)} />
+                  </label>
+                </div>
+                <p role="status">Η κατάθεση θα καταλογιστεί στην πρώτη δόση. Τυχόν επιπλέον ποσό θα μείνει ως πιστωτικό.
+                  Το προτιμολόγιο και η απόδειξη θα αποθηκευτούν χωρίς αποστολή email.</p>
+              </> : <>
+                <p>
+                  {suppress
+                    ? 'Δεν θα σταλεί email με την οριστικοποίηση.'
+                    : 'Με την οριστικοποίηση το προτιμολόγιο θα μπει σε αναμονή αποστολής στο ' +
+                      recipient +
+                      '.'}
+                </p>
+                {recipient && (
+                  <label className="deal-check">
+                    <input type="checkbox" checked={noEmail} onChange={(e) => skip(e.target.checked)} /> Χωρίς
+                    email πρώτης πληρωμής
+                  </label>
+                )}
+                {!recipient && <small>Για αποστολή email συμπλήρωσε τον παραλήπτη στο πρώτο βήμα.</small>}
+              </>}
               <div className="city-client-actions">
                 <button
                   className="button button-outline"
@@ -542,7 +571,7 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
                 <button
                   className="button button-outline"
                   type="button"
-                  disabled={busy || previewBusy}
+                  disabled={busy || previewBusy || recordDeposit}
                   onClick={() => void previewOutput('email')}
                 >
                   Προεπισκόπηση email
@@ -589,8 +618,8 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
                 className="button button-outline"
                 type="submit"
                 value="draft"
-                hidden={!!draft?.finalized_at || !!draft?.settlement}
-                disabled={busy || previewBusy || !selected || !preview}
+                hidden={!!draft?.finalized_at || !!draft?.settlement || recordDeposit}
+                disabled={recordDeposit || busy || previewBusy || !selected || !preview}
               >
                 Αποθήκευση πρόχειρου
               </button>
@@ -602,7 +631,7 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
                   (!!draft?.settlement && !resolution) || busy || previewBusy || !selected || !preview
                 }
               >
-                {draft?.settlement
+                {recordDeposit ? 'Οριστικοποίηση και καταχώριση κατάθεσης' : draft?.settlement
                   ? fallback
                     ? 'Απόρριψη και ενεργοποίηση αρχικού πλάνου'
                     : 'Έγκριση και ενεργοποίηση πλάνου'
