@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pricing, choices, response, rich, mailFor, defaultMail } from '../lib/city-offer-options.ts';
-import { mobile, encoding, parseBulker } from '../lib/city-bulker.ts';
+import { mobile, encoding, parseBulker, parseBalance, smsMessage, bulker } from '../lib/city-bulker.ts';
 test('ΦΠΑ επί καθαρής αξίας', () => {
   assert.deepEqual(pricing([{ amount: '1000' }], '24'), { net: 100000n, vat: 24000n, total: 124000n });
   assert.equal(pricing([{ amount: '0,05' }], '10').vat, 1n);
@@ -89,7 +89,10 @@ test('GSM, Unicode, αριθμοί και τμήματα', () => {
   assert.equal(encoding('Γεια').coding, '1');
   assert.equal(mobile('00306912345678'), '306912345678');
   assert.equal(mobile('+44 7700900123'), '447700900123');
-  assert.equal(mobile('6912345678'), null);
+  assert.equal(mobile('6912345678'), '306912345678');
+  assert.equal(mobile('69 1234 5678'), '306912345678');
+  assert.equal(mobile('2101234567'), null);
+  assert.equal(mobile('+30 2101234567'), null);
 });
 test('Υποβολή, σφάλματα και αναφορές παράδοσης', () => {
   assert.equal(parseBulker('OK;42;0.0040', '42').charge, '0.0040');
@@ -103,4 +106,59 @@ test('Υποβολή, σφάλματα και αναφορές παράδοση�
     assert.match(parseBulker(s, '42').state, /Αβέβαιο/);
   for (const s of ['from is invalid.', 'Invalid IP access.', 'insufficient balance.', 'to is invalid.'])
     assert.match(parseBulker('ERROR: ' + s + ';42;0', '42').state, /Σφάλμα/);
+});
+
+test('Ένα σύντομο link, προαιρετικά κεφαλαία και ολόκληρο μήνυμα 2 ή 3 SMS', () => {
+  const short = 'https://city.iluma.gr/s/' + 'a'.repeat(22);
+  const original = 'https://city.iluma.gr/offers/' + 'a'.repeat(80);
+  for(const intro of ['Δείτε την προσφορά σας','Πληρωμή μέσω ILUMA']){
+    const result = smsMessage(intro + ' {link} ' + original, short, original);
+    assert.equal(result.parts, 1);
+    assert.equal(result.text, intro + '\n' + short);
+    assert.equal(result.problem, '');
+  }
+  for(const [length,parts] of [[23,1],[24,2],[87,2],[88,3],[98,3]]) {
+    const body = 'ά'.repeat(length);
+    const result = smsMessage(body,short,original);
+    assert.equal(result.text, body+'\n'+short);
+    assert.equal(result.parts,parts);
+    assert.equal(result.problem,'');
+    if(parts>1){
+      assert.equal(result.suggestion.parts,1);
+      assert.equal(smsMessage(result.suggestion.body,short,original).parts,1);
+    }
+  }
+  assert.equal(smsMessage('TEST',short,original,false).text,'TEST');
+  assert.ok(smsMessage('https://invalid.example/',short,original).problem);
+  assert.equal(smsMessage('€'.repeat(57),short,original).parts,2);
+  assert.equal(smsMessage('Έτοιμο 🌍',short,original).text,'Έτοιμο 🌍\n'+short);
+});
+
+test('Προφίλ, αποστολέας και παραλήπτης σε HTTPS POST χωρίς διαπιστευτήρια στο URL', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    const params = new URLSearchParams(options.body);
+    calls.push({url:new URL(url),params,method:options.method,redirect:options.redirect});
+    return new Response('OK;42;0.03');
+  });
+  const auth_key='fake-test-only';
+  const text='Τιμή 10€\nhttps://city.iluma.gr/s/example';
+  await bulker('sms',{auth_key,id:'42',from:'OTHER',pid:'1',to:'306900000000',coding:'1',text});
+  await bulker('dlr',{auth_key,id:'42'});
+  await bulker('balance',{auth_key});
+  assert.deepEqual(calls.map(c=>c.url.pathname),['/http/sms.php','/http/dlr.php','/http/balance.php']);
+  for(const c of calls){
+    assert.equal(c.url.origin,'https://api.bulker.gr');
+    assert.equal(c.url.href.includes(auth_key),false);
+    assert.equal(c.method,'POST');
+    assert.equal(c.redirect,'error');
+    assert.equal(c.params.get('auth_key'),auth_key);
+    assert.equal(c.params.get('pid'),'7168');
+  }
+  assert.equal(calls[0].params.get('from'),'ILUMA');
+  assert.equal(calls[0].params.get('text'),text);
+  assert.equal(calls[0].params.get('to'),'306900000000');
+  assert.equal(calls[1].params.get('id'),'42');
+  assert.equal(parseBalance('OK;13.25\r\n').balance,'13.25');
+  assert.equal(parseBalance('unknown').balance,null);
 });

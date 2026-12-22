@@ -1,5 +1,5 @@
 export function encoding(text: string) {
-  const extended = '€^{}\\[]~|';
+  const extended = '\f€^{}\\[]~|';
   const alphabet =
     '@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà';
   const unicode = [...text].some((c) => !alphabet.includes(c) && !extended.includes(c));
@@ -18,12 +18,82 @@ export function encoding(text: string) {
   return { coding: unicode ? '1' : '0', parts, length };
 }
 export function mobile(raw: string) {
-  const n = raw.replace(/[ ()-]/g, '').replace(/^(\+|00)/, '');
+  const value = raw.trim().replace(/[ ().-]/g, '');
+  if (/^69\d{8}$/.test(value)) return '30' + value;
+  const n = value.replace(/^(\+|00)/, '');
   return /^[1-9]\d{7,14}$/.test(n) &&
     (!n.startsWith('30') || /^3069\d{8}$/.test(n)) &&
     (/^(\+|00)/.test(raw.trim()) || n.startsWith('30'))
     ? n
     : null;
+}
+export const smsSender = 'ILUMA';
+export const bulkerProfile = '7168';
+
+const greekLetters = new Map(Array.from('ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ', (c, i) => [c, 'ABEZHIKMNOPTYX'[i]] as const));
+function compactGreek(text: string) {
+  return text.replace(/[Α-ωΆΈΉΊΌΎΏάέήίόύώϊϋΐΰ]+/gu, (word) =>
+    Array.from(
+      word.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase(),
+      (c) => greekLetters.get(c) ?? c,
+    ).join(''),
+  );
+}
+
+// Both the preview and the server count the exact final payload, including the link.
+export function smsMessage(body: string, short: string, original: string, includeLink = true) {
+  let message = body.normalize('NFC').replace(/\r\n?/g, '\n').trim();
+  for (const token of ['{link}', original, short]) if (token) message = message.replaceAll(token, '');
+  message = message.trim();
+  const invalid = /(?:https?:\/\/|www\.|\b[a-z0-9.-]+\.[a-z]{2,}\b)/i.test(message);
+  const suffix = includeLink && short ? (message ? '\n' : '') + short : '';
+  const text = message + suffix;
+  const info = encoding(text);
+  const simpler = info.parts > 1 && info.coding === '1' ? compactGreek(message) : message;
+  const alternative = encoding(simpler + suffix);
+  const problem =
+    body.trim().length > 800
+      ? 'Το κείμενο ξεπερνά το όριο των 800 χαρακτήρων.'
+      : invalid
+        ? 'Χρησιμοποίησε μόνο τον σύνδεσμο αυτής της εγγραφής.'
+        : !message
+          ? 'Γράψε ένα μήνυμα.'
+          : includeLink && !short
+            ? 'Δεν βρέθηκε ενεργός σύνδεσμος.'
+            : '';
+  return {
+    text,
+    problem,
+    ...info,
+    limit: info.parts <= 1 ? (info.coding === '1' ? 70 : 160) : info.parts * (info.coding === '1' ? 67 : 153),
+    suggestion: alternative.parts < info.parts ? { body: simpler, parts: alternative.parts } : null,
+  };
+}
+
+const errors: Record<string, string> = {
+  'insufficient balance': 'Ανεπαρκές υπόλοιπο',
+  'to is invalid': 'Άκυρος ή αποκλεισμένος αριθμός',
+  'from is invalid': 'Μη εγκεκριμένος αποστολέας ILUMA',
+  'invalid ip access': 'Η Bulker δεν επιτρέπει την IP του server',
+  'pid is invalid': 'Άκυρο προφίλ Bulker',
+  'no send sms authorization': 'Χωρίς δικαίωμα SMS',
+  'auth_key is invalid': 'Έλεγξε το κλειδί Bulker',
+  'invalid auth_key': 'Έλεγξε το κλειδί Bulker',
+  'text is invalid': 'Έλεγξε το κείμενο',
+};
+function rejection(ack: string) {
+  const match = /^ERROR:\s*(.+?)\.?$/i.exec(ack);
+  return match && errors[match[1].toLowerCase()];
+}
+export function parseBalance(body: string) {
+  const value = /^OK;(\d+(?:\.\d+)?)$/.exec(body.trim())?.[1];
+  if (value) return { balance: value, message: 'Υπόλοιπο Bulker · ' + value.replace('.', ',') };
+  return {
+    balance: null,
+    message:
+      rejection(body.trim().split(';')[0]) ||
+      'Δεν επιβεβαιώθηκε το υπόλοιπο. Έλεγξε τη σύνδεση με τη Bulker.',
+  };
 }
 export function parseBulker(body: string, id: string, dlr = false) {
   const [ack, key, value, ...rest] = body.trim().split(';');
@@ -35,15 +105,7 @@ export function parseBulker(body: string, id: string, dlr = false) {
     if (!dlr && !rest.length && /^\d+(\.\d+)?$/.test(value))
       return { state: 'Αποδοχή από πάροχο', charge: value };
   }
-  const errors: Record<string, string> = {
-    'insufficient balance.': 'Ανεπαρκές υπόλοιπο',
-    'to is invalid.': 'Άκυρος ή αποκλεισμένος αριθμός',
-    'from is invalid.': 'Μη εγκεκριμένος αποστολέας',
-    'Invalid IP access.': 'Μη επιτρεπόμενη IP',
-    'pid is invalid.': 'Άκυρο PID',
-    'No send SMS authorization.': 'Χωρίς δικαίωμα SMS',
-  };
-  const reason = ack.startsWith('ERROR: ') ? errors[ack.slice(7)] : null;
+  const reason = rejection(ack);
   return { state: !dlr && reason && (!key || key === id) ? 'Σφάλμα · ' + reason : 'Αβέβαιο αποτέλεσμα' };
 }
 export const endpoint = 'https://api.bulker.gr/http/';
@@ -54,7 +116,11 @@ export async function bulker(op: 'sms' | 'dlr' | 'balance', params: Record<strin
       redirect: 'error',
       cache: 'no-store',
       signal: AbortSignal.timeout(9000),
-      body: new URLSearchParams(params),
+      body: new URLSearchParams({
+        ...params,
+        pid: bulkerProfile,
+        ...(op === 'sms' ? { from: smsSender } : {}),
+      }),
     });
     return r.ok ? await r.text() : '';
   } catch {

@@ -6,9 +6,8 @@ import { getVerifiedCityUserId } from '@/lib/city-session';
 import { financialId, financialText, FinancialInputError } from '@/lib/city-financial-fields';
 import { encryptIntegrationCredentials, decryptIntegrationCredentials } from '@/lib/city-settings-crypto';
 import { controlState } from '@/lib/city-automation';
-import { listProposals } from '@/lib/city-proposals';
-import { verifyPaymentLink, paymentPortalConfig, readPublicRequest, linkUrl } from '@/lib/city-payment-links';
-import { bulker, mobile, encoding, parseBulker } from '@/lib/city-bulker';
+import { validateSmsLink } from '@/lib/city-sms-links';
+import { bulker, mobile, smsMessage, smsSender, bulkerProfile, parseBalance, parseBulker } from '@/lib/city-bulker';
 import { defaultMail, mailFor } from '@/lib/city-offer-options';
 const json = (data: unknown, status = 200) =>
   NextResponse.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
@@ -108,108 +107,84 @@ async function handle(req: NextRequest, write: boolean) {
       const s =
         (await db.query('SELECT * FROM city_crm.office_settings WHERE organization_id=$1', [org])).rows[0] ??
         {};
+      const managedKey = org === process.env.CITY_FINANCIAL_AUTOMATION_ORG
+        ? process.env.CITY_BULKER_AUTH_KEY?.trim() : undefined;
+      const configured = !!(managedKey || s.sms_secret);
+      // A template-only row may predate automatic Bulker provisioning.
+      const enabled = configured && (s.enabled === true || (!!managedKey && !s.sender && !s.sms_secret));
       if (!write && op === 'settings')
-        return {
-          data: {
-            sender: s.sender,
-            pid: s.pid,
-            enabled: s.enabled,
-            configured: !!s.sms_secret,
-            template: s.template ?? defaultMail,
-          },
-        };
+        return { data: {
+          sender: smsSender, pid: bulkerProfile, enabled, configured,
+          managed: !!managedKey, template: s.template ?? defaultMail,
+        } };
       if (write && op === 'settings') {
-        const sender = financialText(input.sender, 15, 'Sender ID'),
-          pid = financialText(input.pid, 20, 'PID');
-        const key = financialText(input.key, 500, 'Κλειδί');
+        const key = managedKey ? '' : financialText(input.key, 500, 'Κλειδί');
         const secret = key ? encryptIntegrationCredentials(org, 'bulker', { key }) : s.sms_secret;
-        const enabled = input.enabled === true;
-        if (
-          (enabled && (!secret || !sender || !input.https)) ||
-          (sender && !/^(?:[A-Za-z0-9 ]{1,11}|\d{1,15})$/.test(sender)) ||
-          !/^\d*$/.test(pid)
-        )
-          fail('Έλεγξε κλειδί, αποστολέα, PID και επιβεβαίωση HTTPS.');
+        const active = input.enabled === true;
+        if (active && !secret && !managedKey) fail('Πρόσθεσε πρώτα το κλειδί Bulker.');
         const template = { subject: input.subject, body: input.body };
         mailFor({ client: '', title: '', link: '' }, template);
         await db.query(
-          `INSERT INTO city_crm.office_settings(organization_id,template,sms_secret,sender,pid,enabled) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(organization_id) DO UPDATE SET template=excluded.template,sms_secret=excluded.sms_secret,sender=excluded.sender,pid=excluded.pid,enabled=excluded.enabled`,
-          [org, template, secret, sender, pid, enabled],
+          `INSERT INTO city_crm.office_settings(organization_id,template,sms_secret,sender,pid,enabled)
+           VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(organization_id) DO UPDATE SET
+           template=excluded.template,sms_secret=excluded.sms_secret,sender=excluded.sender,
+           pid=excluded.pid,enabled=excluded.enabled`,
+          [org, template, secret, smsSender, bulkerProfile, active],
         );
-        return { data: { message: 'Αποθηκεύτηκε.' } };
+        return { data: { message: 'Οι ρυθμίσεις αποθηκεύτηκαν.' } };
       }
-      const kind = input.kind === 'payment' ? 'sms-payment' : 'sms-offer';
       if (!write || !['status', 'send', 'dlr', 'balance'].includes(op)) fail('Μη έγκυρη ενέργεια.');
+      if (op !== 'balance' && !['offer','payment'].includes(input.kind)) fail('Μη έγκυρος τύπος SMS.');
+      const kind = input.kind === 'payment' ? 'sms-payment' : 'sms-offer';
       const id = op === 'balance' ? null : financialId(input.id);
-      const old = (
+      const old = id && (
         await db.query(
           'SELECT state,seq::text,charge FROM city_crm.office_events WHERE organization_id=$1 AND kind=$2 AND target=$3',
           [org, kind, id],
         )
       ).rows[0];
-      if (op === 'status') return { data: { enabled: s.enabled, event: old } };
-      if (
-        !s.enabled ||
-        !s.sms_secret ||
-        process.env.CITY_FINANCIAL_AUTOMATIONS_PAUSED === 'true' ||
-        (await controlState(db, org)).paused
-      )
-        fail('Οι αποστολές είναι ανενεργές.');
+      const retry = !!old?.state.startsWith('Σφάλμα · ');
+      const paused = process.env.CITY_FINANCIAL_AUTOMATIONS_PAUSED === 'true' || (await controlState(db,org)).paused;
+      const blocked = !configured ? 'Το κλειδί Bulker δεν έχει ρυθμιστεί.'
+        : !enabled ? 'Τα SMS είναι απενεργοποιημένα.' : paused ? 'Οι αποστολές είναι σε παύση.' : '';
+      const link = id && (op==='send' || op==='status') && (!old || retry)
+        ? await validateSmsLink(db,org,kind,id,input.link) : null;
+      if (op === 'status') return { data: { enabled: !blocked, message: blocked, event: old, short: link?.url } };
+      if (!configured) fail('Δεν υπάρχει σύνδεση με τη Bulker.');
       const auth: Record<string, string> = {
-        auth_key: String(decryptIntegrationCredentials(org, 'bulker', s.sms_secret).key),
+        auth_key: managedKey || String(decryptIntegrationCredentials(org, 'bulker', s.sms_secret).key),
       };
-      if (s.pid) auth.pid = s.pid;
       if (op === 'balance') return { job: { org, op, params: auth, seq: '' } };
-      if (op === 'dlr' && old && !['Παραδόθηκε', 'Δεν παραδόθηκε'].includes(old.state))
+      if (op === 'dlr' && old && !retry && !['Παραδόθηκε', 'Δεν παραδόθηκε'].includes(old.state))
         return { job: { org, op, params: { ...auth, id: old.seq }, seq: old.seq } };
-      if (op !== 'send' || old || !id) fail('Έχει ήδη ζητηθεί αποστολή. Έλεγξε το ιστορικό.');
+      if (op !== 'send' || !id || (old && !retry)) fail('Έχει ήδη ζητηθεί αποστολή. Έλεγξε το ιστορικό.');
+      if (blocked) fail(blocked);
+      if (!link) fail(kind==='sms-offer' ? 'Η προσφορά δεν είναι ενεργή.' : 'Ο σύνδεσμος πληρωμής δεν είναι ενεργός.');
       const to = mobile(financialText(input.to, 60, 'Κινητό', true));
-      if (!to) fail('Δώσε διεθνή αριθμό με + ή 00.');
-      const text = financialText(input.text, 800, 'SMS', true);
-      if (kind === 'sms-offer') {
-        const o = (await listProposals(db, org)).find((o) => o.id === id);
-        if (!o?.link || input.link !== o.link) fail('Μη ενεργή προσφορά.');
-      } else {
-        const config = paymentPortalConfig();
-        const nonce =
-          config && typeof input.link === 'string'
-            ? verifyPaymentLink(input.link.split('/').pop(), config)
-            : null;
-        const r = nonce ? await readPublicRequest(db, org, nonce) : null;
-        if (
-          !nonce ||
-          linkUrl(nonce, org) !== input.link ||
-          !r ||
-          r.requestId !== id ||
-          BigInt(r.paidCents) >= BigInt(r.snapshot.amountCents)
-        )
-          fail('Μη ενεργή απαίτηση.');
-      }
-      if (!text.includes(input.link)) fail('Χρειάζεται ο πλήρης σύνδεσμος.');
+      if (!to) fail('Δώσε ελληνικό κινητό ή διεθνή αριθμό με κωδικό χώρας.');
+      const include = input.includeLink !== false;
+      const body = financialText(input.text, 800, 'SMS', true);
+      const sms = smsMessage(body, link.url, input.link, include);
+      if (sms.problem) fail(sms.problem);
+      if (input.preview !== sms.text) fail('Η προεπισκόπηση άλλαξε. Άνοιξε ξανά την αποστολή.');
+      // Commit the attempt before calling Bulker. Only an explicit rejection may be retried
+      // by the user, and only from the same rejected attempt they reviewed.
       const q = await db.query(
-        "INSERT INTO city_crm.office_events(organization_id,kind,target,state) VALUES($1,$2,$3,'Αβέβαιο αποτέλεσμα') ON CONFLICT DO NOTHING RETURNING seq::text",
-        [org, kind, id],
+        `INSERT INTO city_crm.office_events AS e(organization_id,kind,target,state,detail)
+          VALUES($1,$2,$3,'Αβέβαιο αποτέλεσμα',$4)
+          ON CONFLICT (organization_id,kind,target) DO UPDATE SET seq=DEFAULT, state=excluded.state,
+            detail=excluded.detail, actor=excluded.actor, charge=NULL, created_at=now()
+          WHERE e.state LIKE 'Σφάλμα · %' AND e.seq::text=$5 RETURNING seq::text`,
+        [org, kind, id, include ? link.detail : null, retry ? input.retrySeq : null],
       );
-      if (!q.rowCount) fail('Η αποστολή έχει ήδη ζητηθεί.');
+      if (!q.rowCount) fail('Η αποστολή έχει ήδη ζητηθεί. Άνοιξε ξανά το ιστορικό.');
       const seq = q.rows[0].seq;
-      return {
-        job: {
-          org,
-          op,
-          seq,
-          params: { ...auth, id: seq, from: s.sender, to, text, coding: encoding(text).coding },
-        },
-      };
+      return { job: { org, op, seq, params: { ...auth, id: seq, to, text:sms.text, coding:sms.coding } } };
     });
     if (!result.job) return json(result.data);
     const { op: operation, org, params, seq } = result.job;
     const raw = await bulker(operation === 'send' ? 'sms' : operation, params);
-    if (operation === 'balance')
-      return json({
-        message: /^OK;\d+(\.\d+)?$/.test(raw.trim())
-          ? 'Υπόλοιπο ' + raw.trim().split(';')[1]
-          : 'Αδυναμία ελέγχου υπολοίπου.',
-      });
+    if (operation === 'balance') return json(parseBalance(raw));
     const outcome = parseBulker(raw, seq, operation === 'dlr');
     if (outcome.state !== 'Αβέβαιο αποτέλεσμα')
       await withCityTenant(user, org, 'finance', (db, org) =>

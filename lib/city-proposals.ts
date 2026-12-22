@@ -60,6 +60,18 @@ const select = `SELECT p.*,(SELECT state FROM city_crm.office_events e WHERE e.o
  c.name AS client,c.email,c.phone,p.state='open' AND p.expires_on>=(now() AT TIME ZONE 'Europe/Athens')::date AS active
  FROM city_crm.proposals p JOIN city_crm.clients c ON c.organization_id=p.organization_id AND c.id=p.client_id
  WHERE p.organization_id=$1 AND c.deleted_at IS NULL`;
+function offerUrl(id: string, c: Config) {
+  return c.origin.origin + '/offers/' + id + '.' + signature(id, c);
+}
+
+export async function activeOfferLink(db: PoolClient, id:string, c:Config) {
+  const {rowCount} = await db.query(
+    `SELECT 1 FROM city_crm.proposals p JOIN city_crm.clients cl ON cl.organization_id=p.organization_id AND cl.id=p.client_id
+     WHERE p.organization_id=$1 AND p.id=$2 AND cl.deleted_at IS NULL AND p.state='open'
+     AND p.expires_on >= (now() AT TIME ZONE 'Europe/Athens')::date`, [c.org,id]);
+  return rowCount ? offerUrl(id,c) : null;
+}
+
 export async function listProposals(db: PoolClient, org: string, clientId:string|null=null) {
   const c = paymentPortalConfig();
   const { rows } = await db.query<Proposal>(`
@@ -72,7 +84,7 @@ export async function listProposals(db: PoolClient, org: string, clientId:string
     ORDER BY x.created_at DESC,x.revision DESC`, [org,clientId]);
   return rows.map((p) => ({
     ...p,
-    link: p.active && c?.org === org ? c.origin.origin + '/offers/' + p.id + '.' + signature(p.id, c) : null,
+    link: p.active && c?.org === org ? offerUrl(p.id,c) : null,
   }));
 }
 export async function addProposal(db: PoolClient, org: string, input: Record<string, unknown>) {

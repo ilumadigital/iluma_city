@@ -1,6 +1,10 @@
 import { renderBrandedFinancialEmail } from './city-financial-email-template.ts';
 import { financialAmount, financialText, installmentPlan, FinancialInputError, vatForAmount } from './city-financial-fields.ts';
 export type Term = { title: string; body: string; required: boolean };
+// The sandboxed preview uses the same agency mark without contacting a remote image host.
+export function mailPreviewHtml(html: string) {
+  return html.replace('src="https://iluma.gr/assets/images/ilumadigitalagencyblk.png"', 'src="/iluma-agency.png"');
+}
 export const defaultMail = {
   subject: 'ILUMA · {τίτλος}',
   body: 'Καλησπέρα {πελάτης},\n\nΔείτε την προσφορά **{τίτλος}** και επιλέξτε τον τρόπο πληρωμής που σας εξυπηρετεί.',

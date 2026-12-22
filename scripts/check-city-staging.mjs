@@ -153,6 +153,17 @@ for (const [amount, expected, status] of [
 assert.equal((await getWorkspace()).receivables.find(row=>row.id===first.id).paid_cents,'0');
 assert.ok(first.payment_url,'Staging payment link was issued');
 
+// Preview must work without provider credentials and must never publish an unsent link.
+async function smsPreview(kind,id,link){
+  const result=await (await call('/api/city/office',{body:{action:'status',kind,id,link}})).json();
+  assert.equal(result.enabled,false);
+  assert.equal(new URL(result.short).origin,origin);
+  assert.match(new URL(result.short).pathname,/^\/s\/[\w-]{22}$/);
+  assert.ok(result.short.length<link.length);
+  assert.equal((await fetch(result.short,{redirect:'manual'})).status,404);
+}
+await smsPreview('payment',first.request_id,first.payment_url);
+
 
 const agreementSubject = 'Έναρξη συμφωνίας · Προτιμολόγιο ';
 const proformaMail = await expectMail(agreementSubject,'proforma.pdf',proformaPath);
@@ -365,6 +376,7 @@ if(process.env.GITHUB_ACTIONS==='true'){
    assert.equal(list.canSend,false);
    const offer=list.offers.find(row=>row.id===created.id);
    assert.equal(new URL(offer.link).origin,origin);
+   await smsPreview('offer',offer.id,offer.link);
    return offer.link;
  };
  for(const decision of ['accepted','rejected']){

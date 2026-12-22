@@ -9,7 +9,7 @@ import { statementMoney } from '@/lib/city-client-statement';
 import { centsInput } from '@/lib/city-financial-fields';
 import { Sms, MailEditor } from './city-office';
 import { offerPreview } from '@/lib/city-offer-page';
-import { pricing, mailFor, defaultMail, type Term } from '@/lib/city-offer-options';
+import { pricing, mailFor, mailPreviewHtml, defaultMail, type Term } from '@/lib/city-offer-options';
 import { receiptCents } from '@/lib/city-receipt-amounts';
 
 const path = '/api/city/proposals';
@@ -109,8 +109,10 @@ export function CityProposals({client}:{client?:Customer}) {
             ? 'Ο πάροχος δέχτηκε το email.'
             : 'Η προσφορά ενημερώθηκε.',
       );
+      return true;
     } catch (e) {
       message(e instanceof Error ? e.message : 'Αποτυχία αποθήκευσης.');
+      return false;
     } finally {
       lock(false);
     }
@@ -471,7 +473,7 @@ export function CityProposals({client}:{client?:Customer}) {
                     <iframe
                       title="Προεπισκόπηση προσφοράς"
                       sandbox=""
-                      srcDoc={previewMode === 'email' ? email.html : offerPreview(sample)}
+                      srcDoc={previewMode === 'email' ? mailPreviewHtml(email.html) : offerPreview(sample)}
                     />
                   </>
                 )}
@@ -498,11 +500,7 @@ export function CityProposals({client}:{client?:Customer}) {
             </form>
           </EntryDialog>
         )}
-        <p>
-          Η αποδοχή οριστικοποιεί τη συμφωνία και δημιουργεί κάρτα έργου. Η πρώτη πληρωμή ζητείται άμεσα, εκτός αν
-          εκκρεμεί διακανονισμός. Κάθε σύνδεσμος επιτρέπει στον κάτοχό του να απαντήσει. Κοινοποίησέ τον μόνο στον
-          παραλήπτη.
-        </p>
+        <p className="offer-hint">Κοινοποίησε τον σύνδεσμο μόνο στον παραλήπτη. Η αποδοχή δημιουργεί συμφωνία και έργο και ξεκινά την πρώτη πληρωμή, εκτός αν εκκρεμεί διακανονισμός.</p>
         {items.map((o) => (
           <details
             key={o.id}
@@ -519,14 +517,14 @@ export function CityProposals({client}:{client?:Customer}) {
               <b>{statementMoney(BigInt(o.amount_cents))}</b>
               <span className="badge">{o.state === 'open' && !o.active ? 'Έληξε' : statuses[o.state]}</span>
             </summary>
-            <p>
-              Ισχύει έως {o.expires_on.split('-').reverse().join('/')}. {o.description}
-            </p>
-            {o.items.map((i, n) => (
-              <p key={n}>
-                {i.label} · {statementMoney(BigInt(i.cents))}
-              </p>
-            ))}
+            <div className="offer-content">
+            <div className="offer-facts">
+              <div><small>Ισχύει έως</small><strong>{o.expires_on.split('-').reverse().join('/')}</strong></div>
+              <div><small>Καθαρή αξία</small><strong>{statementMoney(BigInt(o.amount_cents)-BigInt(o.vat_cents))}</strong></div>
+              <div><small>ΦΠΑ</small><strong>{statementMoney(BigInt(o.vat_cents))}</strong></div>
+            </div>
+            {o.description&&<p>{o.description}</p>}
+            {o.items.map((i,n)=><div className="offer-item" key={n}><span>{i.label}</span><b>{statementMoney(BigInt(i.cents))}</b></div>)}
             <p>{o.content?.intro}</p>
             {o.content?.sections.map((t, i) => (
               <p key={i}>
@@ -552,39 +550,25 @@ export function CityProposals({client}:{client?:Customer}) {
                 {o.acceptance.request && ' · Υποβλήθηκε αίτημα διακανονισμού'}
               </p>
             )}
-            {admin && o.link && <Sms kind="offer" id={o.id} title={o.title} link={o.link} phone={o.phone} />}
-            <p>ΦΠΑ · {statementMoney(BigInt(o.vat_cents))}</p>
+
             {o.responded_by && (
               <p>
                 Απάντηση από {o.responded_by} ·{' '}
                 {o.resolved_at && new Date(o.resolved_at).toLocaleString('el-GR', { timeZone: 'Europe/Athens' })}
               </p>
             )}
-            <div className="city-client-actions">
-              {o.agreement_removed ? <span>Η συνδεδεμένη συμφωνία διαγράφηκε.</span> : (
-                <a className="button button-outline" href={'/clients/' + o.client_id + '?view=projects'+
-                  (o.agreement_id?(o.agreement_archived?'&agreements=archive':'')+'#agreement-'+o.agreement_id:'')}>
-                  {o.agreement_id?'Προβολή συμφωνίας':'Συμφωνίες πελάτη'}
-                </a>
-              )}
-              <DeleteRecord kind="proposal" id={o.id} version={o.revision} state={o.state}
-                title={o.client+' · '+o.title+' · Έκδοση '+o.revision} disabled={busy||!!draft}
-                onDeleted={()=>{message('Η προσφορά διαγράφηκε.');load(value=>value+1)}}/>
-              {o.delivery_started && (
-                <p>
-                  {o.delivery_result === 'submitted'
-                    ? 'Το email υποβλήθηκε στον πάροχο.'
-                    : 'Εκκρεμεί επιβεβαίωση αποστολής. Έλεγξε τον πάροχο.'}
-                </p>
-              )}
+            </div>
+            <div className="offer-actions">
               {o.link && admin && o.email && !o.delivery_started && (
                 <MailEditor
                   initial={o.content?.mail ?? template}
                   offer={{ ...o, link: o.link, email: o.email }}
                   submit={submit}
-                  busy={busy || !!draft || !live}
+                  busy={busy || !!draft}
+                  available={live}
                 />
               )}
+              {admin && o.link && <Sms kind="offer" id={o.id} title={o.title} link={o.link} phone={o.phone} />}
               {o.link && (
                 <>
                   <a className="button button-outline" href={o.link} target="_blank" rel="noreferrer">
@@ -606,6 +590,21 @@ export function CityProposals({client}:{client?:Customer}) {
                 </>
               )}
               {o.active && !o.link && <p>Η πύλη δεν έχει ρυθμιστεί.</p>}
+            </div>
+              {o.delivery_started && (
+                <p>
+                  {o.delivery_result === 'submitted'
+                    ? 'Το email υποβλήθηκε στον πάροχο.'
+                    : 'Εκκρεμεί επιβεβαίωση αποστολής. Έλεγξε τον πάροχο.'}
+                </p>
+              )}
+            <div className="offer-actions secondary">
+              {o.agreement_removed ? <span>Η συνδεδεμένη συμφωνία διαγράφηκε.</span> : (
+                <a className="button button-outline" href={'/clients/' + o.client_id + '?view=projects'+
+                  (o.agreement_id?(o.agreement_archived?'&agreements=archive':'')+'#agreement-'+o.agreement_id:'')}>
+                  {o.agreement_id?'Προβολή συμφωνίας':'Συμφωνίες πελάτη'}
+                </a>
+              )}
               {o.state === 'open' && (
                 <>
                   <button
@@ -647,6 +646,9 @@ export function CityProposals({client}:{client?:Customer}) {
                   </button>
                 </>
               )}
+              <DeleteRecord kind="proposal" id={o.id} version={o.revision} state={o.state}
+                title={o.client+' · '+o.title+' · Έκδοση '+o.revision} disabled={busy||!!draft}
+                onDeleted={()=>{message('Η προσφορά διαγράφηκε.');load(value=>value+1)}}/>
             </div>
           </details>
         ))}

@@ -143,10 +143,11 @@ jobs:
           grep -Eq '^CITY_SETTINGS_ENCRYPTION_KEY=[a-fA-F0-9]{64}$' "$keyfile"
           echo 'CITY SETTINGS KEY: READY'
           REMOTE
-      - name: Provision server-only Turnstile credential
+      - name: Provision server-only Turnstile and Bulker credentials
         env:
           DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
           TURNSTILE_SECRET: ${{ secrets.CITY_TURNSTILE_SECRET }}
+          BULKER_AUTH_KEY: ${{ secrets.CITY_BULKER_AUTH_KEY }}
         run: |
           set -Eeuo pipefail
           test -n "$TURNSTILE_SECRET" || { echo 'Missing CITY_TURNSTILE_SECRET on production'; exit 1; }
@@ -154,6 +155,8 @@ jobs:
           scp "${opts[@]}" deploy/city-access.py "root@$DEPLOY_HOST:/opt/iluma-city-private/city-access.py"
           printf '%s' "$TURNSTILE_SECRET" | ssh "${opts[@]}" "root@$DEPLOY_HOST" \
             'python3 /opt/iluma-city-private/city-access.py provision'
+          printf '%s' "$BULKER_AUTH_KEY" | ssh "${opts[@]}" "root@$DEPLOY_HOST" \
+            'python3 /opt/iluma-city-private/city-access.py provision-bulker'
       - name: Release app with guarded CITY access cutover
         env:
           DEPLOY_HOST: ${{ secrets.CITY_DEPLOY_HOST }}
@@ -227,6 +230,8 @@ jobs:
               raise SystemExit('STOP: read-only myDATA connector flags missing')
           if not re.fullmatch(r'[0-9a-fA-F]{64}', env.get('CITY_SETTINGS_ENCRYPTION_KEY','')):
               raise SystemExit('STOP: root-only settings encryption key missing')
+          if not env.get('CITY_BULKER_AUTH_KEY'):
+              raise SystemExit('Missing Bulker credential for CITY')
           if env.get('BETTER_AUTH_URL','').rstrip('/') != 'https://city.iluma.gr' or not env.get('CITY_TURNSTILE_SECRET'):
               raise SystemExit('STOP: CITY Turnstile configuration is incomplete')
           if service.get('image') != 'iluma-city-app:' + os.environ['CITY_IMAGE_TAG']:
@@ -589,5 +594,19 @@ jobs:
           test "$healthy" = 1
           curl -fsS --max-time 8 http://127.0.0.1:3006/api/health >/dev/null
           python3 /opt/iluma-city-private/city-access.py release
+          # Read-only connectivity check. A provider outage must not roll back the CRM.
+          if ! docker exec -i "$app" node --input-type=module <<'BULKER'
+          try {
+            const response = await fetch('https://api.bulker.gr/http/balance.php', {
+              method: 'POST', redirect: 'error', signal: AbortSignal.timeout(9000),
+              body: new URLSearchParams({auth_key:process.env.CITY_BULKER_AUTH_KEY, pid:'7168'})
+            });
+            if (!response.ok || !/^OK;\d+(?:\.\d+)?$/.test((await response.text()).trim())) process.exit(1);
+            console.log('Bulker balance endpoint verified');
+          } catch { process.exit(1); }
+          BULKER
+          then
+            echo '::warning::Bulker balance unavailable. Check the sender account and server IP before sending.'
+          fi
           echo "CITY RELEASE SUCCESS: iluma-city-app:$tag"
           REMOTE

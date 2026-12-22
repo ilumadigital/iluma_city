@@ -40,6 +40,7 @@ export function CitySettings() {
     const params=new URLSearchParams(location.search);
     if(params.has('calendar'))setActive('integrations');
     if(params.has('push'))setActive('notifications');
+    if(params.has('office'))setActive('office');
   },[]);
   const [status,setStatus]=useState<Status|null>(null);
   const [username,setUsername]=useState('');
