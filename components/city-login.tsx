@@ -1,5 +1,4 @@
 'use client';
-import { CityLocationGate } from './city-location-gate';
 import { CityMark } from './city-symbol';
 import { useState, useRef, useEffect, type FormEvent } from 'react';
 import { authClient } from '@/lib/auth-client';
@@ -11,7 +10,11 @@ type Widget = {
 const widget = () => (window as Window & { turnstile?: Widget }).turnstile;
 const src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 
-function Challenge({ siteKey, change }: { siteKey: string; change: (s: string) => void }) {
+function Challenge({ siteKey, action, change }: {
+  siteKey: string;
+  action: 'city_entry' | 'city_login';
+  change: (s: string) => void;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const [failed, fail] = useState(false);
   const [attempt, retry] = useState(0);
@@ -41,7 +44,8 @@ function Challenge({ siteKey, change }: { siteKey: string; change: (s: string) =
       try {
         id = w.render(node, {
           sitekey: siteKey,
-          action: 'city_login',
+          action,
+          appearance: action === 'city_entry' ? 'always' : 'interaction-only',
           language: 'el',
           theme: 'auto',
           size: node.clientWidth < 300 ? 'compact' : 'flexible',
@@ -88,9 +92,9 @@ function Challenge({ siteKey, change }: { siteKey: string; change: (s: string) =
       if (id) widget()?.remove(id);
       if (!widget()) script?.remove();
     };
-  }, [siteKey, attempt, change]);
+  }, [siteKey, action, attempt, change]);
   return (
-    <div className="city-challenge">
+    <div className="city-challenge" data-action={action}>
       <div ref={host} aria-label="Έλεγχος ασφαλείας Cloudflare" />
       {failed && (
         <p role="alert">
@@ -101,6 +105,66 @@ function Challenge({ siteKey, change }: { siteKey: string; change: (s: string) =
         </p>
       )}
     </div>
+  );
+}
+
+export function CityEntry({ siteKey }: { siteKey: string | null }) {
+  const [token, setToken] = useState('');
+  const [state, setState] = useState<'checking' | 'ready' | 'failed'>('checking');
+
+  useEffect(() => {
+    if (state !== 'checking' || (siteKey && !token)) return;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    let active = true;
+    async function verify() {
+      try {
+        const response = await fetch('/api/city/login-check', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: token ? { 'x-captcha-response': token } : {},
+          redirect: 'error',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const data = await response.json();
+        if (active) setState(response.ok && data.allowed === true ? 'ready' : 'failed');
+      } catch {
+        if (active) setState('failed');
+      } finally { clearTimeout(timeout); }
+    }
+    void verify();
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [siteKey, token, state]);
+
+  return (
+    <main className="city-auth-shell" data-city-entry="">
+      <section className="city-auth-card">
+        <p className="city-auth-brand"><CityMark /></p>
+        {state === 'ready' ? <>
+          <h1>Απαιτείται σύνδεση</h1>
+          <p>Συνδέσου με τον λογαριασμό της ομάδας σου.</p>
+          {/* A full navigation lets the server verify the HttpOnly approval before returning the form. */}
+          <a className="city-auth-primary" href="/login">Κάντε κλικ για σύνδεση</a>
+        </> : <>
+          <h1>Έλεγχος ασφαλείας</h1>
+          {state === 'failed' ? <>
+            <p role="alert">Δεν ολοκληρώθηκε η επαλήθευση. Δοκίμασε ξανά.</p>
+            <button type="button" className="city-auth-primary" onClick={() => {
+              setToken('');
+              setState('checking');
+            }}>Νέα προσπάθεια</button>
+          </> : <>
+            <p role="status">{token ? 'Ολοκληρώνουμε τον έλεγχο…' : 'Το Cloudflare επαληθεύει ότι είσαι άνθρωπος.'}</p>
+            {siteKey && <Challenge action="city_entry" siteKey={siteKey} change={setToken} />}
+          </>}
+        </>}
+      </section>
+    </main>
   );
 }
 
@@ -124,7 +188,7 @@ export function CityLogin({ siteKey, validFor }: { siteKey: string | null; valid
   const [token, setToken] = useState('');
   const [revision, reset] = useState(0);
 
-  if (expired) return <CityLocationGate expired />;
+  if (expired) return <CityEntry siteKey={siteKey} />;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -138,7 +202,7 @@ export function CityLogin({ siteKey, validFor }: { siteKey: string | null; valid
         fetchOptions: { headers: siteKey ? { 'x-captcha-response': token } : {} },
       });
       if (result.error) {
-        if (result.error.code === 'CITY_LOCATION_REQUIRED') {
+        if (result.error.code === 'CITY_ENTRY_REQUIRED') {
           expire(true);
           return;
         }
@@ -196,14 +260,14 @@ export function CityLogin({ siteKey, validFor }: { siteKey: string | null; valid
               onChange={(event) => setPassword(event.target.value)}
             />
           </label>
-          {siteKey && <Challenge key={revision} siteKey={siteKey} change={setToken} />}
+          {siteKey && <Challenge action="city_login" key={revision} siteKey={siteKey} change={setToken} />}
           {message && (
             <p role="alert" className="city-auth-error">
               {message}
             </p>
           )}
           <button disabled={busy || (!!siteKey && !token)} type="submit" className="city-auth-primary">
-            {busy ? 'Σύνδεση…' : 'Συνέχεια'}
+            {busy ? 'Σύνδεση…' : siteKey && !token ? 'Έλεγχος ασφαλείας…' : 'Συνέχεια'}
           </button>
         </form>
       </section>

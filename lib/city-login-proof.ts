@@ -1,20 +1,19 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
-// Only the approval is carried between the location check and password submission.
-// No coordinates, account identifiers or IP addresses go into the cookie.
+// A short-lived, signed Turnstile entry approval. Never persist the Cloudflare token.
 export const proofLifetime = 300;
 
 export function proofCookie(origin: string) {
   const secure = origin.startsWith('https://');
   return {
-    name: secure ? '__Host-city-location' : 'city-location',
+    name: secure ? '__Host-city-entry' : 'city-entry',
     options: { httpOnly: true, secure, sameSite: 'strict' as const, path: '/' },
   };
 }
 
 function signature(origin: string, value: string, secret: string) {
   return createHmac('sha256', secret)
-    .update(['CITY:login:GR:v1', origin, value].join('\n'))
+    .update(['CITY:login:turnstile:v1', origin, value].join('\n'))
     .digest('base64url');
 }
 

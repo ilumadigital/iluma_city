@@ -27,7 +27,7 @@ test('Reject client flags, malformed grants and modified signatures', () => {
     null,
     undefined,
     '',
-    'GR',
+    'invalid',
     'true',
     valid + 'x',
     valid.replace(String(now), String(now - 1)),
@@ -36,7 +36,7 @@ test('Reject client flags, malformed grants and modified signatures', () => {
     assert.equal(proofRemaining(token, origin, secret, now), 0);
   }
   assert.deepEqual(proofCookie(origin), {
-    name: '__Host-city-location',
+    name: '__Host-city-entry',
     options: { secure: true, httpOnly: true, sameSite: 'strict', path: '/' },
   });
 });
