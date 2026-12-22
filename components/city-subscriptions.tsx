@@ -89,6 +89,7 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
     const customer=client??selected;
     if (!customer) return;
     const values=Object.fromEntries(new FormData(event.currentTarget));
+    if (values.recipientEmail===customer.email) values.recipientEmail='';
     retry.current??=crypto.randomUUID();
     if (await save({...values,action:'create',id:retry.current,clientId:customer.id,
       pausePending:values.pausePending==='on'},'Η υπηρεσία καταχωρίστηκε.')) {
@@ -127,7 +128,7 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
             <label>Domain<input name="domain" maxLength={253}/></label>
             <label>Έναρξη<input required name="startsOn" type="date" defaultValue={localDate()}/></label>
             <label>Λήξη υπηρεσίας<input name="expiresOn" type="date" required={mode==='renewals'}/></label>
-            <label>Παραλήπτης email<input name="recipientEmail" type="email" key={selected?.id} defaultValue={(client??selected)?.email??''}/></label>
+            <label>Email υπηρεσίας<input name="recipientEmail" type="email" maxLength={254} key={selected?.id} defaultValue={(client??selected)?.email??''}/></label>
             <label>Περιγραφή<textarea name="description" rows={2} maxLength={2000}/></label>
             <label>Εσωτερικές σημειώσεις<textarea name="notes" rows={2} maxLength={1000}/></label>
           </div>

@@ -105,6 +105,25 @@ try {
       {label:'Handover',basis:'percent',value:'30',activateOn:'2026-12-03'}]};
   const {readFinancialOverview}=await import('../lib/city-financial-overview.ts');
   await inContext(async db=>{
+    await db.query('SAVEPOINT contact_defaults');
+    const post=values=>applyFinancialAction(db,org,user,randomUUID(),financialAction({clientId:created,...values}));
+    const saved=await post({...form,recipientEmail:'',intent:'finalize',deliveryEmail:'once@example.test'});
+    assert.equal(saved.recipient_email,null);
+    const [first,second,third]=(await readFinancialWorkspace(db,org,created,0)).receivables;
+    await post({action:'activate',receivableId:second.id,deliveryEmail:'other@example.test'});
+    await post({action:'activate',receivableId:third.id});
+    const receipt={action:'collect',method:'cash',amount:'2',currency:'EUR',receivedOn:'2026-01-08',sendReceipt:true};
+    await post({...receipt,receivableId:first.id,deliveryEmail:'receipt@example.test'});
+    await post({...receipt,receivableId:second.id});
+    await post({...receipt,method:'bank_transfer',receivedOn:'2000-01-01',deliveryEmail:'quiet@example.test'});
+    await assert.rejects(async()=>post({...receipt,deliveryEmail:'one@example.test,two@example.test'}),/email/);
+    const queued=await db.query('SELECT recipient FROM city_crm.financial_email_queue WHERE organization_id=$1 ORDER BY recipient',[org]);
+    assert.deepEqual(queued.rows.map(row=>row.recipient),['demo@example.test','demo@example.test','once@example.test','other@example.test','receipt@example.test']);
+    assert.equal((await db.query('SELECT email FROM city_crm.clients WHERE id=$1',[created])).rows[0].email,'demo@example.test');
+    await db.query('ROLLBACK TO SAVEPOINT contact_defaults');
+  });
+  console.log('PASS client email fallback, one-time request and receipt addresses, silent old transfer');
+  await inContext(async db=>{
     await db.query('SAVEPOINT dashboard_revenue');
     const post=values=>applyFinancialAction(db,org,user,randomUUID(),financialAction({clientId:created,...values}));
     const forecast=async(days=30)=>(await readFinancialOverview(db,org,days)).forecast;

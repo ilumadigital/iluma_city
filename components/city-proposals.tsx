@@ -6,7 +6,7 @@ import { CustomerPicker, type Customer } from './city-financial';
 import { EntryDialog } from './city-entry-dialog';
 import type { Proposal } from '@/lib/city-proposals';
 import { statementMoney } from '@/lib/city-client-statement';
-import { centsInput } from '@/lib/city-financial-fields';
+import { centsInput, validMailbox } from '@/lib/city-financial-fields';
 import { Sms, MailEditor } from './city-office';
 import { offerPreview } from '@/lib/city-offer-page';
 import { pricing, mailFor, mailPreviewHtml, defaultMail, type Term } from '@/lib/city-offer-options';
@@ -166,6 +166,10 @@ export function CityProposals({client}:{client?:Customer}) {
                   message('Επίλεξε πελάτη από τα αποτελέσματα.');
                   return;
                 }
+                if (step === 0 && !validMailbox(draft.recipient.trim())) {
+                  message('Συμπλήρωσε μία έγκυρη διεύθυνση email.');
+                  return;
+                }
                 if (step === 0 && (!draft.mail.subject.trim() || !draft.mail.body.trim())) {
                   message('Συμπλήρωσε θέμα και μήνυμα.');
                   return;
@@ -229,13 +233,12 @@ export function CityProposals({client}:{client?:Customer}) {
                           />
                         </label>
                         <label>
-                          Email παραλήπτη
-                          <input readOnly value={draft.recipient} placeholder="Από την καρτέλα πελάτη" />
+                          Email προσφοράς και συμφωνίας *
+                          <input type="email" required maxLength={254} value={draft.recipient}
+                            onChange={e=>set({...draft,recipient:e.target.value})} placeholder="name@example.gr" />
                         </label>
                       </div>
-                      {draft.client_id && !draft.recipient && (
-                        <p role="alert">Πρόσθεσε email στην καρτέλα του πελάτη για την πρώτη πληρωμή.</p>
-                      )}
+                      <small>Για διαφορετικό παραλήπτη μόνο στο email προσφοράς, άλλαξέ τον κατά την αποστολή.</small>
                     </fieldset>
                     <fieldset>
                       <legend>Μόνο στο email</legend>
@@ -559,10 +562,10 @@ export function CityProposals({client}:{client?:Customer}) {
             )}
             </div>
             <div className="offer-actions">
-              {o.link && admin && o.email && !o.delivery_started && (
+              {o.link && admin && !o.delivery_started && (
                 <MailEditor
                   initial={o.content?.mail ?? template}
-                  offer={{ ...o, link: o.link, email: o.email }}
+                  offer={{ ...o, link: o.link, email: o.content?.recipient ?? o.email ?? '' }}
                   submit={submit}
                   busy={busy || !!draft}
                   available={live}
@@ -621,7 +624,7 @@ export function CityProposals({client}:{client?:Customer}) {
                         title: o.title,
                         client_id: o.client_id,
                         client: o.client,
-                        recipient: o.email ?? '',
+                        recipient: o.content?.recipient ?? o.email ?? '',
                         expires_on: o.expires_on,
                         description: o.description,
                         rate: o.content?.rate ?? '',

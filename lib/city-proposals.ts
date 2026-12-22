@@ -7,7 +7,7 @@ import {
   financialText,
   financialAmount,
   financialDate,
-  financialId,
+  financialEmail, financialId,
   centsInput,
 } from './city-financial-fields';
 import { financialAction } from './city-financial-actions';
@@ -24,7 +24,7 @@ export type Proposal = {
   agreement_archived?: boolean;
   agreement_id: string | null;
   phone: string | null;
-  content: { mail?:{subject:string;body:string};rate: string; intro: string; sections: Term[] } | null;
+  content: { recipient?:string; mail?:{subject:string;body:string};rate: string; intro: string; sections: Term[] } | null;
   acceptance: ReturnType<typeof response> | null;
   delivery_started: string | null;
   delivery_result: string | null;
@@ -93,15 +93,18 @@ export async function addProposal(db: PoolClient, org: string, input: Record<str
   const description = financialText(input.description, 900, 'Όροι');
   const expires = financialDate(input.expires_on, 'Λήξη', true);
   const mail=input.mail as Record<string,unknown>|undefined;
-  if(mail){
-    const contact=(await db.query('SELECT email FROM city_crm.clients WHERE organization_id=$1 AND id=$2',[org,client])).rows[0];
-    if(!contact?.email||!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(contact.email))
-      throw new CityAccessError(400,'Συμπλήρωσε έγκυρο email στην καρτέλα του πελάτη για την πρώτη δόση.');
+  let recipient: string | undefined;
+  if (mail) {
+    const contact=(await db.query('SELECT email FROM city_crm.clients WHERE organization_id=$1 AND id=$2 AND deleted_at IS NULL',[org,client])).rows[0];
+    const chosen=financialEmail(input.recipient ?? contact?.email,true);
+    // Keep the live client default unless a specific recipient was chosen for this offer.
+    if (chosen && chosen!==contact?.email) recipient=chosen;
   }
   const content =
     input.rate === undefined
       ? null
       : {
+          ...(recipient?{recipient}:{}),
           mail:mail?{subject:financialText(mail.subject,180,'Θέμα email',true),body:financialText(mail.body,2500,'Μήνυμα',true)}:undefined,
           rate: financialText(input.rate, 8, 'ΦΠΑ', true),
           intro: financialText(input.intro, 1200, 'Εισαγωγή'),
@@ -196,7 +199,7 @@ export async function respondProposal(
         category: 'Προσφορά',
         agreedOn:today,startsOn:today,
         offerReference: offer.series + ' / ' + offer.revision,
-        recipientEmail: offer.email || '',
+        recipientEmail: offer.content?.recipient ?? '',
         description: option + '\n' + offer.description,
         amount: centsInput(offer.amount_cents),
         currency: 'EUR',

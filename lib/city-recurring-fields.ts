@@ -1,4 +1,4 @@
-import { centsInput, financialAmount, financialCurrency, financialDate, financialId, financialText, FinancialInputError } from './city-financial-fields.ts';
+import { centsInput, financialEmail, financialAmount, financialCurrency, financialDate, financialId, financialText, FinancialInputError } from './city-financial-fields.ts';
 
 export function advanceBillingDate(date:string,months:number,anchor:number) {
   const [year,month]=date.split('-').map(Number);
@@ -48,8 +48,7 @@ export function subscriptionInput(raw:Record<string,unknown>) {
   if (vat>total) throw new FinancialInputError('Ο ΦΠΑ υπερβαίνει το πληρωτέο ποσό.');
   const breakdown=kind==='recurring'&&raw.campaign==='on'?campaignBreakdown(raw,total,vat):'';
   const details=financialText(raw.description,2000,'Περιγραφή');
-  const recipientEmail=financialText(raw.recipientEmail,254,'Email παραλήπτη');
-  if (recipientEmail&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(recipientEmail)) throw new FinancialInputError('Έλεγξε το email.');
+  const recipientEmail=financialEmail(raw.recipientEmail);
   return {
     id:financialId(raw.id),clientId:financialId(raw.clientId),kind,
     title:financialText(raw.title,125,'Υπηρεσία',true),category:financialText(raw.category,100,'Κατηγορία'),

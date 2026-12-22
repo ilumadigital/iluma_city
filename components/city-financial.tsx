@@ -74,6 +74,7 @@ function ReceiptForm({action,client,view,save,close,busy}:{
 }) {
   const [receivedOn,setReceivedOn]=useState(localDate);
   const [method,setMethod]=useState('bank_transfer');
+  const [sendReceipt,setSendReceipt]=useState(false);
   const oldDeposit=method==='bank_transfer'&&isOldDeposit(receivedOn);
   const labels = {collect:'Καταχώριση είσπραξης',allocate:'Κατανομή πιστωτικού',reverse:'Αντιλογισμός είσπραξης'};
   async function submit(event:FormEvent<HTMLFormElement>) {
@@ -98,7 +99,14 @@ function ReceiptForm({action,client,view,save,close,busy}:{
         <label>Σημειώσεις<textarea name="notes" maxLength={1000}/></label>
         {action.agreement?.draft_plan[0]?.receivedOn?<p role="status">Παλιά συμφωνία. Η απόδειξη θα αποθηκευτεί χωρίς αποστολή email.</p>:
           oldDeposit?<p role="status">Παλιά κατάθεση (3+ ημερών). Η απόδειξη θα αποθηκευτεί χωρίς να σταλεί email στον πελάτη.</p>:
-          <label className="city-financial-check"><input name="sendReceipt" type="checkbox"/> Αποστολή απόδειξης με email</label>}
+          <>
+            <label className="city-financial-check"><input name="sendReceipt" type="checkbox" checked={sendReceipt}
+              onChange={event=>setSendReceipt(event.target.checked)}/> Αποστολή απόδειξης με email</label>
+            {sendReceipt&&<label>Email για αυτή την απόδειξη
+              <input name="deliveryEmail" type="email" required maxLength={254}
+                defaultValue={action.agreement?.recipient_email??action.agreement?.client_email??client.email??''}/>
+            </label>}
+          </>}
       </>:action.kind==='allocate'?<>
         <p>Διαθέσιμο πιστωτικό {euro(String(credit(action.payment)),action.payment.currency)}</p>
         <label>Δόση<select name="receivableId" defaultValue="" required>
@@ -358,8 +366,18 @@ export function CityFinancial({client}:{client?:Customer}) {
                 title={'Αποστολή στο '+data.testPaymentLinkRecipient}
                 onClick={()=>void save({documentId:row.document_id},true)}>Επαναποστολή δοκιμαστικού link</button>}
               {!historical&&!row.request_id&&row.paid_cents==='0'&&<button type="button" className="button button-outline" disabled={busy} onClick={()=>editPending(row.id)}>Ορισμός ημερομηνίας / Επεξεργασία</button>}
-              {!historical&&!row.request_id&&remaining(row)>BigInt(0)&&<button type="button" className="button button-outline" disabled={busy}
-                onClick={()=>{if(confirm('Να σταλεί αίτημα για '+row.label+' · '+euro(String(remaining(row)),agreement.currency)+';'))void save({action:'activate',clientId:agreement.client_id,receivableId:row.id})}}>Αποστολή πληρωμής τώρα</button>}
+              {!historical&&!row.request_id&&remaining(row)>BigInt(0)&&<form onSubmit={event=>{
+                event.preventDefault();
+                const deliveryEmail=String(new FormData(event.currentTarget).get('deliveryEmail')).trim();
+                if(confirm('Να σταλεί αίτημα για '+row.label+' · '+euro(String(remaining(row)),agreement.currency)+' στο '+deliveryEmail+';'))
+                  void save({action:'activate',clientId:agreement.client_id,receivableId:row.id,deliveryEmail});
+              }}>
+                <label>Email για αυτή τη δόση
+                  <input type="email" name="deliveryEmail" maxLength={254} required
+                    defaultValue={agreement.recipient_email??agreement.client_email??client.email??''}/>
+                </label>
+                <button type="submit" className="button button-outline" disabled={busy}>Αποστολή πληρωμής τώρα</button>
+              </form>}
               {!historical&&!row.request_id&&remaining(row)>BigInt(0)&&<button type="button" className="button button-outline" disabled={busy} onClick={()=>void save({action:'activate',noEmail:true,clientId:agreement.client_id,receivableId:row.id})}>Ενεργοποίηση χωρίς email · SMS χωριστά</button>}
               {remaining(row)>BigInt(0)&&<button className="button button-outline" type="button" disabled={busy}
                 onClick={()=>editReceipt({kind:'collect',target:row,agreement})}>Είσπραξη</button>}

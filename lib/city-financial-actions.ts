@@ -1,5 +1,5 @@
 import {
-  agreementInput, FinancialInputError, financialAmount, financialCurrency, financialDate,
+  agreementInput, financialEmail, FinancialInputError, financialAmount, financialCurrency, financialDate,
   financialId, financialText, financialVersion
 } from './city-financial-fields';
 
@@ -8,6 +8,7 @@ export function financialAction(value: unknown) {
     throw new FinancialInputError('Μη έγκυρα στοιχεία.');
   const raw = value as Record<string, unknown>;
   const clientId = financialId(raw.clientId);
+  const destination = () => raw.deliveryEmail===undefined ? {} : {deliveryEmail:financialEmail(raw.deliveryEmail,true)!};
   switch (raw.action) {
     case 'save': {
       const id = raw.id ? financialId(raw.id) : null;
@@ -31,7 +32,7 @@ export function financialAction(value: unknown) {
           amountCents: String(financialAmount(deposit.amount,'Ποσό κατάθεσης')),
         };
       }
-      return { action: raw.action, clientId, id, version, ...(priorDeposit?{priorDeposit}:{}), ...(contract?{contract}:{}),intent, ...(raw.noEmail===true?{noEmail:true}:{}),...(raw.resolution==='approve'||raw.resolution==='fallback'?{resolution:String(raw.resolution)}:{}),agreement: agreementInput(raw) };
+      return { action: raw.action, clientId, id, version, ...destination(), ...(priorDeposit?{priorDeposit}:{}), ...(contract?{contract}:{}),intent, ...(raw.noEmail===true?{noEmail:true}:{}),...(raw.resolution==='approve'||raw.resolution==='fallback'?{resolution:String(raw.resolution)}:{}),agreement: agreementInput(raw) };
     }
     case 'revise_pending': {
       if(!Array.isArray(raw.rows)||!raw.rows.length||raw.rows.length>100)throw new FinancialInputError('Έλεγξε τις δόσεις.');
@@ -41,7 +42,7 @@ export function financialAction(value: unknown) {
           description:financialText(row?.description,1000,'Περιγραφή')}))};
     }
     case 'activate':
-      return { action: raw.action, clientId,...(raw.noEmail===true?{noEmail:true}:{}), receivableId: financialId(raw.receivableId) };
+      return { action: raw.action, clientId,...destination(),...(raw.noEmail===true?{noEmail:true}:{}), receivableId: financialId(raw.receivableId) };
     case 'change_link': {
       if (raw.intent!=='revoke'&&raw.intent!=='renew') throw new FinancialInputError('Μη έγκυρη ενέργεια συνδέσμου.');
       const days = raw.days??60;
@@ -54,7 +55,7 @@ export function financialAction(value: unknown) {
       if (method !== 'bank_transfer' && method !== 'cash' && method !== 'other')
         throw new FinancialInputError('Επίλεξε τρόπο είσπραξης.');
       return {
-        action: raw.action, clientId, method,
+        action: raw.action, clientId, method, ...destination(),
         currency: financialCurrency(raw.currency),
         amountCents: String(financialAmount(raw.amount, 'Είσπραξη')),
         receivedOn: financialDate(raw.receivedOn, 'Είσπραξη', true)!,

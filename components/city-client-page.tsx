@@ -2,7 +2,8 @@
 import {useLiveVersion} from './city-live';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { mobile } from '@/lib/city-bulker';
 import { CityFinancial } from './city-financial';
 import { CityProposals } from './city-proposals';
 import { CitySubscriptions } from './city-subscriptions';
@@ -13,8 +14,11 @@ import { buildClientStatement, statementAmount, statementMoney, statementPageSiz
 import { isBillableInvoice } from '@/lib/mydata-client-matches';
 import type { VatLookupResult } from '@/lib/city-vat-fields';
 
+type ContactValues={email:string|null;phone:string|null;version:number};
 type ClientProfile = {
+  canEditContacts:boolean;
   client:{
+    id:string;version:number;
     name:string;trade_name:string|null;email:string|null;phone:string|null;city:string|null;notes:string|null;backstage_reference:string|null;
     vat_country:string|null;vat_number:string|null;billing_address:string|null;timologio_customer_code:string|null;
     registry_source:string|null;registry_data:VatLookupResult|null;
@@ -41,7 +45,63 @@ async function readJson<T>(url:string,signal:AbortSignal):Promise<T> {
   return data as T;
 }
 
-function Identity({profile}:{profile:ClientProfile}) {
+function ClientContacts({profile,onSaved}:{profile:ClientProfile;onSaved:(values:ContactValues)=>void}) {
+  const {client,canEditContacts}=profile;
+  const [draft,setDraft]=useState<{email:string;phone:string;version:number}|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const [notice,setNotice]=useState('');
+  const current=draft??{email:client.email??'',phone:client.phone??'',version:client.version};
+  const changed=(current.email.trim()||null)!==client.email || (current.phone.trim()||null)!==client.phone;
+  const stale=draft && draft.version!==client.version;
+  function edit(field:'email'|'phone',value:string){
+    setDraft({...current,[field]:value});
+    setError('');setNotice('');
+  }
+  async function submit(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if (busy||!canEditContacts||!changed||stale) return;
+    setBusy(true);setError('');setNotice('');
+    try {
+      const response=await fetch('/api/city/clients/'+client.id,{
+        method:'PATCH',credentials:'same-origin',
+        headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},
+        body:JSON.stringify(current)
+      });
+      const result=await response.json();
+      if (!response.ok) throw new Error(response.status===409?'Η καρτέλα άλλαξε. Άνοιξε ξανά τα στοιχεία πριν αποθηκεύσεις.':result.error);
+      onSaved(result.client);
+      setDraft(null);
+      setNotice('Τα στοιχεία επικοινωνίας αποθηκεύτηκαν.');
+    } catch (e) {
+      setError(e instanceof Error?e.message:'Η αποθήκευση απέτυχε.');
+    } finally {setBusy(false)}
+  }
+  return <form className="client-contacts" onSubmit={submit} aria-label="Στοιχεία επικοινωνίας">
+    <h3>Στοιχεία επικοινωνίας</h3>
+    <p>Οι αποστολές ξεκινούν με αυτά τα στοιχεία. Μπορείς να αλλάξεις τον παραλήπτη πριν στείλεις.</p>
+    <div className="contact-fields">
+      <label>Email
+        <input type="email" autoComplete="off" maxLength={254} value={current.email}
+          placeholder="name@example.gr" readOnly={!canEditContacts||busy} onChange={e=>edit('email',e.target.value)}/>
+      </label>
+      <label>Τηλέφωνο / Κινητό SMS
+        <input type="tel" autoComplete="off" maxLength={60} value={current.phone}
+          placeholder="69XXXXXXXX ή +30…" readOnly={!canEditContacts||busy} onChange={e=>edit('phone',e.target.value)}/>
+      </label>
+    </div>
+    {current.phone.trim()&&!mobile(current.phone)&&<small>Για SMS χρειάζεται κινητό. Μπορείς να το συμπληρώσεις και κατά την αποστολή.</small>}
+    {canEditContacts&&<div className="city-client-actions">
+      <button className="button button-green" disabled={busy||!changed||!!stale}>{busy?'Αποθήκευση…':'Αποθήκευση στοιχείων'}</button>
+      {draft&&<button className="button button-outline" disabled={busy} type="button"
+        onClick={()=>{setDraft(null);setError('')}}>{stale?'Φόρτωση νέων στοιχείων':'Ακύρωση'}</button>}
+      {notice&&<span role="status">{notice}</span>}
+    </div>}
+    {(stale||error)&&<p role="alert">{stale?'Η καρτέλα άλλαξε από άλλη συσκευή. Φόρτωσε τα νέα στοιχεία πριν συνεχίσεις.':error}</p>}
+  </form>;
+}
+
+function Identity({profile,onSaved}:{profile:ClientProfile;onSaved:(values:ContactValues)=>void}) {
   const {client,leads}=profile;
   const fields=[
     ['Διακριτικός τίτλος',client.trade_name],
@@ -49,10 +109,11 @@ function Identity({profile}:{profile:ClientProfile}) {
     ['Πηγή ΑΦΜ',client.registry_source==='manual'?'Χειροκίνητη καταχώριση':null],
     ['Κωδικός timologio',client.timologio_customer_code],
     ['Διεύθυνση τιμολόγησης',client.billing_address],['Πόλη',client.city],
-    ['Email',client.email],['Τηλέφωνο',client.phone],['BackStage',client.backstage_reference],
+    ['BackStage',client.backstage_reference],
     ['Συνδεδεμένα leads',leads.map(lead=>lead.company_name).join(', ')],['Σημειώσεις',client.notes]
   ];
   return <>
+    <ClientContacts profile={profile} onSaved={onSaved}/>
     <dl className="registry-grid">{fields.filter(([,value])=>value).map(([label,value])=><div key={label} style={{marginBottom:10}}>
       <dt><strong>{label}</strong></dt><dd style={{margin:0,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{value}</dd>
     </div>)}</dl>
@@ -161,7 +222,7 @@ export function CityClientPage({id,initialView}:{id:string;initialView?:string})
       try {
         const profile=await readJson<ClientProfile>(base,signal);
         if (signal.aborted) return;
-        setProfile(profile);
+        setProfile(prev=>prev && prev.client.version>profile.client.version?{...profile,client:prev.client}:profile);
         if (!profile.financeAvailable) return;
         try {
           const statement=await readJson<ClientStatement>(base+'/statement',signal);
@@ -215,7 +276,8 @@ export function CityClientPage({id,initialView}:{id:string;initialView?:string})
                 client={{id,name:profile.client.name,email:profile.client.email}}/>
             :tab==='cityDocuments'&&profile.agreementsAvailable
               ?<CityClientFinancialHistory id={id} key={tab} view="documents"/>
-            :(!profile.financeAvailable||tab==='details')?<Identity profile={profile}/>:<>
+            :(!profile.financeAvailable||tab==='details')?<Identity profile={profile} onSaved={({email,phone,version})=>
+                setProfile(old=>old&&old.client.version<=version?{...old,client:{...old.client,email,phone,version}}:old)}/>:<>
             {financeError&&<p role="alert">{financeError}</p>}
             {data?.notice&&<p role="status">{data.notice}</p>}
             {(financeError||data?.notice)&&<button type="button" className="button button-outline"

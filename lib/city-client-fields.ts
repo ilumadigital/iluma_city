@@ -1,4 +1,5 @@
 import 'server-only';
+import { validMailbox } from '@/lib/city-financial-fields';
 import {splitIdentity} from './city-identity';
 import { CityAccessError } from '@/lib/city-tenant';
 
@@ -32,8 +33,8 @@ export function validateClientDetails(body: Record<string, unknown>, allowVersio
   }
 
   const email = optional('email',254);
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
-    throw new CityAccessError(400, 'Invalid client email');
+  if (email && !validMailbox(email))
+    throw new CityAccessError(400, 'Συμπλήρωσε μία έγκυρη διεύθυνση email.');
 
   const {name,title}=splitIdentity(body.name);
   return {
@@ -45,6 +46,18 @@ export function validateClientDetails(body: Record<string, unknown>, allowVersio
     notes: optional('notes',2000),
     backstage_reference: optional('backstage_reference',180)
   };
+}
+
+export function clientContacts(body: Record<string,unknown>) {
+  if (Object.keys(body).some(k=>!['version','email','phone'].includes(k)) ||
+      typeof body.email!=='string' || typeof body.phone!=='string' || /[\r\n]/.test(body.email+body.phone))
+    throw new CityAccessError(400,'Έλεγξε τα στοιχεία επικοινωνίας.');
+  const email=body.email.trim() || null;
+  const phone=body.phone.trim() || null;
+  if (email && !validMailbox(email)) throw new CityAccessError(400,'Συμπλήρωσε μία έγκυρη διεύθυνση email.');
+  if (phone && (phone.length>60 || !/^\+?[\d ().-]+$/.test(phone) || !/\d/.test(phone)))
+    throw new CityAccessError(400,'Έλεγξε τον αριθμό τηλεφώνου.');
+  return {email,phone};
 }
 
 export function clientChangeKey(key: string | null): string {

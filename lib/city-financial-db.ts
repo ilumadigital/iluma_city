@@ -260,7 +260,7 @@ export async function previewAgreementProforma(db:PoolClient,org:string,user:str
   return {document,recipient:input.recipientEmail??identity.clientEmail};
 }
 
-async function issueRequest(context: Context, receivableId: string,noEmail=false) {
+async function issueRequest(context: Context, receivableId: string,noEmail=false,deliveryEmail?:string) {
   const {db,org,clientId} = context;
   const receivable = await getReceivable(context,receivableId);
   const { rows: [request] } = await db.query<{ id: string }>(`
@@ -271,7 +271,7 @@ async function issueRequest(context: Context, receivableId: string,noEmail=false
   const amount = BigInt(receivable.amount_cents);
   const vat = proportionateVat(BigInt(details.totalCents!),BigInt(details.vatCents!),BigInt(details.priorCents),amount);
   const {clientName,clientDetails,projectTitle,itemLabel,itemDescription,dueOn} = details;
-  await createDocument(db,org,clientId,'proforma',request.id,noEmail?null:details.recipientEmail??details.clientEmail,{
+  await createDocument(db,org,clientId,'proforma',request.id,noEmail?null:deliveryEmail??details.recipientEmail??details.clientEmail,{
     clientName,clientDetails,customerEmail:details.clientEmail,projectTitle,itemLabel,itemDescription,dueOn,receivedOn:null,
     method:null,transactionReference:null,currency:receivable.currency as DocumentFields['currency'],
     amountCents:String(amount),netCents:String(amount-vat),vatCents:String(vat)
@@ -361,7 +361,7 @@ async function saveAgreement(context: Context, action: Extract<FinancialAction, 
         });
       }
     } else {
-      requestId = await issueRequest(context,installments[0].id,Boolean(deposit) || action.noEmail);
+      requestId = await issueRequest(context,installments[0].id,Boolean(deposit) || action.noEmail, action.deliveryEmail);
     }
     if (deposit) {
       // Both entries commit together. The outer idempotency key protects the entire operation.
@@ -418,7 +418,7 @@ async function collect(context: Context, action: Extract<FinancialAction,{action
   // Decide at entry time, independently of any checkbox or subsequent mail retry.
   const oldDeposit = action.method==='bank_transfer' && isOldDeposit(action.receivedOn);
   const documentId = await createDocument(db,org,clientId,'collection_receipt',payment.id,
-    action.sendReceipt && !oldDeposit && !target?.historical ? details.recipientEmail??details.clientEmail : null,{
+    action.sendReceipt && !oldDeposit && !target?.historical ? action.deliveryEmail??details.recipientEmail??details.clientEmail : null,{
       clientName,clientDetails,customerEmail:details.clientEmail,relatedProforma:related?.number,
       remainingCents:remaining,projectTitle,itemLabel,itemDescription,dueOn:null,
       receivedOn:action.receivedOn,method:action.method,transactionReference:action.reference,
@@ -513,11 +513,11 @@ async function activate(context: Context, action: Extract<FinancialAction,{actio
   if (row.historical) throw new CityAccessError(409,'Η παλιά συμφωνία δεν επιτρέπει αιτήματα πληρωμής.');
   if (BigInt(row.paid_cents)>=BigInt(row.amount_cents) && !row.request_id)
     throw new CityAccessError(409,'Η δόση έχει εξοφληθεί.');
-  if(!row.request_id&&!action.noEmail){
+  if(!row.request_id&&!action.noEmail&&!action.deliveryEmail){
     const details=await documentContext(context,row.id);
     if(!(details.recipientEmail||details.clientEmail))throw new CityAccessError(409,'Συμπλήρωσε email στην καρτέλα του πελάτη.');
   }
-  const requestId = row.request_id ?? await issueRequest(context,row.id,action.noEmail);
+  const requestId = row.request_id ?? await issueRequest(context,row.id,action.noEmail,action.deliveryEmail);
   return {agreementId:row.agreement_id,before:row,after:{receivableId:row.id,requestId}};
 }
 
