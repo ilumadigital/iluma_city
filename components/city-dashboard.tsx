@@ -29,10 +29,11 @@ export function CityDashboard({data}:{data:FinancialOverview}){
  const next=data.upcoming.slice(0,4);
  return <div className="city-dash grid">
   {currencies.length>1&&<div className="city-switch flex flex-wrap" role="group" aria-label="Νόμισμα">{currencies.map(c=><button key={c} aria-pressed={currency===c} onClick={()=>setChosen(c)}>{c}</button>)}</div>}
-  <div className="city-kpis grid grid-cols-3 gap-4">
+  <div className="city-kpis grid gap-4">
    {metric('Ανοικτές απαιτήσεις',totals?.open_cents,'Ενεργό υπόλοιπο','wallet')}
    {metric('Εισπράξεις μήνα',current?.month_cents,'Σήμερα '+money(current?.today_cents),'circle-check')}
    {metric('Εκπρόθεσμα',forecast?.overdue_cents,'Έως '+date(data.today),'clock')}
+   {metric('Revenue',forecast?.undated_project_cents,'Δόσεις έργων χωρίς ημερομηνία','arrow-up-right')}
   </div>
   <div className="city-panels grid gap-4">
    <section className="panel city-trend">

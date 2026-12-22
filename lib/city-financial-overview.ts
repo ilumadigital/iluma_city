@@ -13,6 +13,7 @@ type Upcoming = {
 };
 type Forecast = {
   currency:FinancialCurrency; active_cents:string; planned_cents:string; overdue_cents:string; undated_cents:string;
+  undated_project_cents:string;
 };
 type Collections = {
   currency:FinancialCurrency; today_cents:string; month_cents:string; previous_cents:string; unlinked_cents:string|null;
@@ -118,7 +119,9 @@ export async function readFinancialOverview(db:PoolClient,org:string,days:number
         COALESCE(sum(balance) FILTER (WHERE kind='issued' AND due_on BETWEEN today AND forecast_end),0)::text AS active_cents,
         COALESCE(sum(balance) FILTER (WHERE kind<>'issued' AND due_on BETWEEN today AND forecast_end),0)::text AS planned_cents,
         COALESCE(sum(balance) FILTER (WHERE due_on<today),0)::text AS overdue_cents,
-        COALESCE(sum(balance) FILTER (WHERE due_on IS NULL),0)::text AS undated_cents
+        COALESCE(sum(balance) FILTER (WHERE due_on IS NULL),0)::text AS undated_cents,
+        -- Only unissued project installments. Issued balances, renewals and projected cycles have separate kinds.
+        COALESCE(sum(balance) FILTER (WHERE kind='planned' AND due_on IS NULL),0)::text AS undated_project_cents
       FROM (
         SELECT currency,kind,due_on,balance FROM ledger
         UNION ALL SELECT currency,'projection',due_on,balance FROM projected_cycles

@@ -142,7 +142,10 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
       assert.ok(await evaluate("document.querySelector('.offer-details dt').getBoundingClientRect().right<=document.querySelector('.offer-details dd').getBoundingClientRect().left"));
     }
     if(name==='home'){
-      assert.equal(result[2],3);
+      assert.equal(result[2],4);
+      assert.equal(await evaluate("document.querySelector('.city-kpis .city-kpi:last-child span').textContent"),'Revenue');
+      const columns=await evaluate("new Set([...document.querySelectorAll('.city-kpis .city-kpi')].map(e=>e.offsetLeft)).size");
+      assert.equal(columns,width<=850?2:4,'Dashboard columns at '+width+'px');
       assert.ok(await evaluate("((d)=>d.scrollWidth<=d.clientWidth+1)(document.querySelector('.city-alert-panel'))"));
     }
    }
