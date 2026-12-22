@@ -60,7 +60,24 @@ export function appointment(input: Record<string, unknown>, org: string, company
   };
 }
 
-export async function book(event: ReturnType<typeof appointment>, credentials: Record<string, unknown>) {
+export function contactEvent(
+  org: string,
+  contact: { id: string; lead_id: string; company_name: string; service: string; contact_on: string },
+) {
+  const id = createHash('sha256')
+    .update(['contact', org, contact.lead_id, contact.id].join(':'))
+    .digest('hex');
+  return {
+    id,
+    summary: 'ΕΠΙΚΟΙΝΩΝΙΑ - ' + contact.company_name + ' - ' + contact.service,
+    start: { date: contact.contact_on },
+    end: {
+      date: DateTime.fromISO(contact.contact_on, { zone: 'Europe/Athens' }).plus({ days: 1 }).toISODate()!,
+    },
+  };
+}
+
+async function calendarAccess(credentials: Record<string, unknown>) {
   const { access_token } = await exchange({
     grant_type: 'refresh_token',
     client_id: String(credentials.client_id),
@@ -69,7 +86,53 @@ export async function book(event: ReturnType<typeof appointment>, credentials: R
   });
   const base = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(mailbox) + '/events';
   const headers = { Authorization: 'Bearer ' + access_token, 'Content-Type': 'application/json' };
-  const send = event.attendees ? 'all' : 'none';
+  return { base, headers };
+}
+
+export async function cancelContact(
+  event: ReturnType<typeof contactEvent>,
+  credentials: Record<string, unknown>,
+) {
+  const { base, headers } = await calendarAccess(credentials);
+  const response = await fetch(base + '/' + event.id + '?sendUpdates=none', {
+    method: 'DELETE',
+    headers,
+    signal: AbortSignal.timeout(12000),
+    redirect: 'error',
+    cache: 'no-store',
+  });
+  if (!response.ok && ![404, 410].includes(response.status)) throw Error('Calendar cancellation failed');
+}
+
+type CalendarEvent = ReturnType<typeof appointment> | ReturnType<typeof contactEvent>;
+type GoogleEvent = {
+  start?: { date?: string; dateTime?: string };
+  end?: { date?: string; dateTime?: string };
+  summary?: string;
+  location?: string;
+  attendees?: { email?: string }[];
+};
+function sameEvent(event: CalendarEvent, data: GoogleEvent) {
+  if ('date' in event.start && 'date' in event.end)
+    return (
+      data.start?.date === event.start.date &&
+      data.end?.date === event.end.date &&
+      data.summary === event.summary
+    );
+  return (
+    'dateTime' in event.start &&
+    'dateTime' in event.end &&
+    Date.parse(data.start?.dateTime || '') === Date.parse(event.start.dateTime!) &&
+    Date.parse(data.end?.dateTime || '') === Date.parse(event.end.dateTime!) &&
+    (data.location || '') === ('location' in event ? event.location : '') &&
+    (data.attendees?.[0]?.email || '').toLowerCase() ===
+      (('attendees' in event && event.attendees?.[0]?.email) || '').toLowerCase()
+  );
+}
+
+export async function book(event: CalendarEvent, credentials: Record<string, unknown>) {
+  const { base, headers } = await calendarAccess(credentials);
+  const send = 'attendees' in event && event.attendees ? 'all' : 'none';
   const call = (url: string, create = false) =>
     fetch(url, {
       method: create ? 'POST' : 'GET',
@@ -88,14 +151,7 @@ export async function book(event: ReturnType<typeof appointment>, credentials: R
       'Η Google δεν επιβεβαίωσε το ραντεβού. Έλεγξε το Calendar πριν επαναλάβεις.',
     );
   let data = await response.json();
-  if (
-    existing &&
-    (data.status === 'cancelled' ||
-      Date.parse(data.start?.dateTime) !== Date.parse(event.start.dateTime!) ||
-      Date.parse(data.end?.dateTime) !== Date.parse(event.end.dateTime!) ||
-      (data.location || '') !== ('location' in event ? event.location : '') ||
-      (data.attendees?.[0]?.email || '').toLowerCase() !== (event.attendees?.[0]?.email || '').toLowerCase())
-  )
+  if (existing && (data.status === 'cancelled' || !sameEvent(event, data)))
     throw new CityAccessError(
       409,
       'Υπάρχει άλλο συμβάν για αυτό το lead και την ίδια ώρα. Έλεγξε το Calendar.',

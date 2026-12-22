@@ -39,13 +39,14 @@ export const claimSql = `
  WITH clock AS (SELECT now() AT TIME ZONE 'Europe/Athens' AS local_time),
  device AS (SELECT * FROM city_crm.push_devices WHERE organization_id=$1 AND recipient=$2 AND device=$3 AND secret IS NOT NULL),
  events(kind,ref,due) AS (
-   SELECT x.kind,l.id::text,l.created_at+x.delay
+   SELECT x.kind,l.id::text||coalesce(':'||extract(epoch FROM l.timer_started_at)::text,''),clock_start+x.delay
    FROM city_crm.leads l CROSS JOIN (VALUES
      ('lead',interval '0 hours',interval '16 hours'),
      ('orange',interval '16 hours',interval '22 hours'),
      ('red',interval '22 hours',interval '24 hours')) x(kind,delay,until_age)
+   CROSS JOIN LATERAL (SELECT coalesce(l.timer_started_at,l.created_at) AS clock_start) start_time
    WHERE l.organization_id=$1 AND l.deleted_at IS NULL AND l.client_id IS NULL
-    AND l.created_at>now()-interval '24 hours' AND l.created_at+x.delay<=now() AND now()<l.created_at+x.until_age
+    AND l.status IN ('to_call','retry') AND clock_start>now()-interval '24 hours' AND clock_start+x.delay<=now() AND now()<clock_start+x.until_age
    UNION ALL SELECT 'deposit',id::text,created_at FROM city_crm.financial_bank_submissions
      WHERE organization_id=$1 AND state='pending' AND created_at>=now()-interval '1 day'
    UNION ALL SELECT 'payment',p.id::text,p.created_at FROM city_crm.financial_payments p

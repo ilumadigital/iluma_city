@@ -1314,5 +1314,71 @@ try {
     assert.deepEqual(saved,{registry_data:null,registry_source:'manual',billing_address:manual.address,status:'qualified'});
     console.log('PASS manual VAT requires two recent negative results, isolates access and saves one profile');
   }
+  {
+    const {leadPage}=await import('../lib/city-lead-page.ts');
+    const {saveLeadContact,wakeLeadContacts}=await import('../lib/city-lead-followup.ts');
+    const name='Contact-'+randomUUID();
+    const {rows:[lead]}=await owner.query(`INSERT INTO city_crm.leads
+      (organization_id,company_name,phone,created_at,idempotency_key)
+      VALUES($1,$2,'2100000000',now()-interval '90 days',$3) RETURNING id,created_at`,[org,name,randomUUID()]);
+    const page=(filter='active')=>inContext(db=>leadPage(db,org,name,filter,0),salesperson);
+    const save=(input,key=randomUUID(),actor=salesperson)=>inContext(
+      db=>saveLeadContact(db,org,actor,lead.id,key,input),actor);
+    const wake=()=>inContext(db=>wakeLeadContacts(db,org),salesperson);
+    const memo={action:'note',note:'First audit'};
+    const plan={action:'schedule',on:'2099-02-03',service:'SEO',note:'Next steps',expected_status:'to_call',version:1};
+    const noteId=randomUUID(),planId=randomUUID();
+    assert.equal((await page()).total,1);
+    await assert.rejects(save(memo,randomUUID(),user));
+    await Promise.all([save(memo,noteId),save(memo,noteId)]);
+    for(const input of [{service:' '},{on:''},{on:'2099-02-30'},{on:'2001-01-02'},{version:2}])
+      await assert.rejects(save({...plan,...input}));
+    await Promise.all([save(plan,planId),save(plan,planId)]);
+    assert.equal((await page()).total,0);
+    const scheduled=(await page('booked')).leads[0];
+    assert.deepEqual(scheduled.notes.map(n=>n.text),['Next steps','First audit']);
+    assert.equal(scheduled.contact.on,plan.on);
+    assert.equal(scheduled.timer_started_at,null);
+    assert.equal(await wake(),0);
+    const {rows:[job]}=await owner.query('SELECT wake_at FROM city_crm.lead_followups WHERE id=$1',[planId]);
+    assert.equal(job.wake_at.toISOString(),'2099-02-01T22:00:00.000Z');
+    await save({...plan,expected_status:'booked',version:2,note:'',on:'2099-07-12'});
+    assert.ok((await owner.query('SELECT cancelled_at FROM city_crm.lead_followups WHERE id=$1',[planId])).rows[0].cancelled_at);
+    const {rows:[summer]}=await owner.query(`SELECT wake_at FROM city_crm.lead_followups WHERE lead_id=$1 AND cancelled_at IS NULL`,[lead.id]);
+    assert.equal(summer.wake_at.toISOString(),'2099-07-10T21:00:00.000Z');
+    const due=()=>owner.query("UPDATE city_crm.lead_followups SET wake_at=now()-interval '1 second' WHERE lead_id=$1 AND cancelled_at IS NULL RETURNING wake_at",[lead.id]);
+    const {rows:[started]}=await due();
+    assert.equal((await Promise.all([wake(),wake()])).reduce((a,b)=>a+b),1);
+    assert.equal(await wake(),0);
+    const back=(await page()).leads[0];
+    assert.deepEqual([back.id,back.phone,back.status,back.contact.activated],[lead.id,'2100000000','to_call',true]);
+    assert.equal(Date.parse(back.created_at),lead.created_at.getTime());
+    assert.equal(Date.parse(back.timer_started_at),started.wake_at.getTime());
+    assert.deepEqual(back.notes,scheduled.notes);
+    const leadPush=async()=> (await inContext(db=>db.query(claimSql.replace('LIMIT 8','LIMIT 1000'),
+      [org,salesperson,device,false]),salesperson)).rows.filter(r=>r.event_key.startsWith('lead:'+lead.id+':'));
+    assert.equal((await leadPush()).length,1);
+    assert.equal((await leadPush()).length,0);
+    await save({...plan,version:back.version,note:''});
+    await due();
+    await inContext(db=>db.query("UPDATE city_crm.leads SET status='lost' WHERE id=$1",[lead.id]),salesperson);
+    assert.equal(await wake(),0);
+    assert.equal((await page()).total,0);
+    await save({...memo,note:'No interest'});
+    assert.equal((await page('lost')).leads[0].notes.length,3);
+    await inContext(db=>db.query("UPDATE city_crm.leads SET status='retry' WHERE id=$1",[lead.id]),salesperson);
+    assert.equal((await page()).retry,1);
+    const {rows:[day]}=await owner.query("SELECT ((now() AT TIME ZONE 'Europe/Athens')::date+1)::text AS tomorrow");
+    await save({...plan,expected_status:'retry',on:day.tomorrow,version:(await page()).leads[0].version});
+    assert.equal((await page()).to_call,1);
+    assert.equal((await leadPush()).length,1);
+    await save({...plan,version:(await page()).leads[0].version});
+    await inContext(db=>db.query("UPDATE city_crm.leads SET client_id=$2,status='qualified' WHERE id=$1",[lead.id,created]),salesperson);
+    await due();
+    assert.equal(await wake(),0);
+    assert.equal((await page()).total,0);
+    assert.equal((await page('')).leads[0].status,'qualified');
+    console.log('PASS lead notes, active queue, Athens contact dates, return once, timer alerts, cancellation and conversion');
+  }
   console.log('PASS existing CRM SQL, financial actions, roles, rounding into installments, retries, credit, reversal');
 } finally { await writer.end();await owner.end(); }

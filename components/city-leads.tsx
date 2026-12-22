@@ -1,4 +1,5 @@
 'use client';
+import {LeadNotes,LeadNoteEditor,type LeadHistory} from './city-lead-notes';
 import {CityEditor} from './city-editor';
 
 import {LeadCsv} from './city-lead-csv';
@@ -8,7 +9,7 @@ import {leadNames as names} from '@/lib/city-live-fields';
 import {useCityLive} from './city-live';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
-type Lead = {
+type Lead = LeadHistory & {
   last_contact:string|null;
   id: string; company_name: string; city: string | null;
   phone: string | null; source: string | null;
@@ -18,8 +19,8 @@ type Lead = {
   website_details?: Record<string,unknown> | null;
 };
 type Payload = { now:number; total:number;to_call:number;retry:number;booked:number; organization_id: string; more:boolean;leads: Lead[] };
-type FormState = { company_name: string; city: string; phone: string; source: string };
-const initial: FormState = { company_name: '', city: '', phone: '', source: 'manual' };
+type FormState = { company_name: string; city: string; phone: string; source: string; note: string };
+const initial: FormState = { company_name: '', city: '', phone: '', source: 'manual', note: '' };
 const websiteLabels = {
   fullName:'Επαφή',email:'Email',website:'Ιστότοπος',service:'Υπηρεσία',budget:'Ενδεικτικός προϋπολογισμός',
   projectDescription:'Περιγραφή έργου',message:'Μήνυμα',landingPage:'Σελίδα εισόδου',referrer:'Παραπομπή',
@@ -40,16 +41,17 @@ function WebsiteLeadDetails({details}:{details:Record<string,unknown>}) {
 }
 
 export function CityLeads() {
-  const [query,filter]=useState(''),[status,select]=useState(''),[offset,page]=useState(0),[more,setMore]=useState(false);
+  const [query,filter]=useState(''),[status,select]=useState('active'),[offset,page]=useState(0),[more,setMore]=useState(false);
   const [counts,setCounts]=useState<Payload>();
   const request=useRef(0);
-  useEffect(()=>{filter(new URLSearchParams(location.search).get('find')||'')},[]);
+  useEffect(()=>{const find=new URLSearchParams(location.search).get('find');if(find){select('');filter(find)}},[]);
   const [items, setItems] = useState<Lead[]>([]);
   const [form, setForm] = useState<FormState>(initial);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [changing, setChanging] = useState<string | null>(null);
   const [modal,open]=useState<{action:LeadAction;lead:Lead}>();
+  const [editor,editNote]=useState<{lead:Lead;schedule:boolean}>();
   const [deleting,confirmDelete]=useState<Lead>();
   const skew=useRef(0);
   const [error, setError] = useState('');
@@ -79,7 +81,7 @@ export function CityLeads() {
 
   useEffect(() => { const timer=setTimeout(()=>void load(),220);return ()=>clearTimeout(timer); }, [load]);
 
-  useCityLive("leads",load);
+  useCityLive("leads day",load);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!form.company_name.trim() || saving) return;
@@ -94,7 +96,7 @@ export function CityLeads() {
           company_name: form.company_name.trim(),
           city: form.city.trim() || null,
           phone: form.phone.trim() || null,
-          source: form.source.trim() || null
+          source: form.source.trim() || null, note:form.note.trim()||null
         })
       });
       if (!response.ok) throw new Error(response.status === 403
@@ -110,7 +112,9 @@ export function CityLeads() {
   }
 
   async function changeStatus(lead: Lead, status: Lead['status']) {
-    if (changing || status === lead.status) return;
+    if (changing) return;
+    if (status === 'booked') return editNote({lead,schedule:true});
+    if (status === lead.status) return;
     setChanging(lead.id); setError(''); setSaved('');
     try {
       const response = await fetch('/api/city/leads/' + encodeURIComponent(lead.id), {
@@ -119,7 +123,7 @@ export function CityLeads() {
           'Content-Type': 'application/json',
           'Idempotency-Key': crypto.randomUUID()
         },
-        body: JSON.stringify({ status, expected_status: lead.status })
+        body: JSON.stringify({ status, expected_status: lead.status, version:lead.version })
       });
       if (!response.ok) {
         if (response.status === 409) {
@@ -138,18 +142,17 @@ export function CityLeads() {
   }
 
   return <>
-    <div className="metrics four lead-summary">
+    <div className="metrics three lead-summary">
       <div className="metric"><span className="eyebrow">LEADS</span><strong>{counts?.total??"—"}</strong><small>Σε όλες τις σελίδες της επιλογής</small></div>
       <div className="metric"><span className="eyebrow">ΝΕΟ</span><strong>{counts?.to_call??"—"}</strong></div>
       <div className="metric"><span className="eyebrow">Σε Κλήση</span><strong>{counts?.retry??"—"}</strong></div>
-      <div className="metric"><span className="eyebrow">Μελλοντικό</span><strong>{counts?.booked??"—"}</strong></div>
     </div>
     <section className="panel">
-      <header><h2>Επαφές πωλήσεων</h2><p>Πρώτη ανταπόκριση εντός 24 ωρών από την καταχώριση.</p></header>
+      <header><h2>Επαφές πωλήσεων</h2><p>Πρώτη ανταπόκριση εντός 24 ωρών από την καταχώριση ή την επιστροφή του lead.</p></header>
       <div className="panel-body">
         <div className="city-client-actions">
         <input aria-label="Αναζήτηση lead" placeholder="Όνομα, πόλη, πηγή, τηλέφωνο" value={query} onChange={e=>{filter(e.target.value);page(0)}}/>
-        <select aria-label="Φίλτρο κατάστασης" value={status} onChange={e=>{select(e.target.value);page(0)}}><option value="">Όλες οι καταστάσεις</option>{Object.entries(names).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>
+        <select aria-label="Φίλτρο κατάστασης" value={status} onChange={e=>{select(e.target.value);page(0)}}><option value="active">ΝΕΟ και Σε Κλήση</option><option value="">Όλες οι καταστάσεις</option>{Object.entries(names).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>
         {(offset>0||more)&&<><button className="button button-outline" disabled={!offset||loading} onClick={()=>page(offset-100)}>Προηγούμενα</button>
         <span>Σελίδα {offset/100+1} από {Math.max(1,Math.ceil((counts?.total||0)/100))}</span><button className="button button-outline" disabled={!more||loading} onClick={()=>page(offset+100)}>Επόμενα</button></>}</div>
         <div className="lead-tools"><LeadCsv reload={load}/>
@@ -160,6 +163,7 @@ export function CityLeads() {
           <label>Πόλη<input maxLength={120} value={form.city} onChange={e => { retryKey.current=null;setForm(f=>({...f,city:e.target.value})); }} /></label>
           <label>Τηλέφωνο<input maxLength={60} value={form.phone} onChange={e => { retryKey.current=null;setForm(f=>({...f,phone:e.target.value})); }} /></label>
           <label>Πηγή<input maxLength={120} value={form.source} onChange={e => { retryKey.current=null;setForm(f=>({...f,source:e.target.value})); }} /></label>
+          <label>Πρώτη σημείωση<textarea rows={3} maxLength={3000} placeholder="Πρώτο audit, ανάγκες, επόμενα βήματα…" value={form.note} onChange={e=>{retryKey.current=null;setForm(f=>({...f,note:e.target.value}))}}/></label>
           <button className="button button-green" type="submit" disabled={saving}>{saving?'Αποθήκευση…':'Αποθήκευση Lead'}</button>
         </form></CityEditor>}
         {saved && <p role="status">{saved}</p>}
@@ -168,13 +172,15 @@ export function CityLeads() {
           <table className="lead-grid"><thead><tr><th>Επιχείρηση</th><th>Πόλη</th><th>Τηλέφωνο</th><th>Πηγή</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
           <tbody>{items.length ? items.map(lead => <tr key={lead.id}>
             <td data-label="Επιχείρηση"><b>{lead.company_name}</b><small>{new Date(lead.created_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</small> {lead.last_contact&&<small>Τελευταία επικοινωνία · {new Date(lead.last_contact).toLocaleString('el-GR',{timeZone:'Europe/Athens'})}</small>}
-            <LeadTimer created={lead.created_at} offset={skew.current}/>
-            {lead.website_details&&<WebsiteLeadDetails details={lead.website_details}/>}</td><td data-label="Πόλη">{lead.city||'—'}</td><td data-label="Τηλέφωνο">{lead.phone?<a href={'tel:'+lead.phone}>{lead.phone}</a>:'—'}</td>
+            {!lead.client_id&&(lead.status==='to_call'||lead.status==='retry')&&
+              <LeadTimer created={lead.timer_started_at||lead.created_at} offset={skew.current}/>}
+            {lead.website_details&&<WebsiteLeadDetails details={lead.website_details}/>}
+            <LeadNotes lead={lead} edit={()=>editNote({lead,schedule:false})}/></td><td data-label="Πόλη">{lead.city||'—'}</td><td data-label="Τηλέφωνο">{lead.phone?<a href={'tel:'+lead.phone}>{lead.phone}</a>:'—'}</td>
             <td data-label="Πηγή">{lead.source||'—'}</td><td data-label="Κατάσταση">
               <div className="lead-stages" role="group" aria-label={'Κατάσταση για '+lead.company_name}>
                 {(Object.keys(names) as Lead['status'][]).map(stage=>
                   <button type="button" key={stage} data-stage={stage} aria-pressed={lead.status===stage}
-                    disabled={changing!==null} onClick={()=>void changeStatus(lead,stage)}>{names[stage]}</button>)}
+                    disabled={changing!==null||!!lead.client_id} onClick={()=>void changeStatus(lead,stage)}>{names[stage]}</button>)}
               </div>
             </td>
             <td data-label="Ενέργειες">
@@ -187,10 +193,12 @@ export function CityLeads() {
                  aria-label={'Διαγραφή lead · '+lead.company_name} onClick={()=>confirmDelete(lead)}>Διαγραφή</button>
               </div>
             </td>
-          </tr>) : <tr><td colSpan={6}>Δεν υπάρχουν Leads ακόμη.</td></tr>}</tbody></table>
+          </tr>) : <tr><td colSpan={6}>Δεν υπάρχουν leads με αυτά τα φίλτρα.</td></tr>}</tbody></table>
         </div>}
       </div>
     </section>
+    {editor&&<LeadNoteEditor {...editor} lead={{...editor.lead,notes:items.find(l=>l.id===editor.lead.id)?.notes??editor.lead.notes}} offset={skew.current} close={()=>editNote(undefined)}
+      complete={msg=>{editNote(undefined);setSaved(msg);void load()}}/>}
     {deleting&&<DeleteLead lead={deleting} close={()=>confirmDelete(undefined)}
       complete={msg=>{confirmDelete(undefined);setSaved(msg);void load()}}/>}
     {modal&&<LeadActionForm {...modal} close={()=>open(undefined)} complete={msg=>{open(undefined);setSaved(msg);void load()}}/>}
