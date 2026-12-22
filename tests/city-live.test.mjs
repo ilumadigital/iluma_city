@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { leadClock, athensDay, recentTransmission } from '../lib/city-live-fields.ts';
-import { subscription } from '../lib/city-push-fields.ts';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import manifest from '../app/manifest.ts';
+import { pushMessage, subscription } from '../lib/city-push-fields.ts';
 
 test('Lead thresholds use server time and include the exact boundary', () => {
   const created = '2026-12-22T00:00:00Z';
@@ -77,4 +80,114 @@ test('Calendar has stable IDs, Athens time, optional invitation and Meet only on
   assert.throws(() => make({ kind: 'visit' }));
   assert.throws(() => make({ when: '2032-03-28T03:30' }));
   assert.throws(() => make({ when: '2032-10-31T03:30' }));
+});
+
+test('ILUMA CRM uses a stable app id and the compact name for constrained surfaces', () => {
+  const app = manifest();
+  assert.equal(app.name, 'ILUMA CRM');
+  assert.equal(app.short_name, 'ILM CRM');
+  assert.equal(app.id, '/home');
+  assert.deepEqual(pushMessage('test'), {
+    title: 'ILUMA CRM',
+    body: 'Οι ειδοποιήσεις λειτουργούν κανονικά.',
+    path: '/settings?push=1',
+  });
+});
+
+test('Lead pushes include the permitted name and service, without raw fields or internal notes', () => {
+  const lead = {
+    leadName: 'Μαρία \n Παππά',
+    company: 'ΑΛΦΑ',
+    service: '\u202eSEO',
+    notes: 'private',
+    email: 'private@example.test',
+  };
+  const msg = pushMessage('lead', lead);
+  assert.equal(msg.title, 'Νέο Lead · Μαρία Παππά θέλει SEO');
+  assert.ok(!JSON.stringify(msg).includes('private'));
+  assert.equal(pushMessage('lead', { company: 'ΑΛΦΑ' }).title, 'Νέο Lead · ΑΛΦΑ');
+  assert.equal(pushMessage('lead', { ...lead, followup: true }).title, 'Επικοινωνία · Μαρία Παππά · SEO');
+  assert.match(pushMessage('orange', lead).title, /Μαρία Παππά.*8 ώρ/);
+  assert.match(pushMessage('red', lead).title, /Μαρία Παππά.*2 ώρ/);
+  assert.equal(pushMessage('converted', lead).title, 'Το Lead Μαρία Παππά έγινε πελάτης · ΑΛΦΑ.');
+  assert.ok(
+    Buffer.byteLength(JSON.stringify(pushMessage('lead', { ...lead, service: '👍'.repeat(5000) }))) < 2000,
+  );
+});
+
+test('Financial titles distinguish a declaration from a payment, with exact cents and no invented amount', () => {
+  const facts = { company: 'ΑΛΦΑ', amountCents: '140120', currency: 'EUR', project: 'E-shop' };
+  assert.equal(pushMessage('offer', { offerTitle: 'E-shop' }).title, 'Η προσφορά «E-shop» έγινε δεκτή.');
+  assert.equal(
+    pushMessage('deposit', { ...facts, amountCents: null }).title,
+    'ΑΛΦΑ δήλωσε κατάθεση για το έργο «E-shop».',
+  );
+  assert.equal(pushMessage('deposit', facts).title, 'ΑΛΦΑ δήλωσε κατάθεση 1.401,20 € για το έργο «E-shop».');
+  assert.equal(
+    pushMessage('payment', { ...facts, method: 'bank_transfer' }).title,
+    'ΑΛΦΑ έκανε κατάθεση 1.401,20 € για το έργο «E-shop».',
+  );
+  assert.equal(
+    pushMessage('payment', { ...facts, method: 'other', nexi: true }).title,
+    'ΑΛΦΑ έκανε πληρωμή μέσω Nexi 1.401,20 € για το έργο «E-shop».',
+  );
+  assert.doesNotMatch(pushMessage('payment', { ...facts, method: 'other', reference: 'Nexi' }).title, /Nexi/);
+  assert.match(
+    pushMessage('payment', { ...facts, method: 'cash', currency: 'USD' }).title,
+    /με μετρητά.*1.401,20.*\$/,
+  );
+  assert.equal(pushMessage('invoice', facts).title, 'To Do · Στείλε τιμολόγιο · ΑΛΦΑ · 1.401,20 €');
+  assert.equal(pushMessage('receipt', facts).title, 'Είσπραξη παραστατικού · ΑΛΦΑ · 1.401,20 €');
+});
+
+test('Service worker renders event titles and restricts offer and client destinations', async () => {
+  const events = {};
+  const origin = 'https://crm.example.test';
+  let notification, opened;
+  const self = {
+    location: { origin },
+    addEventListener(name, handler) {
+      events[name] = handler;
+    },
+    registration: {
+      async showNotification(title, options) {
+        notification = { title, ...options };
+      },
+    },
+    clients: {
+      async matchAll() {
+        return [];
+      },
+      async openWindow(url) {
+        opened = url;
+      },
+    },
+  };
+  runInNewContext(readFileSync(new URL('../public/city-sw.js', import.meta.url), 'utf8'), { self, URL });
+  let done;
+  const waitUntil = (task) => {
+    done = task;
+  };
+  const id = '00000000-0000-4000-8000-000000000001';
+  const offer = pushMessage('offer', { offerId: id, offerTitle: 'E-shop' });
+  events.push({ data: { json: () => offer }, waitUntil });
+  await done;
+  assert.equal(notification.title, offer.title);
+  assert.equal(notification.data.path, '/proposals#offer-' + id);
+  const click = async (path) => {
+    events.notificationclick({ notification: { close() {}, data: { path } }, waitUntil });
+    await done;
+    return opened;
+  };
+  assert.equal(await click(notification.data.path), origin + offer.path);
+  assert.equal(await click(pushMessage('converted', { clientId: id }).path), origin + '/clients/' + id);
+  for (const path of [
+    '//outside.example.test',
+    '/clients/../settings',
+    '/proposals#offer-' + id + '?next=abc',
+  ])
+    assert.equal(await click(path), origin + '/home');
+  events.push({ waitUntil });
+  await done;
+  assert.equal(notification.title, 'ILUMA CRM');
 });

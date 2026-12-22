@@ -2,8 +2,8 @@ import type { MetadataRoute } from 'next';
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: '/home',
-    name: 'ILUMA CITY',
-    short_name: 'CITY',
+    name: 'ILUMA CRM',
+    short_name: 'ILM CRM',
     lang: 'el',
     description: 'Ο χώρος εργασίας της ILUMA',
     start_url: '/home',

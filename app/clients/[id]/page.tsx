@@ -1,8 +1,5 @@
-import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { Workspace } from '@/components/workspace';
-
-export const metadata:Metadata={title:'Καρτέλα πελάτη · ILUMA CITY'};
 
 export default async function ClientPage({params,searchParams}:{
   params:Promise<{id:string}>;searchParams:Promise<{view?:string|string[]}>;

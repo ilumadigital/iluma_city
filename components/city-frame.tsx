@@ -49,7 +49,7 @@ function Finder(){
   return ()=>{clearTimeout(id);abort.abort()};
  },[term,searchVersion]);
  return <>
-  <button type="button" className="city-search flex items-center gap-3" aria-label="Αναζήτηση" onClick={open}><CitySymbol name="search"/><span>Αναζήτηση στο CITY</span><kbd>Ctrl K</kbd></button>
+  <button type="button" className="city-search flex items-center gap-3" aria-label="Αναζήτηση" onClick={open}><CitySymbol name="search"/><span>Αναζήτηση στο ILUMA CRM</span><kbd>Ctrl K</kbd></button>
   <dialog className="city-finder" ref={ref} aria-label="Αναζήτηση" onClose={()=>setQuery('')}>
    <div className="flex items-center gap-2"><input maxLength={120} value={query} onChange={e=>setQuery(e.target.value)} aria-label="Πελάτης, εργασία, έγγραφο ή ενότητα" placeholder="Πελάτης, εργασία, έγγραφο ή ενότητα"/><button className="button button-outline" onClick={()=>ref.current?.close()}>Κλείσιμο</button></div>
    <p role="status">{notice}</p>

@@ -1,14 +1,117 @@
-export const alerts = {
-  lead: ['Νέο lead', 'Καταχωρίστηκε νέα επαφή.', '/leads'],
-  orange: ['Lead · 8 ώρες', 'Το χρονόμετρο έγινε πορτοκαλί.', '/leads'],
-  red: ['Lead · 2 ώρες', 'Το χρονόμετρο έγινε κόκκινο.', '/leads'],
-  deposit: ['Νέα κατάθεση', 'Υπάρχει κατάθεση προς έλεγχο.', '/bank-transfers'],
-  payment: ['Νέα πληρωμή', 'Καταχωρίστηκε είσπραξη.', '/projects'],
-  receipt: ['Νέα είσπραξη', 'Καταχωρίστηκε πληρωμή παραστατικού.', '/invoices'],
-  invoice: ['Εκκρεμεί τιμολόγηση', 'Η εργασία παραμένει στο «Εκκρεμεί».', '/to-do'],
-  test: ['ILUMA CITY', 'Οι ειδοποιήσεις λειτουργούν σε αυτή τη συσκευή.', '/settings?push=1'],
-} as const;
-export type PushKind = keyof typeof alerts;
+import { statementMoney } from './city-client-statement.ts';
+
+export type PushKind =
+  'lead' | 'orange' | 'red' | 'converted' | 'offer' | 'deposit' | 'payment' | 'receipt' | 'invoice' | 'test';
+
+export type PushFacts = {
+  leadName?: string | null;
+  service?: string | null;
+  followup?: boolean;
+  company?: string | null;
+  clientId?: string;
+  offerId?: string;
+  offerTitle?: string;
+  project?: string | null;
+  amountCents?: string | null;
+  currency?: 'EUR' | 'GBP' | 'USD';
+  method?: 'bank_transfer' | 'other' | 'cash';
+  nexi?: boolean;
+};
+
+// Only the selected public-facing labels belong on a lock screen. Never include a
+// raw submission, internal note, transaction reference or contact details as fallback.
+function label(value?: string | null) {
+  const clean = (value || '').replace(/[\s\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim();
+  const chars = Array.from(clean);
+  return chars.length > 72 ? chars.slice(0, 71).join('').trimEnd() + '…' : clean;
+}
+
+export function pushMessage(kind: PushKind, facts: PushFacts = {}) {
+  const company = label(facts.company);
+  const name = label(facts.leadName) || company;
+  const service = label(facts.service);
+  const project = label(facts.project);
+  const amount = facts.amountCents
+    ? statementMoney(BigInt(facts.amountCents), facts.currency).replace(/[\u00a0\u202f]/g, ' ')
+    : '';
+  const subject = company || 'Ο πελάτης';
+  const payment = (amount ? ' ' + amount : '') + (project ? ' για το έργο «' + project + '»' : '');
+  const join = (...parts: string[]) => parts.filter(Boolean).join(' · ');
+  function message(title: string, body: string, path: string) {
+    return { title, body, path };
+  }
+  switch (kind) {
+    case 'lead':
+      if (facts.followup)
+        return message(
+          join('Επικοινωνία', name, service),
+          'Το lead επέστρεψε στα νέα. Άνοιξε τις σημειώσεις του.',
+          '/leads',
+        );
+      return message(
+        join('Νέο Lead', name) + (service ? (name ? ' θέλει ' : ' · ') + service : ''),
+        company && company !== name ? company : 'Καταχωρίστηκε νέα επαφή.',
+        '/leads',
+      );
+    case 'orange':
+    case 'red':
+      return message(
+        join(name || 'Lead', kind === 'orange' ? 'Έως 8 ώρες για απάντηση' : 'Έως 2 ώρες για απάντηση'),
+        service || (kind === 'orange' ? 'Το χρονόμετρο έγινε πορτοκαλί.' : 'Το χρονόμετρο έγινε κόκκινο.'),
+        '/leads',
+      );
+    case 'converted':
+      return message(
+        (name ? 'Το Lead ' + name : 'Το Lead') +
+          ' έγινε πελάτης' +
+          (company && name !== company ? ' · ' + company : '') +
+          '.',
+        'Άνοιξε την καρτέλα του πελάτη.',
+        facts.clientId ? '/clients/' + facts.clientId : '/clients',
+      );
+    case 'offer': {
+      const offer = label(facts.offerTitle);
+      return message(
+        'Η προσφορά' + (offer ? ' «' + offer + '»' : '') + ' έγινε δεκτή.',
+        company || 'Άνοιξε την προσφορά.',
+        facts.offerId ? '/proposals#offer-' + facts.offerId : '/proposals',
+      );
+    }
+    case 'deposit':
+      return message(
+        subject + ' δήλωσε κατάθεση' + payment + '.',
+        'Η κατάθεση περιμένει έλεγχο.',
+        '/bank-transfers',
+      );
+    case 'payment':
+      if (facts.method === 'bank_transfer')
+        return message(subject + ' έκανε κατάθεση' + payment + '.', 'Η κατάθεση καταχωρίστηκε.', '/projects');
+      return message(
+        subject +
+          ' έκανε πληρωμή' +
+          (facts.nexi ? ' μέσω Nexi' : facts.method === 'cash' ? ' με μετρητά' : '') +
+          payment +
+          '.',
+        'Η πληρωμή καταχωρίστηκε.',
+        '/projects',
+      );
+    case 'receipt':
+      return message(
+        join('Είσπραξη παραστατικού', company, amount),
+        'Η είσπραξη καταχωρίστηκε.',
+        '/invoices',
+      );
+    case 'invoice':
+      return message(
+        join('To Do', 'Στείλε τιμολόγιο', company, amount),
+        'Η εργασία παραμένει στο «Εκκρεμεί».',
+        '/to-do',
+      );
+    case 'test':
+      return message('ILUMA CRM', 'Οι ειδοποιήσεις λειτουργούν κανονικά.', '/settings?push=1');
+  }
+}
+
 export function subscription(value: unknown) {
   const s = value as { endpoint?: unknown; keys?: { auth?: unknown; p256dh?: unknown } };
   if (

@@ -47,6 +47,8 @@ try {
     } catch (issue) {await conn.query('ROLLBACK');throw issue;}
     finally {conn.release();}
   };
+  const {pushFacts}=await import('../lib/city-push-events.ts');
+  const factsFor=(key,actor=user)=>inContext(db=>pushFacts(db,org,key),actor);
   const {listWork,saveWork,meetingCard,orderWork}=await import('../lib/city-work.ts');
   const {leadRows}=await import('../lib/city-lead-import.ts');
   assert.equal(leadRows('Επιχείρηση;Πόλη;Τηλέφωνο;Πηγή\n'+Array.from({length:100},(_,i)=>'"Business;'+i+'";Athens;;CSV').join('\n')).length,100);
@@ -211,6 +213,10 @@ try {
   assert.deepEqual(await inContext(db=>lockPaymentChoice(db,org,linkData.request_id)),{bank:true,card:false});
   assert.equal(pending.state,'pending');
   assert.equal(pending.declared_cents,'12505');
+  assert.deepEqual(await factsFor('deposit:'+pending.id),{
+    company:'Synthetic client',project:'Test agreement',amountCents:'12505',currency:'EUR'
+  });
+  assert.equal(await factsFor('deposit:'+pending.id,salesperson),undefined);
   assert.equal((await inContext(db=>getBankPdf(db,org,user,pending.id))).status,200);
   const confirmation={id:pending.id,action:'confirm',amount:'115',receivedOn:'2026-12-07',sendReceipt:true};
   const confirmations=await Promise.allSettled([
@@ -224,6 +230,11 @@ try {
   const {invoiceTasks}=await import('../lib/city-invoice-tasks.ts');
   const tasks=await inContext(db=>invoiceTasks(db,org));
   assert.equal(tasks.length,2);
+  assert.equal(await factsFor('deposit:'+pending.id),undefined);
+  const bankKey='payment:'+tasks.find(t=>t.amount_cents==='11500').target;
+  assert.deepEqual(await factsFor(bankKey),{
+    company:'Synthetic client',method:'bank_transfer',nexi:false,amountCents:'11500',currency:'EUR',project:'Test agreement'
+  });
   assert.ok(tasks.every(t=>t.state==='open'));
   assert.ok(tasks.some(t=>t.target===partial.paymentId && t.vat!==null));
   assert.ok(tasks.some(t=>t.amount_cents==='11500'));
@@ -414,6 +425,8 @@ try {
       await db.query(`INSERT INTO city_crm.invoice_receipts
         (organization_id,id,client_id,invoice_mark,amount_cents,received_on,created_by)
         VALUES ($1,$2,$3,'999999',550,'2026-12-07',$4)`,[org,randomUUID(),created,admin]);
+      const {rows:[receipt]}=await db.query("SELECT id FROM city_crm.invoice_receipts WHERE invoice_mark='999999' AND organization_id=$1",[org]);
+      assert.deepEqual(await pushFacts(db,org,'receipt:'+receipt.id),{company:'Synthetic client',amountCents:'550'});
       const yearRows=await annualLedger(db,org,2026);
       const customer=yearRows.find(r=>r.client_id===created&&r.currency==='EUR');
       assert.equal(customer.bank,'61500');
@@ -429,8 +442,9 @@ try {
   await inContext(db=>recordInvoiceAllocation(db,org,admin,otherInvoice,randomUUID(),partial.paymentId,50000n),admin);
   await act({action:'reverse',paymentId:partial.paymentId,reason:'Synthetic reconciliation reversal',receivedOn:'2026-12-07'});
   assert.equal((await inContext(db=>readInvoiceReceipts(db,org,[otherInvoice.mark]),admin))[0].voided,true);
+  assert.equal(await factsFor('payment:'+partial.paymentId),undefined);
   const {parseWebsiteLead,saveWebsiteLead,verifyWebsiteLeadSignature,websiteLeadPath} = await import('../lib/city-website-leads.ts');
-  const leadInput={submissionId:'synthetic_'+randomUUID(),fullName:'Contact Person',email:'lead@example.test',
+  const leadInput={submissionId:'synthetic_'+randomUUID(),fullName:'Contact Person',service:'SEO',email:'lead@example.test',
     landingPage:'https://example.test/landing?sensitive=removed',utmSource:'test',utmCampaign:'synthetic'};
   const raw=Buffer.from(JSON.stringify(leadInput));
   const leadSecret='e'.repeat(64);
@@ -478,7 +492,9 @@ try {
   assert.ok(!(await duePush('2028-07-01 11:00')).includes(reminder+'2028-07-01'));
   assert.ok((await duePush('2028-07-02 09:03')).includes(reminder+'2028-07-02'));
   const taskState=state=>inContext(db=>db.query("UPDATE city_crm.office_events SET state=$3 WHERE organization_id=$1 AND kind='invoice' AND target=$2",[org,reminder.split(':')[1],state]));
+  assert.deepEqual(await factsFor(reminder+'2028-07-02'),{company:'Synthetic client',amountCents:'11500',currency:'EUR'});
   await taskState('progress');
+  assert.equal(await factsFor(reminder+'2028-07-02'),undefined);
   assert.ok(!(await duePush('2028-07-03 09:10')).some(k=>k.startsWith(reminder)));
   await taskState('done');
   assert.ok(!(await duePush('2028-07-04 09:10')).some(k=>k.startsWith(reminder)));
@@ -489,6 +505,17 @@ try {
   await inContext(db=>db.query("INSERT INTO city_crm.push_devices(organization_id,recipient,device,secret,activated_at) VALUES($1,$2,$3,'synthetic',now()-interval '1 minute')",[org,salesperson,device]),salesperson);
   const claimedPush=await Promise.all([claimPush(),claimPush()]);
   assert.equal(claimedPush.flatMap(r=>r.rows).filter(r=>r.event_key.startsWith('lead:')).length,1);
+  const keys=claimedPush.flatMap(r=>r.rows.map(row=>row.event_key));
+  assert.equal(keys.filter(k=>k==='converted:'+leads[0].id).length,1);
+  assert.ok(keys.every(k=>/^(converted|lead):/.test(k)));
+  assert.deepEqual(await factsFor('converted:'+leads[0].id,salesperson),{
+    company:'Checked company',leadName:'Contact Person',clientId:clients[0].id
+  });
+  const leadKey=keys.find(k=>k.startsWith('lead:'));
+  assert.deepEqual(await factsFor(leadKey,salesperson),{
+    leadName:'Contact Person',company:'Contact Person',service:'SEO',followup:false
+  });
+  assert.equal((await factsFor(leadKey,user)).service,null);
   assert.equal((await claimPush()).rowCount,0);
   assert.equal((await inContext(db=>db.query('SELECT * FROM city_crm.push_devices WHERE recipient=$1',[salesperson]),user)).rowCount,0);
   const threshold=async hours=>(await inContext(db=>db.query(claimSql.replaceAll('now()',"(now()+$5::interval)"),[org,salesperson,device,false,hours+' hours']),salesperson)).rows;
@@ -865,6 +892,13 @@ try {
     WHERE p.organization_id=$1 AND p.reference=$2
   `,[org,'Nexi '+liveOrder+' / fixture-live-operation']));
   assert.equal(await invoiceCount('Nexi'),1);
+  const {rows:[livePayment]}=await inContext(db=>db.query(
+    'SELECT id FROM city_crm.financial_payments WHERE organization_id=$1 AND reference=$2',
+    [org,'Nexi '+liveOrder+' / fixture-live-operation']));
+  const liveDetails=await factsFor('payment:'+livePayment.id);
+  assert.equal(liveDetails.nexi,true);
+  assert.equal(liveDetails.amountCents,'100');
+  assert.ok(liveDetails.project);
   if(asOf.today>='2026-12-10'){
     const ledger=await inContext(db=>annualLedger(db,org,2026));
     assert.equal(ledger.find(r=>r.client_id===created&&r.currency==='EUR').nexi,'100');
@@ -1047,9 +1081,18 @@ try {
   assert.equal(proposalId(proof,config),revised.id);
   assert.equal(verifyPaymentLink(proof,config),null);
   assert.equal(proposalId(token,config),null);
+  assert.equal(await factsFor('offer:'+revised.id),undefined);
   const accept=()=>inContext(db=>respondProposal(db,org,user,revised.id,'accepted','Alice'));
   const answered=await Promise.allSettled([accept(),accept()]);
   assert.equal(answered.filter(x=>x.status==='fulfilled').length,1,JSON.stringify(answered));
+  const offerKeys=async (actor,dev)=>(await inContext(db=>db.query(claimSql.replace('LIMIT 8','LIMIT 1000'),
+    [org,actor,dev,actor===user]),actor)).rows.filter(r=>r.event_key.startsWith('offer:')).map(r=>r.event_key);
+  assert.deepEqual(await offerKeys(salesperson,device),[]);
+  assert.deepEqual(await offerKeys(user,workerDevice),['offer:'+revised.id]);
+  assert.deepEqual(await offerKeys(user,workerDevice),[]);
+  assert.deepEqual(await factsFor('offer:'+revised.id),{
+    offerId:revised.id,offerTitle:'Website',company:'Synthetic client'
+  });
   assert.equal((await inContext(db=>listWork(db,org,user,'finance','board',false))).items.length,1);
   assert.equal((await inContext(db=>db.query("SELECT id FROM city_crm.financial_agreements WHERE title='Website' AND finalized_at IS NOT NULL AND starts_on=agreed_on AND total_cents=12412"))).rowCount,1);
   {
@@ -1376,7 +1419,10 @@ try {
     assert.deepEqual(back.notes,scheduled.notes);
     const leadPush=async()=> (await inContext(db=>db.query(claimSql.replace('LIMIT 8','LIMIT 1000'),
       [org,salesperson,device,false]),salesperson)).rows.filter(r=>r.event_key.startsWith('lead:'+lead.id+':'));
-    assert.equal((await leadPush()).length,1);
+    const [returnedLead]=await leadPush();
+    const returnedDetails=await factsFor(returnedLead.event_key,salesperson);
+    assert.equal(returnedDetails.followup,true);
+    assert.equal(returnedDetails.service,'SEO');
     assert.equal((await leadPush()).length,0);
     await save({...plan,version:back.version,note:''});
     await due();

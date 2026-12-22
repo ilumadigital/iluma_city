@@ -7,7 +7,7 @@ self.addEventListener('push', (event) => {
     msg = event.data.json() || {};
   } catch {}
   event.waitUntil(
-    self.registration.showNotification(msg.title || 'ILUMA CITY', {
+    self.registration.showNotification(msg.title || 'ILUMA CRM', {
       body: msg.body || 'Υπάρχει νέα ενημέρωση.',
       tag: msg.tag,
       icon: '/city-icon/192?v=2',
@@ -18,12 +18,20 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const path = event.notification.data?.path;
-  const url = new URL(
-    ['/leads', '/bank-transfers', '/projects', '/invoices', '/to-do', '/settings?push=1'].includes(path)
-      ? path
-      : '/home',
-    self.location.origin,
-  );
+  const allowed =
+    [
+      '/leads',
+      '/clients',
+      '/bank-transfers',
+      '/projects',
+      '/invoices',
+      '/to-do',
+      '/settings?push=1',
+      '/proposals',
+    ].includes(path) ||
+    (typeof path === 'string' &&
+      /^\/(?:clients\/|proposals#offer-)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(path));
+  const url = new URL(allowed ? path : '/home', self.location.origin);
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -47,7 +55,7 @@ self.addEventListener('fetch', (event) => {
     fetch(req).catch(
       () =>
         new Response(
-          '<!doctype html><html lang="el"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CITY</title><body style="font:17px system-ui;color:#172444;padding:12vw"><img src="/iluma-city-wh.webp" alt="ILUMA CITY" width="150" height="45"><h1>Χωρίς σύνδεση</h1><p>Έλεγξε το δίκτυο για να δεις τα πιο πρόσφατα δεδομένα.</p><a href="">Νέα προσπάθεια</a></body></html>',
+          '<!doctype html><html lang="el"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ILUMA CRM</title><body style="font:17px system-ui;color:#172444;padding:12vw"><img src="/iluma-city-wh.webp" alt="ILUMA CRM" width="150" height="45"><h1>Χωρίς σύνδεση</h1><p>Έλεγξε το δίκτυο για να δεις τα πιο πρόσφατα δεδομένα.</p><a href="">Νέα προσπάθεια</a></body></html>',
           { headers: { 'Content-Type': 'text/html;charset=utf-8', 'Cache-Control': 'no-store' } },
         ),
     ),
