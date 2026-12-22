@@ -82,7 +82,23 @@ function authenticatorCode(uri) {
 
 await call('/api/city/financial',{status:401});
 await call('/api/city/settings/financial-health',{status:401});
+const locationPath = '/api/city/login-location';
+const athens = {latitude:37.9838,longitude:23.7275,accuracy:25};
+const gated = await (await call('/login')).text();
+assert.match(gated,/data-city-location/);
+assert.doesNotMatch(gated,/type="password"/);
+const refused = await call('/api/auth/sign-in/email',{body:{email,password},status:403});
+assert.equal((await refused.json()).code,'CITY_LOCATION_REQUIRED');
+await call(locationPath,{body:{country:'GR'},status:400});
+await call(locationPath,{body:{latitude:36.15,longitude:29.59,accuracy:20}}); // Kastellorizo
+assert.ok(cookies.get('city-location'));
+await call(locationPath,{body:{latitude:36.2,longitude:29.64,accuracy:20},status:403}); // Kaş
+assert.equal(cookies.get('city-location'),'');
+await call(locationPath,{body:athens});
+assert.match(await (await call('/login')).text(),/type="password"/);
 await call('/api/auth/sign-in/email',{body:{email,password}});
+assert.equal(cookies.get('city-location'),'');
+console.log('PASS location gate, islands, denied position and proof removal');
 await call('/api/city/financial',{status:403});
 const enrollment = await (await call('/api/auth/two-factor/enable',{body:{password,method:'totp',issuer:'ILUMA CITY'}})).json();
 assert.equal(enrollment.method,'totp');
@@ -299,6 +315,7 @@ if(process.env.GITHUB_ACTIONS==='true'){
  const originalCookies=new Map(cookies);
  cookies.clear();
  await call(teamPath,{body:{action:'register',token:invite.token,email:invitedEmail,name:'Staging teammate',password}});
+ await call(locationPath,{body:athens});
  await call('/api/auth/sign-in/email',{body:{email:invitedEmail,password}});
  await call(teamPath,{body:{action:'accept',token:invite.token},status:403});
  const setup=await (await call('/api/auth/two-factor/enable',{body:{password,method:'totp',issuer:'ILUMA CITY'}})).json();
