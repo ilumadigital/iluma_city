@@ -6,7 +6,7 @@ import {
   decryptIntegrationCredentials as decrypt,
   encryptIntegrationCredentials as encrypt,
 } from '@/lib/city-settings-crypto';
-import { appointment, book, exchange, mailbox, redirectUri, scope } from '@/lib/city-calendar';
+import { appointment, calendarItemId, book, exchange, mailbox, redirectUri, scope } from '@/lib/city-calendar';
 import { saveWork } from '@/lib/city-work';
 
 const cookie = 'city-google-flow';
@@ -146,16 +146,7 @@ async function handle(req: NextRequest) {
       return json({ error: 'Σύνδεσε το sales@iluma.gr στις Ρυθμίσεις → Διασυνδέσεις.' }, 409);
     const event = appointment(input, org, lead.company_name);
     const result = await book(event, decrypt(org, 'calendar', lead.encrypted));
-    const id =
-      event.id.slice(0, 8) +
-      '-' +
-      event.id.slice(8, 12) +
-      '-4' +
-      event.id.slice(13, 16) +
-      '-8' +
-      event.id.slice(17, 20) +
-      '-' +
-      event.id.slice(20, 32);
+    const id = calendarItemId(event.id);
     try {
       await withCityTenant(actor, org, 'write', async (db, org) => {
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [event.id]);

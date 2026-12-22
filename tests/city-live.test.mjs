@@ -228,3 +228,62 @@ test('Service worker renders event titles and restricts offer and client destina
   await done;
   assert.equal(notification.title, 'ILUMA CRM');
 });
+
+import {leadNext,meetingTime,noteVat} from '../lib/city-lead-next.ts';
+
+const now=Date.parse('2026-12-23T19:00:00Z');
+const iso=offset=>new Date(now+offset).toISOString();
+const fresh={status:'to_call',created_at:iso(-86400000),timer_started_at:null,contact:null,notes:[]};
+const hint=(text,changes={})=>leadNext({...fresh,notes:[{text,at:iso(0)}],...changes},[],now).next;
+const meet={kind:'meet',starts:now-600000,ends:now+1200000,meet:'https://meet.google.com/example'};
+test('Next action uses the actual status transition, latest note and active lead cycle',()=>{
+  assert.equal(leadNext(fresh,[],now).next.label,'First Call');
+  const retry={...fresh,status:'retry',call_started_at:iso(-1800000),notes:[{text:'Audit',at:iso(-2000000)}]};
+  assert.notEqual(leadNext(retry,[],now-1).next.label,'Αναμονή για Notes');
+  assert.equal(leadNext(retry,[],now).next.label,'Αναμονή για Notes');
+  assert.equal(hint('Δεν απάντησε, πάρε αύριο στις 9 μμ',{status:'retry',call_started_at:iso(-2000000)}).detail,'24/12/2026 · 9 μμ');
+  assert.equal(leadNext({...retry,notes:[{text:'Θέλει προσφορά',at:iso(-60000)},...retry.notes]},[],now).next.label,'Ετοίμασε προσφορά');
+  assert.equal(hint('Έστειλα προσφορά').label,'Ζήτησε απάντηση για την προσφορά');
+  assert.equal(hint('Δεν έστειλα προσφορά').label,'Ετοίμασε προσφορά');
+  assert.equal(hint('Θέλει σε 3 μήνες SEO').action,'schedule');
+  assert.equal(hint('Ζήτησε audit').label,'Ετοίμασε το audit');
+  assert.equal(hint('Να κλείσουμε meet').action,'meet');
+  assert.equal(hint('Κλείσε ραντεβού').action,'visit');
+  assert.equal(hint('Ξαναπάρτον μεθαύριο στις 16:30').detail,'25/12/2026 · 16:30');
+  assert.equal(hint('Μην τον καλέσεις ξανά').action,'notes');
+  assert.equal(hint('Επόμενο: Συζήτηση για το budget').label,'Συζήτηση για το budget');
+  assert.equal(hint('Ζήτησε προσφορά',{timer_started_at:iso(1000)}).label,'First Call');
+});
+test('VAT suggestion masks and prefills an unambiguous number, keeps an appointment and respects corrections',()=>{
+  const notes=(...items)=>items.map(text=>({text,at:iso(-1000)}));
+  for(const sample of ['Α.Φ.Μ. 123 456 789','ΑΦΜ: 123456789','VAT: EL123456789','AFM 123-456-789']){
+    assert.equal(noteVat(notes(sample)),'123456789');
+  }
+  assert.equal(noteVat(notes('094259216')),'094259216');
+  for(const sample of ['ΑΦΜ: 1234567890','ΑΦΜ: 000000000','τηλ: 094259216','2101234567','ΑΦΜ: 123456789 ή ΑΦΜ: 987654321'])
+    assert.equal(noteVat(notes(sample)),undefined);
+  assert.equal(noteVat(notes('Λάθος ΑΦΜ','ΑΦΜ: 123456789')),undefined);
+  const lead={...fresh,notes:notes('Στοιχεία εταιρείας','ΑΦΜ: 123456789')};
+  const action=leadNext(lead,[meet],now);
+  assert.equal(action.next.label,'Κάν’ τον πελάτη');
+  assert.equal(action.next.vat,'123456789');
+  assert.equal(action.next.detail,'ΑΦΜ ••••••789');
+  assert.equal(action.meeting.meet,meet.meet);
+  assert.equal(leadNext({...lead,notes:notes('Μην τον ξαναπάρεις','ΑΦΜ: 123456789')},[],now).next.action,'notes');
+  assert.equal(leadNext({...lead,client_id:'client'},[],now).next.action,'client');
+  assert.equal(leadNext({...lead,status:'lost'},[],now).next.action,'none');
+});
+test('Calendar uses Athens time, prioritizes live and nearest appointments and handles missing confirmation',()=>{
+  const past={...meet,starts:now-3600000,ends:now-300000};
+  const visit={kind:'visit',starts:now+86400000,ends:now+90000000,location:'Αθήνα'};
+  assert.equal(meetingTime(now),'23/12/26 · 9 μμ');
+  assert.equal(meetingTime(Date.parse('2027-07-14T21:15:00Z')),'15/07/27 · 12:15 πμ');
+  assert.equal(leadNext(fresh,[visit,past,meet],now).meeting,meet);
+  assert.equal(leadNext(fresh,[visit,past],now).meeting,visit);
+  assert.equal(leadNext(fresh,[meet],meet.ends).next.label,'Να κλείσεις Deal');
+  assert.equal(leadNext(fresh,[{...past,stage:'Δεν προσήλθε'}],now).next.action,'meet');
+  assert.equal(leadNext(fresh,[{...past,stage:'Ακυρώθηκε'}],now).next.label,'First Call');
+  assert.equal(leadNext(fresh,[{...past,unconfirmed:true,ends:null}],now).next.label,'Επιβεβαίωσε τη συνάντηση');
+  assert.equal(leadNext({...fresh,notes:[{text:'Θέλει προσφορά',at:iso(-100)}]},[past],now).next.label,'Ετοίμασε προσφορά');
+  assert.equal(leadNext({...fresh,timer_started_at:iso(-200)},[past],now).next.label,'First Call');
+});

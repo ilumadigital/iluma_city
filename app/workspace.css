@@ -538,3 +538,48 @@
   .city-ui .push-sample {padding:11px;gap:9px}
   .city-ui .push-tokens button {min-height:44px}
 }
+
+/* Keep the sales timer anchored beside the name. The next step wraps independently. */
+.city-ui .canvas table.lead-grid tbody tr>td[data-label="Επιχείρηση"]::before {display:none}
+.city-ui .canvas table.lead-grid tbody tr>td[data-label="Επιχείρηση"] {container-type:inline-size}
+.lead-head {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start}
+.lead-head .lead-time {margin:0;justify-self:end;white-space:nowrap;line-height:1.35}
+.lead-name {min-width:0}
+.lead-name>span {display:block;font-size:11.5px;font-weight:510;color:var(--muted);margin-bottom:3px}
+.lead-name>b {display:block;font-size:18px;line-height:1.28;overflow-wrap:anywhere}
+.lead-next {
+  grid-column:1/-1;display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;
+  padding:7px 12px;min-width:0;border-radius:12px;background:var(--tint);
+  font-size:13px;font-weight:550;overflow-wrap:anywhere;line-height:1.42;
+}
+.lead-next-title,.lead-next :is(.lead-suggestion,a) {display:inline-flex;align-items:center;gap:6px;min-width:0}
+.lead-next-title {font-size:12px;font-weight:660;color:var(--brand)}
+.lead-next svg {flex:none}
+.city-ui .lead-next .lead-suggestion {
+  flex-wrap:wrap;min-height:32px;margin:0;padding:0;border:0;background:none;color:var(--text);font:inherit;
+  font-size:14px;font-weight:670;text-align:left;overflow-wrap:anywhere
+}
+.city-ui .lead-next :is(button,a) {cursor:pointer}
+.city-ui .lead-next :is(button,a):hover {text-decoration:underline}
+.lead-next :is(.lead-suggestion span,.lead-agenda span,.lead-next>span) {font-size:12px;font-weight:520;color:var(--muted)}
+.lead-next[data-action=convert] {background:color-mix(in srgb,#12aa79 11%,var(--surface))}
+.lead-next[data-action=convert] .lead-next-title {color:#08724b}
+.theme-dark .lead-next[data-action=convert] .lead-next-title {color:#69e4b7}
+.lead-agenda {display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;min-width:0}
+.lead-agenda strong {font-size:14px;font-variant-numeric:tabular-nums}
+.city-ui .lead-agenda a {min-height:32px;color:var(--brand);font-weight:620}
+@container (min-width:680px) {
+  .lead-head {grid-template-columns:minmax(190px,1fr) minmax(0,2fr);gap:7px 16px}
+  .lead-head .lead-name {grid-row:1/3}
+  .lead-head .lead-next {grid-column:2;grid-row:2;justify-self:end;justify-content:flex-end}
+  .lead-head .lead-agenda {justify-content:flex-end}
+}
+@container (max-width:385px) {
+  .lead-head .lead-time {gap:5px;font-size:15px;padding:6px 8px}
+  .lead-head .lead-time>span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .lead-head .lead-name>b {font-size:16px}
+  .lead-next {padding:9px 11px;gap:2px 9px}
+  .lead-next-title {width:100%}
+  .lead-agenda strong {width:100%}
+  .city-ui .lead-agenda a,.city-ui .lead-next .lead-suggestion {min-height:40px}
+}

@@ -1712,6 +1712,40 @@ try {
     assert.equal((await page('lost')).leads[0].notes.length,3);
     await inContext(db=>db.query("UPDATE city_crm.leads SET status='retry' WHERE id=$1",[lead.id]),salesperson);
     assert.equal((await page()).retry,1);
+    const {savedMeetings,linkedEvent,googleMeeting,loadMeetings}=await import('../lib/city-lead-meetings.ts');
+    const {appointmentId,calendarItemId}=await import('../lib/city-calendar.ts');
+    const {rows:[change]}=await inContext(db=>db.query(`INSERT INTO city_crm.activities
+      (organization_id,lead_id,actor_user_id,kind,outcome,note,idempotency_key)
+      VALUES ($1,$2,$3,'status_change','retry','',$4) RETURNING occurred_at`,[org,lead.id,salesperson,randomUUID()]),salesperson);
+    const calling=(await page()).leads[0];
+    assert.equal(Date.parse(calling.call_started_at),change.occurred_at.getTime());
+    assert.equal(calling.has_meeting,false);
+    const original='2099-01-20T14:30';
+    const id=appointmentId(org,lead.id,'meet',original);
+    const linked={kind:'calendar',id:calendarItemId(id),lead_id:lead.id,version:0,title:'Meet · Demo',
+      due_at:original,priority:2,stage:'Ραντεβού',notes:'https://meet.google.com/test\nhttps://calendar.google.com/example'};
+    await work(linked);
+    await work({...linked,version:1,due_at:'2099-01-21T15:00'});
+    assert.equal((await page()).leads[0].has_meeting,true);
+    const data=await inContext(db=>savedMeetings(db,org,[lead.id]),salesperson);
+    assert.equal(data.rows.length,1);
+    assert.deepEqual(linkedEvent(org,data.rows[0]),{id,kind:'meet'});
+    assert.equal(linkedEvent(randomUUID(),data.rows[0]),null);
+    const local=await loadMeetings({...data,connection:undefined});
+    assert.equal(local[lead.id][0].unconfirmed,true);
+    assert.equal(local[lead.id][0].meet,'https://meet.google.com/test');
+    const updated=googleMeeting({id,start:{dateTime:'2099-01-22T21:00:00+02:00'},end:{dateTime:'2099-01-22T22:00:00+02:00'},
+      htmlLink:'javascript:alert(1)',hangoutLink:'https://meet.google.com.example.org/test',location:' Athens ',
+      conferenceData:{entryPoints:[{entryPointType:'video',uri:'https://meet.google.com/changed'}]}},id);
+    assert.equal(updated.starts,Date.parse('2099-01-22T19:00:00Z'));
+    assert.equal(updated.calendar,null);
+    assert.equal(updated.meet,'https://meet.google.com/changed');
+    assert.equal(updated.location,'Athens');
+    assert.equal(googleMeeting({id,status:'cancelled'},id),null);
+    assert.throws(()=>googleMeeting({id:'another'},id));
+    await work({...linked,version:2,archived:true});
+    assert.equal((await page()).leads[0].has_meeting,false);
+    console.log('PASS call start, meeting ownership, reschedule, cancellation, safe links and local fallback');
     const {rows:[day]}=await owner.query("SELECT ((now() AT TIME ZONE 'Europe/Athens')::date+1)::text AS tomorrow");
     await save({...plan,expected_status:'retry',on:day.tomorrow,version:(await page()).leads[0].version});
     assert.equal((await page()).to_call,1);

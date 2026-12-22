@@ -24,6 +24,14 @@ export async function exchange(values: Record<string, string>) {
   return data;
 }
 
+export function appointmentId(org:string, lead:string, kind:string, when:string) {
+  return createHash('sha256').update([org,lead,kind,when].join(':')).digest('hex');
+}
+
+export function calendarItemId(eventId:string) {
+  return eventId.slice(0,8)+'-'+eventId.slice(8,12)+'-4'+eventId.slice(13,16)+'-8'+eventId.slice(17,20)+'-'+eventId.slice(20,32);
+}
+
 export function appointment(input: Record<string, unknown>, org: string, company: string) {
   const { lead, kind, when, guest, location } = input;
   const minutes = Number(input.minutes);
@@ -43,7 +51,7 @@ export function appointment(input: Record<string, unknown>, org: string, company
     (kind === 'visit' && (typeof location !== 'string' || !location.trim() || location.length > 240))
   )
     throw new CityAccessError(400, 'Έλεγξε ημερομηνία, ώρα Αθήνας, διάρκεια και στοιχεία πρόσκλησης.');
-  const id = createHash('sha256').update([org, lead, kind, when].join(':')).digest('hex');
+  const id = appointmentId(org,String(lead),kind,String(when));
   return {
     id,
     summary: (kind === 'meet' ? 'Meet' : 'Ραντεβού') + ' · ' + company,
@@ -77,7 +85,7 @@ export function contactEvent(
   };
 }
 
-async function calendarAccess(credentials: Record<string, unknown>) {
+export async function calendarAccess(credentials: Record<string, unknown>) {
   const { access_token } = await exchange({
     grant_type: 'refresh_token',
     client_id: String(credentials.client_id),

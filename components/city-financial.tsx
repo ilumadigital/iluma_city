@@ -330,13 +330,32 @@ export function CityFinancial({client}:{client?:Customer}) {
       {loaded!==selection?<p role="status">{error?'Δεν φορτώθηκε η επιλογή.':'Αναζήτηση συμφωνιών…'}</p>:<>
       {data.matches>0?<p className="agreement-result" role="status">{data.agreements.length} από {data.matches} {data.matches===1?'συμφωνία':'συμφωνίες'}</p>:view==='pending'&&!term?null:
        <p role="status">{term?'Δεν βρέθηκαν συμφωνίες με αυτά τα κριτήρια.':archive?'Το αρχείο είναι κενό.':'Δεν υπάρχουν συμφωνίες σε αυτή την προβολή.'}</p>}
+      <div className={client?'agreement-stack':'agreement-grid'}>
       {data.agreements.map(agreement=>{
         const historical=Boolean(agreement.draft_plan[0]?.receivedOn);
         const dateHeading=historical?'Ημερομηνία πληρωμής':'Λήξη';
         return <article id={'agreement-'+agreement.id} data-attention={agreement.attention||undefined} className="city-financial-agreement" key={agreement.id}>
         <AgreementHeading agreement={agreement} date={dateLabel(agreement.agreed_on)} amount={euro(agreement.total_cents,agreement.currency)} client={!!client}
-          busy={busy} edit={()=>editAgreement(agreement)}/>
+          busy={busy} edit={()=>editAgreement(agreement)}
+          progress={!client&&agreement.finalized_at&&!agreement.settlement&&!archive?{
+            paid:euro(agreement.paid_cents,agreement.currency),
+            balance:euro(String(BigInt(agreement.total_cents)-BigInt(agreement.paid_cents)),agreement.currency)
+          }:undefined}/>
         <div className="city-client-actions">
+        {!client && (
+          <Link className="button button-outline"
+            href={
+              '/clients/' +
+              agreement.client_id +
+              '?view=projects' +
+              (agreement.archived ? '&agreements=archive' : '') +
+              '#agreement-' +
+              agreement.id
+            }
+          >
+            Καρτέλα πελάτη
+          </Link>
+        )}
         <DeleteRecord kind="agreement" id={agreement.id} version={agreement.version} disabled={busy||!!form||!!editing}
           title={agreement.client_name+' · '+agreement.title} paidCents={agreement.paid_cents} paid={euro(agreement.paid_cents,agreement.currency)}
           onDeleted={()=>{setNotice('Η συμφωνία διαγράφηκε.');setError('');setFocus('');refresh()}}/>
@@ -385,6 +404,7 @@ export function CityFinancial({client}:{client?:Customer}) {
           </tr>)}</tbody>
         </table></div>:null}</details>
       </article>})}
+      </div>
       {data.more&&<button type="button" className="button button-outline" disabled={loading||busy}
         onClick={()=>{setError('');setLoading(true);setOffset(data.agreements.length);}}>Φόρτωση περισσότερων</button>}
       </>}

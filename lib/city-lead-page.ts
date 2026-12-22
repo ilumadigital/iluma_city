@@ -13,6 +13,13 @@ export async function leadPage(db: PoolClient, org: string, query: string, statu
  SELECT f.* FROM filtered f ORDER BY coalesce(f.timer_started_at,f.created_at) DESC,f.id LIMIT 100 OFFSET $4
  ), enriched AS (
  SELECT p.*,website.details AS website_details,
+ CASE WHEN p.status='retry' THEN coalesce((
+   SELECT max(a.occurred_at) FROM city_crm.activities a
+   WHERE a.organization_id=$1 AND a.lead_id=p.id AND a.kind='status_change'
+     AND a.outcome='retry' AND a.deleted_at IS NULL
+ ),p.timer_started_at,p.created_at) END AS call_started_at,
+ EXISTS(SELECT 1 FROM city_crm.work_items w WHERE w.organization_id=$1 AND w.lead_id=p.id
+   AND w.kind='calendar' AND NOT w.archived AND w.stage NOT IN ('Ακυρώθηκε','Χάθηκε')) AS has_meeting,
  (SELECT coalesce(json_agg(json_build_object('text',a.note,'at',a.occurred_at,'author',wp.display_name) ORDER BY a.occurred_at DESC,a.id),'[]')
     FROM city_crm.activities a LEFT JOIN city_crm.work_profiles wp
     ON wp.organization_id=a.organization_id AND wp.user_id=a.actor_user_id

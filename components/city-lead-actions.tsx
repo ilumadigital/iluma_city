@@ -174,11 +174,13 @@ export function DeleteLead({
 
 export function LeadActionForm({
   action,
+  initialVat,
   lead,
   close,
   complete,
 }: {
   action: LeadAction;
+  initialVat?:string;
   lead: Lead;
   close: () => void;
   complete: (message: string) => void;
@@ -295,7 +297,7 @@ export function LeadActionForm({
             <form onSubmit={submit}>
               {convert ? (
                 <>
-                  <AutomaticVat
+                  <AutomaticVat initialVat={initialVat}
                     required
                     disabled={busy}
                     onExisting={setMatch}

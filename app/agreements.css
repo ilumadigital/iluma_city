@@ -100,3 +100,43 @@
  .city-entry .deal-form .entry-actions :is([value=finalize],:only-child) {grid-column:1/-1}
  .city-entry .deal-form .entry-actions:has([value=draft][hidden]) .button:first-child {grid-column:1/-1}
 }
+
+/* Same responsive columns as the customer grid, with room for an expanded payment plan. */
+.agreement-stack,.agreement-grid {display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:14px}
+.agreement-grid {grid-template-columns:repeat(auto-fill,minmax(min(100%,348px),1fr))}
+.agreement-grid:has(>article>details[open]) {align-items:start}
+.city-ui .agreement-grid>.city-financial-agreement {
+  display:flex;flex-direction:column;min-width:0;gap:12px;padding:17px;border-radius:18px;
+  overflow-wrap:anywhere;scroll-margin-block:90px;box-shadow:0 2px 6px #19327006;
+}
+.city-ui .agreement-grid>.city-financial-agreement:focus-within {border-color:var(--brand)}
+.city-ui .agreement-grid .agreement-heading {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.city-ui .agreement-grid .agreement-heading h3 {font-weight:680;letter-spacing:-.025em}
+.city-ui .agreement-grid .agreement-heading p {font-size:13px;line-height:1.45;margin:5px 0 0}
+.city-ui .agreement-grid .agreement-price {
+  display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;
+  border-top:1px solid var(--line);padding-top:12px
+}
+.city-ui .agreement-grid .agreement-price strong {font-size:20px;letter-spacing:-.03em}
+.agreement-received {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:11px 12px;
+  background:var(--field);border-radius:12px;font-size:14px;font-variant-numeric:tabular-nums
+}
+.agreement-received span {display:block;color:var(--muted);font-size:12px;margin-bottom:3px}
+.agreement-received>div:last-child {text-align:right}
+.city-ui .agreement-grid .agreement-reason {margin:0;padding:12px}
+.city-ui .agreement-grid .agreement-reason .button {width:100%}
+.city-ui .agreement-grid .agreement-links:empty {display:none}
+.city-ui .agreement-grid .agreement-links {margin:0;gap:0 12px}
+.city-ui .agreement-grid .city-financial-agreement>.city-client-actions {
+  gap:8px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;margin-top:auto
+}
+.city-ui .agreement-grid .city-financial-agreement>.city-client-actions .button {
+  font-size:13px;min-width:0;line-height:1.3;white-space:normal;padding-inline:10px
+}
+.city-ui .agreement-grid .city-financial-agreement>details>summary {line-height:1.5;font-size:13px}
+.city-ui .agreement-grid .city-financial-agreement>details {min-width:0;padding-top:8px}
+@media (max-width:480px) {
+  .city-ui .agreement-grid>.city-financial-agreement {padding:14px}
+  .city-ui .agreement-grid .city-financial-agreement>.city-client-actions {grid-template-columns:1fr}
+}

@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
     if(!/^\d{1,6}$/.test(offset))return json({error:'Invalid offset'},400);
     const data = await withCityTenant(userId, req.headers.get('x-city-organization-id'), 'read', async (client, organizationId, role) => {
       if (['owner','admin','sales'].includes(role)) await wakeLeadContacts(client, organizationId);
-      return leadPage(client,organizationId,query,status,Number(offset));
+      return {...await leadPage(client,organizationId,query,status,Number(offset)),canReadCalendar:['owner','admin','sales'].includes(role)};
     });
     return json(data);
   } catch (error) {
