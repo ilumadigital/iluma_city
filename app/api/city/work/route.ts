@@ -3,7 +3,7 @@ import { getVerifiedCityUserId } from '@/lib/city-session';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 import { financialText, financialId, FinancialInputError } from '@/lib/city-financial-fields';
 import { projectOptions, projectAction } from '@/lib/city-project-money';
-import { listWork, saveWork, orderWork, meetingCard } from '@/lib/city-work';
+import { listWork, saveWork, orderWork, meetingCard, deleteTodo } from '@/lib/city-work';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 const json = (value: unknown, status = 200) =>
@@ -76,6 +76,7 @@ async function handle(req: NextRequest, write: boolean) {
             );
           }
           if (role === 'viewer') throw new CityAccessError(403, 'Χρειάζεται δικαίωμα επεξεργασίας.');
+          if (input.action === 'deleteTodo') return deleteTodo(db,org,input);
           if (input.action === 'order') return orderWork(db, org, input);
           if (input.action === 'meeting-card') return meetingCard(db, org, input);
           if (input.action === 'profile') {

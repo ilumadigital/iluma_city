@@ -1,4 +1,5 @@
 'use client';
+import {DeleteRecord} from './city-delete-record';
 import {useState} from 'react';
 import Link from 'next/link';
 import type {LedgerRow} from '@/lib/city-annual-ledger';
@@ -10,7 +11,7 @@ const fields = [['charged','Χρεώσεις'],['nexi','Nexi'],['bank','Τραπ
   ['cash','Μετρητά'],['other','Λοιπά'],['invoices','Απευθείας σε παραστατικά'],
   ['balance','Ενεργό υπόλοιπο'],['future','Μελλοντικό υπόλοιπο'],['credit','Πιστωτικό']] as const;
 
-export function AnnualClients({rows,until}:{rows:LedgerRow[];until:string}){
+export function AnnualClients({rows,until,reload}:{rows:LedgerRow[];until:string;reload:()=>void}){
   const [query,filter]=useState('');
   const visible=rows.filter(r=>r.name.toLocaleLowerCase('el').includes(query.trim().toLocaleLowerCase('el')));
   return <section className="annual-clients">
@@ -30,9 +31,12 @@ export function AnnualClients({rows,until}:{rows:LedgerRow[];until:string}){
         <dl>{fields.map(([key,label])=>['cash','other','invoices','credit'].includes(key)&&r[key]==='0'?null:
           <div key={key}><dt>{label}</dt><dd>{money(r[key])}</dd></div>)}</dl>
         {!!r.movements.length&&<details><summary>Αναλυτικές κινήσεις · {r.movements.length}</summary>
-          {r.movements.map((m,i)=><div className="ledger-line" key={i}>
+          {r.movements.map(m=><div className="ledger-line" key={m.kind+m.id}>
             <span>{m.day.split('-').reverse().join('/')}</span><span>{channels[m.kind]}<small>{m.label}</small></span>
             <b>{money(m.amount)}</b>
+            {['bank','cash','other'].includes(m.kind)&&<DeleteRecord kind="payment" id={m.id}
+              title={[r.name,channels[m.kind],m.day.split('-').reverse().join('/'),money(m.amount),m.label].join(' · ')}
+              paidCents={m.amount} paid={money(m.amount)} onDeleted={reload}/>}
           </div>)}
         </details>}
       </article>

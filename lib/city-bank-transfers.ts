@@ -161,11 +161,14 @@ type Submission = {
   id:string;client_id:string;client_name:string;receivable_id:string;label:string;project_title:string;
   currency:FinancialCurrency;bank_name:string;declared_cents:string|null;deposited_on:string|null;depositor:string;
   notes:string;state:'pending'|'confirmed'|'rejected';created_at:string;reviewed_at:string|null;reviewed_by:string|null;
+  confirmed_cents:string|null;received_on:string|null;reversed:boolean;
   review_note:string|null;payment_id:string|null;receipt_id:string|null;receipt_email_status:string|null;
 };
 
 const submissionSelect = `
-  SELECT s.id,r.client_id,c.name AS client_name,r.id AS receivable_id,r.label,a.title AS project_title,r.currency,
+  SELECT s.id,paid.amount_cents::text AS confirmed_cents,paid.received_on::text AS received_on,
+    EXISTS (SELECT 1 FROM city_crm.financial_payments v WHERE v.organization_id=s.organization_id AND v.reversed_payment_id=s.payment_id) AS reversed,
+    r.client_id,c.name AS client_name,r.id AS receivable_id,r.label,a.title AS project_title,r.currency,
     s.bank_snapshot->>'name' AS bank_name,s.declared_cents::text,s.deposited_on::text,s.depositor,s.notes,
     s.state,s.created_at,s.reviewed_at,s.reviewed_by,s.review_note,s.payment_id,
     d.id AS receipt_id,CASE WHEN mail.id IS NOT NULL THEN coalesce(mail.finished_as,'queued') END AS receipt_email_status
@@ -174,6 +177,7 @@ const submissionSelect = `
   JOIN city_crm.financial_receivables r ON r.organization_id=q.organization_id AND r.id=q.receivable_id
   JOIN city_crm.financial_agreements a ON a.organization_id=r.organization_id AND a.id=r.agreement_id
   JOIN city_crm.clients c ON c.organization_id=r.organization_id AND c.id=r.client_id
+  LEFT JOIN city_crm.financial_payments paid ON paid.organization_id=s.organization_id AND paid.id=s.payment_id
   LEFT JOIN city_crm.financial_documents d ON d.organization_id=s.organization_id AND d.payment_id=s.payment_id
   LEFT JOIN city_crm.financial_email_queue mail ON mail.organization_id=d.organization_id AND mail.document_id=d.id AND mail.schedule_key='initial'
   WHERE s.organization_id=$1
@@ -192,7 +196,7 @@ export async function reviewBankSubmission(db:PoolClient,org:string,user:string,
   if (!current) throw new CityAccessError(404,'Το καταθετήριο δεν βρέθηκε.');
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[org+':financial:client:'+current.client_id]);
   const {rows:[submission]} = await db.query<Submission>(submissionSelect+' AND s.id=$2',[org,id]);
-  if (submission.state!=='pending') throw new CityAccessError(409,'Το καταθετήριο έχει ήδη ελεγχθεί.');
+  if (!submission || submission.state!=='pending') throw new CityAccessError(409,'Το καταθετήριο έχει ήδη ελεγχθεί.');
   const note = financialText(raw.note,1000,'Σημείωση ελέγχου',raw.action==='reject');
   let paymentId = null;
   if (raw.action==='confirm') {

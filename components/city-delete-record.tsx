@@ -8,12 +8,16 @@ const labels = {
   proposal: 'προσφοράς',
   subscription: 'συνδρομής',
   renewal: 'ανανέωσης',
+  payment: 'είσπραξης',
+  deposit: 'καταθετηρίου',
+  todo: 'εργασίας',
+  invoice_task: 'εργασίας τιμολόγησης',
 };
 type Props = {
   kind: keyof typeof labels;
   id: string;
   title: string;
-  version: number;
+  version?: number;
   state?: string;
   paidCents?: string;
   paid?: string;
@@ -40,24 +44,36 @@ export function DeleteRecord({
   // Freeze the values shown at confirmation time, even if a live update arrives.
   const [snapshot, select] = useState({ version, state, paidCents, paid, title });
   const hasPayments = kind === 'agreement' && snapshot.paidCents !== '0';
+  const mustConfirm = hasPayments || kind === 'payment';
+  const notes: Record<keyof typeof labels,string> = {
+    agreement: 'Η συμφωνία και οι δόσεις της θα αφαιρεθούν από τις λίστες και τα υπόλοιπα. Οι σύνδεσμοι πληρωμής θα απενεργοποιηθούν. Η προσφορά, το έργο και τα παραστατικά διατηρούνται.',
+    proposal: 'Θα αφαιρεθεί μόνο αυτή η έκδοση και θα απενεργοποιηθεί ο σύνδεσμός της. Τυχόν συμφωνία διατηρείται.',
+    subscription: 'Θα σταματήσουν οι επόμενες χρεώσεις και υπενθυμίσεις. Οι υπάρχουσες συμφωνίες, οφειλές και πληρωμές διατηρούνται.',
+    renewal: 'Θα σταματήσουν οι επόμενες χρεώσεις και υπενθυμίσεις. Οι υπάρχουσες συμφωνίες, οφειλές και πληρωμές διατηρούνται.',
+    payment: 'Το ποσό θα αφαιρεθεί από τις εισπράξεις με αντιλογισμό. Τυχόν συνδεδεμένες δόσεις θα εμφανιστούν ξανά ως οφειλές. Το καταθετήριο και το To Do τιμολόγησης θα αφαιρεθούν. Δεν γίνεται επιστροφή χρημάτων.',
+    deposit: 'Το καταθετήριο θα αφαιρεθεί από τη λίστα και τον έλεγχο. Δεν επηρεάζονται οι εισπράξεις.',
+    todo: 'Η εργασία θα αφαιρεθεί από τη λίστα, το ημερολόγιο και το αρχείο.',
+    invoice_task: 'Η εργασία θα αφαιρεθεί και θα σταματήσουν οι υπενθυμίσεις. Η είσπραξη και τα παραστατικά διατηρούνται.',
+  };
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!reason.trim() || busy || (hasPayments && !confirmed)) return;
+    if (!reason.trim() || busy || (mustConfirm && !confirmed)) return;
     lock(true);
     fail('');
     try {
-      const response = await fetch('/api/city/financial', {
+      const response = await fetch(kind === 'todo' ? '/api/city/work' : '/api/city/financial', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify({
-          action: 'deleteRecord',
+          action: kind === 'todo' ? 'deleteTodo' : 'deleteRecord',
           kind,
           id,
           reason: reason.trim(),
           version: snapshot.version,
           state: snapshot.state,
           paidCents: snapshot.paidCents,
-          keepPayments: confirmed,
+          keepPayments: hasPayments && confirmed,
+          confirmReversal: kind === 'payment' && confirmed,
         }),
       });
       const result = await response.json();
@@ -75,8 +91,9 @@ export function DeleteRecord({
     <>
       <button
         type="button"
-        className="button button-red"
+        className="button button-red no-print"
         data-delete-record={kind}
+        aria-label={heading+' · '+title}
         disabled={disabled || busy}
         onClick={() => {
           write('');
@@ -86,20 +103,14 @@ export function DeleteRecord({
           show(true);
         }}
       >
-        {heading}
+        {['payment','deposit','todo','invoice_task'].includes(kind) ? 'Διαγραφή' : heading}
       </button>
       {open &&
         createPortal(
           <CityEditor title={heading} busy={busy} error={error} dismiss={() => show(false)}>
             <form onSubmit={submit} className="city-removal">
               <strong>{snapshot.title}</strong>
-              <p>
-                {kind === 'agreement'
-                  ? 'Η συμφωνία και οι δόσεις της θα αφαιρεθούν από τις λίστες και τα υπόλοιπα. Οι σύνδεσμοι πληρωμής θα απενεργοποιηθούν. Η προσφορά, το έργο και τα παραστατικά διατηρούνται.'
-                  : kind === 'proposal'
-                    ? 'Θα αφαιρεθεί μόνο αυτή η έκδοση και θα απενεργοποιηθεί ο σύνδεσμός της. Τυχόν συμφωνία διατηρείται.'
-                    : 'Θα σταματήσουν οι επόμενες χρεώσεις και υπενθυμίσεις. Οι υπάρχουσες συμφωνίες, οφειλές και πληρωμές διατηρούνται.'}
-              </p>
+              <p>{notes[kind]}</p>
               <label>
                 Αιτιολογία διαγραφής *
                 <textarea
@@ -112,7 +123,7 @@ export function DeleteRecord({
                   disabled={busy}
                 />
               </label>
-              {hasPayments && (
+              {mustConfirm && (
                 <label className="city-confirm-payment">
                   <input
                     type="checkbox"
@@ -121,8 +132,9 @@ export function DeleteRecord({
                     checked={confirmed}
                     onChange={(e) => confirm(e.target.checked)}
                   />
-                  Καταλαβαίνω ότι οι πληρωμές {snapshot.paid} παραμένουν στο ιστορικό και το υπόλοιπο της
-                  συμφωνίας θα αφαιρεθεί.
+                  {kind === 'payment'
+                    ? 'Επιβεβαιώνω τη διαγραφή της είσπραξης των ' + snapshot.paid + '.'
+                    : 'Καταλαβαίνω ότι οι πληρωμές ' + snapshot.paid + ' παραμένουν στο ιστορικό και το υπόλοιπο της συμφωνίας θα αφαιρεθεί.'}
                 </label>
               )}
               <small>
@@ -140,7 +152,7 @@ export function DeleteRecord({
                 <button
                   type="submit"
                   className="button button-red"
-                  disabled={busy || !reason.trim() || (hasPayments && !confirmed)}
+                  disabled={busy || !reason.trim() || (mustConfirm && !confirmed)}
                 >
                   {busy ? 'Διαγραφή…' : 'Επιβεβαίωση διαγραφής'}
                 </button>

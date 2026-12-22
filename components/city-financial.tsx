@@ -361,7 +361,7 @@ export function CityFinancial({client}:{client?:Customer}) {
         <h3>Πρόσφατες εισπράξεις συμφωνιών και προκαταβολές</h3>
         <div className="scroll-x"><table><thead><tr><th>Ημερομηνία</th><th>Τρόπος</th><th>Ποσό</th><th>Ακατανέμητο</th><th>Ενέργειες</th></tr></thead>
           <tbody>{data.payments.map(payment=><tr key={payment.id}>
-            <td data-label="Ημερομηνία">{dateLabel(payment.received_on)}</td><td data-label="Τρόπος">{methods[payment.method]}{payment.reference&&<small>{payment.reference}</small>}</td>
+            <td data-label="Ημερομηνία">{dateLabel(payment.received_on)}</td><td data-label="Τρόπος">{payment.nexi?'Nexi':methods[payment.method]}{payment.reference&&<small>{payment.reference}</small>}</td>
             <td data-label="Ποσό">{payment.reversed_payment_id?'−':''}{euro(payment.amount_cents,payment.currency)}</td>
             <td data-label="Ακατανέμητο">{payment.reversed||payment.reversed_payment_id?'Αντιλογισμός':euro(String(credit(payment)),payment.currency)}</td>
             <td data-label="Ενέργειες"><ActionBar>
@@ -369,7 +369,13 @@ export function CityFinancial({client}:{client?:Customer}) {
               {payment.email_status&&<small>{emailStatus[payment.email_status]}</small>}
               {!payment.reversed&&!payment.reversed_payment_id&&<>
               {credit(payment)>BigInt(0)&&<button type="button" className="button button-outline" onClick={()=>editReceipt({kind:'allocate',payment})}>Κατανομή</button>}
-              <button type="button" className="button button-outline" onClick={()=>editReceipt({kind:'reverse',payment})}>Αντιλογισμός</button>
+              {!payment.nexi&&<>
+                <button type="button" className="button button-outline" onClick={()=>editReceipt({kind:'reverse',payment})}>Αντιλογισμός</button>
+                <DeleteRecord kind="payment" id={payment.id} disabled={busy}
+                  title={[methods[payment.method],dateLabel(payment.received_on),euro(payment.amount_cents,payment.currency),payment.reference].filter(Boolean).join(' · ')}
+                  paidCents={payment.amount_cents} paid={euro(payment.amount_cents,payment.currency)}
+                  onDeleted={()=>{setReceipt(null);setNotice('Η είσπραξη διαγράφηκε.');refresh()}}/>
+              </>}
               </>}
             </ActionBar></td>
           </tr>)}</tbody>

@@ -15,7 +15,9 @@ export async function clientTimeline(db:PoolClient,org:string,client:string){
  FROM city_crm.financial_payments p
  LEFT JOIN city_crm.financial_documents d ON d.organization_id=p.organization_id AND d.payment_id=p.id
  LEFT JOIN city_crm.financial_documents original ON original.organization_id=p.organization_id AND original.payment_id=p.reversed_payment_id
- WHERE p.organization_id=$1 AND p.client_id=$2
+ WHERE p.organization_id=$1 AND p.client_id=$2 AND NOT EXISTS (
+   SELECT 1 FROM city_crm.record_deletions d WHERE d.organization_id=p.organization_id
+     AND d.kind='payment' AND d.target=coalesce(p.reversed_payment_id,p.id))
  UNION ALL
  SELECT r.id,coalesce((q.issued_at AT TIME ZONE 'Europe/Athens')::date,a.agreed_on)::text,'city',
  CASE WHEN q.id IS NULL THEN 'planned' ELSE 'request' END,r.amount_cents::text,r.currency,

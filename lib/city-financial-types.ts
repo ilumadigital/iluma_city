@@ -54,6 +54,7 @@ export type FinancialReceivable = {
 };
 
 export type FinancialPayment = {
+  nexi: boolean;
   id: string;
   currency: FinancialCurrency;
   amount_cents: string;

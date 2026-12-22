@@ -44,7 +44,7 @@ function Summary({data}:{data:FinancialOverview}) {
       <div><dt>Τρέχων μήνας</dt><dd>{money(row.month_cents,row.currency)}</dd></div>
       <div><dt>Προηγούμενος μήνας</dt><dd>{money(row.previous_cents,row.currency)}</dd></div>
       <div><dt>Nexi αυτόν τον μήνα</dt><dd>{money(row.nexi_month_cents,row.currency)}</dd></div>
-      <div><dt>Επιβεβαιωμένα καταθετήρια αυτόν τον μήνα</dt><dd>{money(row.bank_month_cents,row.currency)}</dd></div>
+      <div><dt>Τραπεζικές μεταφορές αυτόν τον μήνα</dt><dd>{money(row.bank_month_cents,row.currency)}</dd></div>
       <div><dt>Λοιπές καταχωρίσεις αυτόν τον μήνα</dt><dd>{money(row.manual_month_cents,row.currency)}</dd></div>
       {row.unlinked_cents!==null&&<div><dt>Χωρίς αντιστοίχιση myDATA</dt><dd>{money(row.unlinked_cents,row.currency)}</dd></div>}
     </dl>)}

@@ -41,6 +41,6 @@ export async function invoiceTasks(db:PoolClient,org:string) {
     JOIN city_crm.clients c ON c.organization_id=$1 AND c.id=p.client_id
     LEFT JOIN city_crm.client_billing_profiles b ON b.organization_id=$1 AND b.client_id=c.id
     LEFT JOIN totals t ON t.payment_id=p.id
-    WHERE e.organization_id=$1 AND e.kind='invoice' ORDER BY e.created_at DESC,e.seq DESC
+    WHERE e.organization_id=$1 AND e.kind='invoice' AND e.state IN ('open','progress','done') ORDER BY e.created_at DESC,e.seq DESC
   `,[org])).rows;
 }

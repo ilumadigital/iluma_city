@@ -1,4 +1,5 @@
 import 'server-only';
+import { nexiPaymentSql } from './city-payment-source';
 import { agreementStatusSql } from './city-agreement-status';
 import type { AgreementCounts, AgreementView } from './city-financial-types';
 import { createHash } from 'node:crypto';
@@ -40,6 +41,7 @@ const receivableFields = `
   COALESCE((SELECT sum(a.amount_cents) FROM live a WHERE a.receivable_id=r.id),0)::text AS paid_cents`;
 
 const paymentFields = `
+  ${nexiPaymentSql} AS nexi,
   p.id,p.currency,p.amount_cents::text,p.received_on::text,p.method,p.reference,p.notes,p.reversed_payment_id,
   (SELECT id FROM city_crm.financial_documents WHERE organization_id=p.organization_id AND payment_id=p.id) AS document_id,
   (SELECT COALESCE(mail.finished_as,'queued') FROM city_crm.financial_email_queue mail
@@ -112,7 +114,9 @@ export async function readFinancialWorkspace(db: PoolClient, org: string, client
     ),
     payments AS (
       SELECT ${paymentFields},p.created_at FROM city_crm.financial_payments p
-      WHERE p.organization_id=$1 AND p.client_id=$2
+      WHERE p.organization_id=$1 AND p.client_id=$2 AND NOT EXISTS (
+        SELECT 1 FROM city_crm.record_deletions d WHERE d.organization_id=p.organization_id
+          AND d.kind='payment' AND d.target=coalesce(p.reversed_payment_id,p.id))
       ORDER BY p.created_at DESC,p.id DESC LIMIT 30
     ),
     contract_totals AS (
@@ -404,6 +408,7 @@ async function allocate(context: Context, action: Extract<FinancialAction,{actio
 async function reverse(context: Context, action: Extract<FinancialAction,{action:'reverse'}>) {
   const {db,org,clientId,user} = context;
   const payment = await getPayment(context,action.paymentId);
+  if (payment.nexi) throw new CityAccessError(409,'Οι πληρωμές Nexi δεν διαγράφονται ή αντιλογίζονται από εδώ.');
   if (action.receivedOn<payment.received_on)
     throw new CityAccessError(409,'Η ημερομηνία αντιλογισμού προηγείται της είσπραξης.');
   const {rows:[reversal]} = await db.query<{ id: string }>(`

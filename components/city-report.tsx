@@ -28,7 +28,7 @@ export function CityReport({mode}:{mode:'remaining'|'year'}){
  }
  const [overdue,setOverdue]=useState(false);
  const [response,setResponse]=useState<{key:string;data?:Report&Awaited<ReturnType<typeof costReport>>;error?:string}>();
- const key=new URLSearchParams({report:mode,held:held?'1':'0',revision:String(revision),year:String(year),offset:String(offset),overdue:overdue?'1':'0'}).toString();
+ const key=new URLSearchParams({report:mode,held:held?'1':'0',year:String(year),offset:String(offset),overdue:overdue?'1':'0'}).toString();
  const liveRevision=useLiveVersion('payments receipts costs clients agreements subscriptions mydata office');
   useEffect(()=>{
   const controller=new AbortController();
@@ -38,7 +38,7 @@ export function CityReport({mode}:{mode:'remaining'|'year'}){
    if(!controller.signal.aborted)setResponse({key,data:body});
   }).catch(issue=>{if(!controller.signal.aborted)setResponse({key,error:issue.message})});
   return ()=>controller.abort();
- },[liveRevision,key]);
+ },[liveRevision,key,revision]);
  const result=response?.key===key?response:undefined;
  const data=result?.data;
  return <section className="panel"><div className="panel-body city-financial">
