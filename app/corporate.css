@@ -326,6 +326,9 @@
   margin: 0;
   min-width: 0;
 }
+.city-kpis {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
 .city-dash .city-kpi {
   display: flex;
   flex-wrap: wrap;
@@ -373,6 +376,10 @@
 .city-kpi:nth-child(3) i {
   background: #fff1de;
   color: #955511;
+}
+.city-kpi:nth-child(4) i {
+  background: #e6efff;
+  color: #305bbb;
 }
 .city-panels {
   grid-template-columns: minmax(0, 1.88fr) minmax(302px, 1fr);
@@ -606,6 +613,9 @@
   .city-profile summary span:nth-child(2) {
     display: none;
   }
+  .city-ui .city-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .city-ui .city-kpi strong {
     font-size: 21px;
   }
@@ -642,23 +652,13 @@
     font-size: 12px;
   }
   .city-ui .city-kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
-  }
-  .city-kpi:first-child {
-    grid-column: 1/-1;
-  }
-  .city-kpi:first-child i {
-    display: grid;
   }
   .city-ui .city-kpi {
     padding: 14px;
   }
   .city-ui .city-kpi strong {
     font-size: clamp(16px, 5vw, 22px);
-  }
-  .city-ui .city-kpi:first-child strong {
-    font-size: 26px;
   }
   .city-ui .city-kpi span,
   .city-ui .city-kpi small {

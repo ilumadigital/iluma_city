@@ -103,6 +103,36 @@ try {
   const form={action:'save',title:'Test agreement',agreedOn:'2026-12-01',currency:'EUR',amount:'3000',vat:'0',vatIncluded:true,
     recipientEmail:'demo@example.test',installments:[{label:'Start',basis:'percent',value:'40'},{label:'Milestone',basis:'percent',value:'30'},
       {label:'Handover',basis:'percent',value:'30',activateOn:'2026-12-03'}]};
+  const {readFinancialOverview}=await import('../lib/city-financial-overview.ts');
+  await inContext(async db=>{
+    await db.query('SAVEPOINT dashboard_revenue');
+    const post=values=>applyFinancialAction(db,org,user,randomUUID(),financialAction({clientId:created,...values}));
+    const forecast=async(days=30)=>(await readFinancialOverview(db,org,days)).forecast;
+    const project={...form,intent:'finalize',noEmail:true,installments:[
+      form.installments[0],form.installments[1],{...form.installments[2],dueOn:'2032-01-19'}
+    ]};
+    await post({...project,intent:'draft'});
+    assert.deepEqual(await forecast(),[]);
+    await post(project);
+    const pending=(await readFinancialWorkspace(db,org,created,0)).receivables[1];
+    // The undated active first installment is already in open balances. The third has a due date.
+    const [eur]=await forecast(7);
+    assert.equal(eur.undated_cents,'210000');
+    assert.equal(eur.undated_project_cents,'90000');
+    const other=await post({...form,intent:'finalize',currency:'USD',noEmail:true});
+    const payment=await post({action:'collect',method:'cash',amount:'100.25',currency:'EUR',
+      receivedOn:'2026-12-05',receivableId:pending.id,sendReceipt:false});
+    assert.deepEqual((await forecast(365)).map(row=>[row.currency,row.undated_project_cents]),
+      [['EUR','79975'],['USD','180000']]);
+    await post({action:'reverse',paymentId:payment.paymentId,reason:'Synthetic',receivedOn:'2026-12-06'});
+    assert.equal((await forecast())[0].undated_project_cents,'90000');
+    await post({action:'activate',receivableId:pending.id});
+    assert.equal((await forecast())[0].undated_project_cents,'0');
+    await db.query("INSERT INTO city_crm.office_events(organization_id,kind,target,state) VALUES($1,'archive',$2,'hidden')",[org,other.id]);
+    assert.deepEqual((await forecast()).map(row=>row.currency),['EUR']);
+    await db.query('ROLLBACK TO SAVEPOINT dashboard_revenue');
+  });
+  console.log('PASS Revenue counts only outstanding undated future installments by currency');
   const {mock}=await import('node:test');
   const {depositCutoff,isOldDeposit}=await import('../lib/city-deposit-date.ts');
   assert.equal(depositCutoff(new Date('2026-12-21T21:59:59Z')),'2026-12-18');
@@ -745,7 +775,6 @@ try {
     WHERE q.organization_id=$1 AND document_id=$2 ORDER BY q.scheduled_on`,[org,renewal.last_document_id]);
   assert.deepEqual(recurringEmails.rows.map(row=>row.schedule_key),[
     'initial','reminder-15','reminder-7','reminder-3','reminder-1','reminder-0']);
-  const {readFinancialOverview}=await import('../lib/city-financial-overview.ts');
   const beforeRenewalPayment=await inContext(db=>readFinancialOverview(db,org,30,'day',clock.today));
   await act({action:'collect',currency:'EUR',method:'bank_transfer',receivedOn:clock.today,receivableId:renewalDue.id,amount:'120'});
   const day=await inContext(db=>readFinancialOverview(db,org,30,'day',clock.today));
