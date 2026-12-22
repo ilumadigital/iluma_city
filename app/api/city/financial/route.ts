@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { financialAction } from '@/lib/city-financial-actions';
+import { agreementViews, type AgreementView } from '@/lib/city-financial-types';
 import { applyFinancialAction, previewAgreementProforma, readFinancialWorkspace } from '@/lib/city-financial-db';
 import { pdfResponse, renderFinancialPdf } from '@/lib/city-financial-documents';
 import { previewFinancialEmail, sendTestPaymentLink, testPaymentLinkConfig } from '@/lib/city-financial-mail';
@@ -38,8 +39,12 @@ export async function GET(req: NextRequest) {
     const clientId = raw===null ? null : financialId(raw);
     const offsetText = req.nextUrl.searchParams.get('offset')??'0';
     if (!/^\d{1,6}$/.test(offsetText)) throw new FinancialInputError('Μη έγκυρη σελίδα.');
+    const view = req.nextUrl.searchParams.get('view') as AgreementView | null;
+    if (view !== null && !agreementViews.includes(view)) throw new FinancialInputError('Μη έγκυρο φίλτρο συμφωνιών.');
+    const query = req.nextUrl.searchParams.get('q')?.trim().slice(0,200) || '';
+    const focus = req.nextUrl.searchParams.get('focus');
     const workspace=await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',
-      (db,org) => readFinancialWorkspace(db,org,clientId,Number(offsetText)));
+      (db,org) => readFinancialWorkspace(db,org,clientId,Number(offsetText),{view,query,focus:focus?financialId(focus):null}));
     return json({...workspace,testPaymentLinkRecipient:testPaymentLinkConfig()?.recipient??null});
   } catch (error) {
     return failure(error);
