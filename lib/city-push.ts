@@ -3,7 +3,9 @@ import { createHash } from 'node:crypto';
 import { sendNotification, type PushSubscription } from 'web-push';
 import { withCityTenant } from './city-tenant';
 import { decryptIntegrationCredentials } from './city-settings-crypto';
-import { pushMessage, subscription, type PushFacts, type PushKind } from './city-push-fields';
+import { subscription, type PushKind } from './city-push-fields';
+import { readPushTemplates } from './city-push-template-db';
+import { renderPush, templateKey } from './city-push-templates';
 import { isLeadEvent, pushFacts, type EventKind } from './city-push-events';
 
 export function pushKey(org: string) {
@@ -18,8 +20,8 @@ export function pushKey(org: string) {
 export function digest(value: string) {
   return createHash('sha256').update(value).digest('hex');
 }
-export async function notify(sub: PushSubscription, kind: PushKind, key: string, facts?: PushFacts) {
-  const { title, body, path } = pushMessage(kind, facts);
+export async function notify(sub: PushSubscription, kind: PushKind, key: string,
+  { title, body, path }: { title: string; body: string; path: string }) {
   const topic = digest(key).slice(0, 30);
   return sendNotification(sub, JSON.stringify({ title, body, path, tag: topic }), {
     topic,
@@ -83,14 +85,16 @@ export const claimSql = `
 
 export async function dispatchPush(actor: string, org: string) {
   if (!pushKey(org)) return;
-  const devices = await withCityTenant(actor, org, 'finance', async (db, id) => {
+  const { devices, templates } = await withCityTenant(actor, org, 'finance', async (db, id) => {
     await db.query("SELECT set_config('app.city_push_worker','on',true)");
-    return (
+    const devices = (
       await db.query<{ recipient: string; device: string }>(
         'SELECT recipient,device FROM city_crm.push_devices WHERE organization_id=$1 AND secret IS NOT NULL',
         [id],
       )
     ).rows;
+    const templates = new Map((await readPushTemplates(db, id)).map(t => [t.key, t]));
+    return { devices, templates };
   });
   async function deliver({ recipient, device }: (typeof devices)[number]) {
     const keys = [org, recipient, device];
@@ -115,8 +119,10 @@ export async function dispatchPush(actor: string, org: string) {
           pushFacts(db, id, job.event_key),
         );
         if (!facts) return;
+        const message = renderPush(kind, facts, templates.get(templateKey(kind, facts)));
         try {
-          await notify(sub, kind, job.event_key, facts);
+          // A muted event is consumed, so enabling it later won't replay the backlog.
+          if (message) await notify(sub, kind, job.event_key, message);
         } catch (error) {
           if (![404, 410].includes((error as { statusCode: number }).statusCode)) {
             console.warn('CITY_PUSH_RETRY');

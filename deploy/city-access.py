@@ -149,7 +149,7 @@ def validate(direct):
     require(code==403 and json.loads(body).get('code')=='CITY_CHALLENGE_REQUIRED',
             'Incomplete sign-in verification')
     require(response('/api/city/financial',direct)[0]==401, 'Private API session guard missing')
-    for path in ['/', '/home','/two-factor','/api/auth/get-session','/manifest.webmanifest','/city-sw.js','/city-icon/192?v=2']:
+    for path in ['/', '/home','/two-factor','/api/auth/get-session','/manifest.webmanifest','/city-sw.js','/favicon.ico','/city-icon/180?v=3','/city-icon/192?v=3']:
         require(response(path,direct)[0]==200,'CITY route unavailable: '+path)
 
 

@@ -341,7 +341,7 @@ export function PushSettings({
       )}
       {showInstall && (
         <div className="device-row">
-          <img src="/cityfavicon.webp" width="40" height="40" alt="" />
+          <img src="/cityfavicon.webp?v=3" width="40" height="40" alt="" />
           <div>
             <h3>{iosTab ? 'Το ILUMA CRM στην Αφετηρία' : 'Εφαρμογή ILUMA CRM'}</h3>
             {!canInstall && <p>{installationHint(device)}</p>}

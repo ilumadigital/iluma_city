@@ -10,7 +10,7 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(msg.title || 'ILUMA CRM', {
       body: msg.body || 'Υπάρχει νέα ενημέρωση.',
       tag: msg.tag,
-      icon: '/city-icon/192?v=2',
+      icon: '/city-icon/192?v=3',
       data: { path: msg.path },
     }),
   );

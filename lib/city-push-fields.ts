@@ -26,7 +26,7 @@ function label(value?: string | null) {
   return chars.length > 72 ? chars.slice(0, 71).join('').trimEnd() + '…' : clean;
 }
 
-export function pushMessage(kind: PushKind, facts: PushFacts = {}) {
+export function pushFields(facts: PushFacts) {
   const company = label(facts.company);
   const name = label(facts.leadName) || company;
   const service = label(facts.service);
@@ -34,6 +34,11 @@ export function pushMessage(kind: PushKind, facts: PushFacts = {}) {
   const amount = facts.amountCents
     ? statementMoney(BigInt(facts.amountCents), facts.currency).replace(/[\u00a0\u202f]/g, ' ')
     : '';
+  return { όνομα: name, εταιρεία: company, υπηρεσία: service, έργο: project, ποσό: amount, προσφορά: label(facts.offerTitle) };
+}
+
+export function pushMessage(kind: PushKind, facts: PushFacts = {}, fields = pushFields(facts)) {
+  const { όνομα: name, εταιρεία: company, υπηρεσία: service, έργο: project, ποσό: amount, προσφορά: offer } = fields;
   const subject = company || 'Ο πελάτης';
   const payment = (amount ? ' ' + amount : '') + (project ? ' για το έργο «' + project + '»' : '');
   const join = (...parts: string[]) => parts.filter(Boolean).join(' · ');
@@ -70,7 +75,6 @@ export function pushMessage(kind: PushKind, facts: PushFacts = {}) {
         facts.clientId ? '/clients/' + facts.clientId : '/clients',
       );
     case 'offer': {
-      const offer = label(facts.offerTitle);
       return message(
         'Η προσφορά' + (offer ? ' «' + offer + '»' : '') + ' έγινε δεκτή.',
         company || 'Άνοιξε την προσφορά.',
