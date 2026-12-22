@@ -2,6 +2,8 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { withCityTenant, CityAccessError } from '@/lib/city-tenant';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { encryptIntegrationCredentials } from '@/lib/city-settings-crypto';
+import { readPushTemplates } from '@/lib/city-push-template-db';
+import { renderPush } from '@/lib/city-push-templates';
 import { subscription } from '@/lib/city-push-fields';
 import { digest, notify, pushKey } from '@/lib/city-push';
 const json = (value: unknown, status = 200) =>
@@ -50,10 +52,12 @@ async function handle(req: NextRequest) {
           params,
         )
       ).rowCount;
-      return { key, financial, active };
+      const test = body.action === 'test' && active
+        ? renderPush('test', {}, (await readPushTemplates(db, org, 'test'))[0]) : null;
+      return { key, financial, active, test };
     });
-    if (body.action === 'test' && sub && info.active) await notify(sub, 'test', 'device-test');
-    return json(info);
+    if (sub && 'test' in info && info.test) await notify(sub, 'test', 'device-test', info.test);
+    return json({ key: info.key, financial: info.financial, active: info.active });
   } catch (e) {
     return json({}, e instanceof CityAccessError ? e.status : 503);
   }

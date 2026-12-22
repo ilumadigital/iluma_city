@@ -6,6 +6,42 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import manifest from '../app/manifest.ts';
 import { pushMessage, subscription } from '../lib/city-push-fields.ts';
+import { renderPush, samplePush, scenarios, standardTemplate, templateIssue, templateKey } from '../lib/city-push-templates.ts';
+
+test('Every push scenario has an editable default and a matching sample', () => {
+  assert.equal(new Set(scenarios.map(s => s.key)).size, 14);
+  for (const {key, kind, sample} of scenarios) {
+    assert.equal(templateKey(kind, sample), key);
+    const template = standardTemplate(key);
+    assert.equal(templateIssue(template), '');
+    assert.deepEqual(samplePush(template), pushMessage(kind, sample));
+    assert.deepEqual(renderPush(kind, sample, template), pushMessage(kind, sample));
+    assert.equal(renderPush(kind, sample, {...template, enabled:false}), null);
+    assert.equal(renderPush(kind, sample, {...template, title:'Μήνυμα'}).title, 'Μήνυμα');
+  }
+  assert.deepEqual(renderPush('lead', {}, standardTemplate('lead')), pushMessage('lead', {}));
+  assert.deepEqual(renderPush('payment', {method:'cash'}, standardTemplate('cash')), pushMessage('payment', {method:'cash'}));
+});
+
+test('Push copy only accepts allowed markers, retains the destination and treats labels as plain text', () => {
+  const template = {...standardTemplate('offer'), title:'Ναι · {προσφορά}', body:'{εταιρεία} • {εταιρεία}'};
+  const facts = {company:'Στούντιο', offerTitle:'{εταιρεία}', offerId:'offer-id', notes:'internal'};
+  assert.deepEqual(renderPush('offer', facts, template), {
+    title:'Ναι · {εταιρεία}', body:'Στούντιο • Στούντιο', path:'/proposals#offer-offer-id',
+  });
+  assert.equal(renderPush('offer', {}, template).title, 'Ναι · —');
+  assert.equal(renderPush('offer', facts, {...template, key:'lead', enabled:false}).title, pushMessage('offer',facts).title);
+  for (const title of ['  ', 'a'.repeat(141), '{ποσό}', '{notes}', '{email}', '{{εταιρεία}}','{έργο', 'x\u202ey'])
+    assert.ok(templateIssue({...template, title}));
+  for (const bad of [undefined, null, {}, {...template,key:'constructor'}, {...template,enabled:1}, {...template,version:-1}])
+    assert.ok(templateIssue(bad));
+  const oversized = renderPush('offer',{company:'😀'.repeat(500)},
+    {...template, title:'{εταιρεία}'.repeat(10), body:'{εταιρεία}'.repeat(20)});
+  assert.ok(Array.from(oversized.title).length <= 140 && Array.from(oversized.body).length <= 280);
+  assert.ok(Buffer.byteLength(JSON.stringify(oversized)) < 2400);
+  assert.equal(renderPush('payment', {amountCents:'100', method:'bank_transfer'},
+    {...standardTemplate('bank'),title:'Πίστωση {ποσό}'}).title,'Πίστωση 1,00 €');
+});
 
 test('Lead thresholds use server time and include the exact boundary', () => {
   const created = '2026-12-22T00:00:00Z';

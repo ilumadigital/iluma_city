@@ -631,6 +631,38 @@ try {
   assert.equal(clients[0].id,clients[1].id);
   assert.equal(clients.filter(c=>c.created).length,1);
   assert.equal((await owner.query('SELECT vat_number FROM city_crm.client_billing_profiles WHERE organization_id=$1 AND client_id=$2',[org,clients[0].id])).rows[0].vat_number,approval.vat);
+  {
+    const {savePushTemplate,readPushTemplates}=await import('../lib/city-push-template-db.ts');
+    const {scenarios,standardTemplate,renderPush}=await import('../lib/city-push-templates.ts');
+    const save=(value,actor=admin)=>inContext(db=>savePushTemplate(db,org,value),actor);
+    const custom={...standardTemplate('bank'),title:'  {εταιρεία} · {ποσό}  '};
+    await assert.rejects(save({...custom,title:'{σημειώσεις}'}),{status:400});
+    await assert.rejects(save(custom,user),{code:'42501'});
+    await assert.rejects(save(custom,salesperson),{code:'42501'});
+    const saved=await save(custom);
+    assert.equal(saved.version,1);
+    assert.equal(saved.title,'{εταιρεία} · {ποσό}');
+    await assert.rejects(save(custom),{status:409});
+    const updates=await Promise.allSettled([save({...saved,enabled:false}),save({...saved,enabled:false})]);
+    assert.equal(updates.filter(r=>r.status==='fulfilled').length,1);
+    assert.equal(updates.find(r=>r.status==='rejected').reason.status,409);
+    for(const s of scenarios)if(s.key!=='bank')await save(standardTemplate(s.key));
+    assert.equal((await inContext(db=>readPushTemplates(db,org),admin)).length,14);
+    assert.deepEqual((await inContext(db=>readPushTemplates(db,org),salesperson)).map(r=>r.key),['test']);
+    assert.equal((await inContext(db=>readPushTemplates(db,randomUUID()),admin)).length,0);
+    const workerRead=()=>inContext(async db=>{
+      await db.query("SELECT set_config('app.city_push_worker','on',true)");
+      return readPushTemplates(db,org,'bank');
+    });
+    const [muted]=await workerRead();
+    const facts=await factsFor(bankKey);
+    assert.equal(renderPush('payment',facts,muted),null);
+    const active=await save({...muted,enabled:true});
+    assert.equal(active.version,3);
+    assert.equal(renderPush('payment',facts,(await workerRead())[0]).title,'Synthetic client · 115,00 €');
+    assert.equal((await owner.query("SELECT updated_by FROM city_crm.push_templates WHERE organization_id=$1 AND template_key='bank'",[org])).rows[0].updated_by,admin);
+    console.log('PASS push template versions, roles, isolated templates, worker selection and mute');
+  }
   const {claimSql}=await import('../lib/city-push.ts');
   // Inject the Athens wall clock only into this synthetic SQL fixture.
   const workerDevice='a'.repeat(64);
