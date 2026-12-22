@@ -106,6 +106,8 @@ export async function readFinancialWorkspace(db: PoolClient, org: string, client
     ),
     installments AS (
       SELECT ${receivableFields},
+      (SELECT max(pay.received_on)::text FROM live l JOIN city_crm.financial_payments pay
+        ON pay.organization_id=l.organization_id AND pay.id=l.payment_id WHERE l.receivable_id=r.id) AS last_received_on,
       (SELECT string_agg(info,' · ') FROM (
       SELECT p.received_on::text||' '||CASE WHEN p.reference LIKE 'Nexi %' THEN 'Nexi' WHEN p.method='bank_transfer' THEN 'Κατάθεση' WHEN p.method='cash' THEN 'Μετρητά' ELSE 'Λοιπά' END||' '||(l.amount_cents/100.0)::numeric(18,2)::text||' '||p.currency AS info
       FROM live l JOIN city_crm.financial_payments p ON p.organization_id=$1 AND p.id=l.payment_id WHERE l.receivable_id=r.id
@@ -189,7 +191,10 @@ async function getAgreement({db,org,clientId}: Context, id: string) {
 async function getReceivable({db,org,clientId}: Context, id: string) {
   const { rows: [row] } = await db.query<FinancialReceivable & { currency: string }>(`
     WITH live AS (${liveAllocations})
-    SELECT ${receivableFields},r.currency ${fromReceivables}
+    SELECT ${receivableFields},r.currency,
+      EXISTS(SELECT 1 FROM city_crm.financial_agreements a WHERE a.organization_id=r.organization_id
+        AND a.id=r.agreement_id AND a.draft_plan->0->>'receivedOn' IS NOT NULL) AS historical
+    ${fromReceivables}
     WHERE r.organization_id=$1 AND NOT EXISTS(SELECT 1 FROM city_crm.office_events ev WHERE ev.organization_id=r.organization_id AND ev.target=r.agreement_id AND ev.kind='archive' AND ev.state='hidden') AND r.client_id=$2 AND r.id=$3
   `, [org,clientId,id]);
   if (!row) throw new CityAccessError(404,'Η δόση δεν βρέθηκε.');
@@ -282,6 +287,9 @@ async function saveAgreement(context: Context, action: Extract<FinancialAction, 
   const {db,org,clientId} = context;
   const input = action.agreement;
   const deposit = action.priorDeposit;
+  const historical = Boolean(input.draftPlan[0]?.receivedOn);
+  if (historical && (hold || deposit || action.resolution || !input.draftPlan.every(item=>item.receivedOn)))
+    throw new CityAccessError(400,'Έλεγξε τις πληρωμές της παλιάς συμφωνίας.');
   if (deposit && (hold || action.intent!=='finalize' || action.resolution || !isOldDeposit(deposit.receivedOn)))
     throw new CityAccessError(400,'Η παλιά κατάθεση πρέπει να έχει γίνει τουλάχιστον 3 ημέρες πριν από σήμερα.');
   const before = action.id ? await getAgreement(context,action.id) : null;
@@ -292,6 +300,7 @@ async function saveAgreement(context: Context, action: Extract<FinancialAction, 
     const events=(await db.query("SELECT kind,state FROM city_crm.office_events WHERE organization_id=$1 AND target=$2",[org,action.id])).rows;
     if(events.some(e=>e.kind==='archive'&&e.state==='hidden'))throw new CityAccessError(409,'Κάνε πρώτα επαναφορά.');
     const pending=events.some(e=>e.kind==='settlement'&&e.state==='pending');
+    if (historical && pending) throw new CityAccessError(409,'Η συμφωνία έχει εκκρεμή διακανονισμό.');
     if(before?.finalized_at&&(!pending||action.intent!=='finalize'))throw new CityAccessError(409,'Η συμφωνία έχει ήδη οριστικοποιηθεί.');
     if(action.intent==='finalize'&&pending){
       if(before){input.agreedOn=before.agreed_on;input.startsOn=before.starts_on??before.agreed_on}
@@ -329,7 +338,7 @@ async function saveAgreement(context: Context, action: Extract<FinancialAction, 
   let requestId = null;
   let depositPaymentId: string | undefined;
   if (action.intent==='finalize'&&!hold) {
-    const { rows: [first] } = await db.query<{ id: string }>(`
+    const { rows: installments } = await db.query<{ id: string; ordinal: number }>(`
       WITH inserted AS (
         INSERT INTO city_crm.financial_receivables (organization_id,client_id,agreement_id,ordinal,
           label,amount_cents,currency,due_on,activate_on,milestone,description,notes)
@@ -338,13 +347,26 @@ async function saveAgreement(context: Context, action: Extract<FinancialAction, 
         FROM jsonb_array_elements($5::jsonb) WITH ORDINALITY AS plan(data,ordinality)
         RETURNING id,ordinal
       )
-      SELECT id FROM inserted WHERE ordinal=1
+      SELECT id,ordinal FROM inserted ORDER BY ordinal
     `, [org,clientId,row.id,input.currency,JSON.stringify(input.draftPlan)]);
-    requestId = await issueRequest(context,first.id,Boolean(deposit) || action.noEmail);
+    if (historical) {
+      // Paid before entry. No payment requests, public links or mail jobs, even for today's payments.
+      // All allocations and receipt records share the enclosing transaction and its idempotency key.
+      for (const installment of installments) {
+        const item = input.draftPlan[installment.ordinal-1];
+        await applyFinancialAction(db,org,context.user,randomUUID(),{
+          action:'collect',clientId,receivableId:installment.id,currency:input.currency,
+          method:'bank_transfer',amountCents:item.amountCents,receivedOn:item.receivedOn!,
+          reference:'',notes:'',sendReceipt:false,
+        });
+      }
+    } else {
+      requestId = await issueRequest(context,installments[0].id,Boolean(deposit) || action.noEmail);
+    }
     if (deposit) {
       // Both entries commit together. The outer idempotency key protects the entire operation.
       const receipt = await applyFinancialAction(db,org,context.user,randomUUID(),{
-        action:'collect',clientId,receivableId:first.id,currency:input.currency,
+        action:'collect',clientId,receivableId:installments[0].id,currency:input.currency,
         method:'bank_transfer',...deposit,reference:'',notes:'',sendReceipt:false,
       }) as {paymentId:string};
       depositPaymentId = receipt.paymentId;
@@ -396,7 +418,7 @@ async function collect(context: Context, action: Extract<FinancialAction,{action
   // Decide at entry time, independently of any checkbox or subsequent mail retry.
   const oldDeposit = action.method==='bank_transfer' && isOldDeposit(action.receivedOn);
   const documentId = await createDocument(db,org,clientId,'collection_receipt',payment.id,
-    action.sendReceipt && !oldDeposit ? details.recipientEmail??details.clientEmail : null,{
+    action.sendReceipt && !oldDeposit && !target?.historical ? details.recipientEmail??details.clientEmail : null,{
       clientName,clientDetails,customerEmail:details.clientEmail,relatedProforma:related?.number,
       remainingCents:remaining,projectTitle,itemLabel,itemDescription,dueOn:null,
       receivedOn:action.receivedOn,method:action.method,transactionReference:action.reference,
@@ -458,6 +480,7 @@ async function revisePending(context:Context,action:Extract<FinancialAction,{act
   const {db,org,clientId}=context;
   const a=await getAgreement(context,action.id);
   if(!a.finalized_at||a.version!==action.version)throw new CityAccessError(409,'Ανανέωσε τη συμφωνία.');
+  if (a.draft_plan[0]?.receivedOn) throw new CityAccessError(409,'Η παλιά συμφωνία δεν έχει προγραμματισμένες δόσεις.');
   const plan=a.draft_plan.slice();
   let difference=BigInt(0);
   const seen=new Set<string>();
@@ -487,6 +510,7 @@ async function revisePending(context:Context,action:Extract<FinancialAction,{act
 
 async function activate(context: Context, action: Extract<FinancialAction,{action:'activate'}>) {
   const row = await getReceivable(context,action.receivableId);
+  if (row.historical) throw new CityAccessError(409,'Η παλιά συμφωνία δεν επιτρέπει αιτήματα πληρωμής.');
   if (BigInt(row.paid_cents)>=BigInt(row.amount_cents) && !row.request_id)
     throw new CityAccessError(409,'Η δόση έχει εξοφληθεί.');
   if(!row.request_id&&!action.noEmail){

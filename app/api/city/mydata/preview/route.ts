@@ -69,7 +69,7 @@ export async function GET(req:NextRequest) {
 
     // First-party server-only outbound GET; no database mutation.
     const deadline = Date.now() + 35_000;
-    const args = {mark:'0',dateFrom:from,dateTo:to};
+    const args = {organization:stored.organization_id,mark:'0',dateFrom:from,dateTo:to,deadline};
     const readClients = () => withCityTenant(userId,stored.organization_id,'read',async (db,org,role) => {
       if (role !== 'owner' && role !== 'admin') throw new CityAccessError(403,'Requires CITY owner/admin');
       const { rows } = await db.query<BillingClient>(
@@ -133,7 +133,7 @@ export async function GET(req:NextRequest) {
           balancesComplete = !crossConflicts && [transmitted,received].every(complete);
           if (balancesComplete && toIso<asOf) {
             const nextDay = new Date(Date.parse(toIso+'T00:00:00Z')+86400000).toISOString().slice(0,10);
-            const query = {mark:'0',dateFrom:dateParam(nextDay)!,dateTo:dateParam(asOf)!,invoiceType:'5.1' as const};
+            const query = {organization:stored.organization_id,mark:'0',dateFrom:dateParam(nextDay)!,dateTo:dateParam(asOf)!,invoiceType:'5.1' as const};
             if (Date.now()>=deadline) balancesComplete = false;
             else {
               const [laterTransmitted,laterReceived] = await Promise.allSettled([

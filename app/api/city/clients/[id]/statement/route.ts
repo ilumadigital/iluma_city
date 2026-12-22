@@ -58,7 +58,7 @@ export async function GET(req:NextRequest,context:{params:Promise<{id:string}>})
     if (!issuer) return json({...data,notice:'Καταχώρισε το ΑΦΜ εκδότη στις Ρυθμίσεις myDATA.'});
     const deadline=Date.now()+35_000;
     const read=async (source:MydataSource)=>{
-      const args={mark:'0',counterpartVat:vat_number,source,deadline};
+      const args={organization:org,mark:'0',counterpartVat:vat_number,source,deadline};
       return collectMydataPages(await fetchMydataPage(args,credentials),
         continuation=>fetchMydataPage({...args,continuation},credentials),deadline,{pageLimit:Infinity,keepPartial:true});
     };

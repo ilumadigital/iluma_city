@@ -130,7 +130,31 @@ export function installmentPlan(total: bigint, raw: unknown, singleDue: unknown 
   return entries.map((entry, index) => ({ ...entry, amountCents: amounts[index] }));
 }
 
-export type FinancialInstallmentDraft = ReturnType<typeof installmentPlan>[number];
+export type FinancialInstallmentDraft = ReturnType<typeof installmentPlan>[number] & {receivedOn?: string};
+
+function agreementPlan(raw: Record<string, unknown>, total: bigint): FinancialInstallmentDraft[] {
+  const plan = installmentPlan(total, raw.installments, raw.singleDueOn);
+  const rows = raw.installments as Record<string, unknown>[];
+  if (raw.historical !== undefined && typeof raw.historical !== 'boolean')
+    throw new FinancialInputError('Επίλεξε νέα ή παλιά συμφωνία.');
+  if (!raw.historical) {
+    if (rows.some(row => row.receivedOn != null))
+      throw new FinancialInputError('Για ήδη εξοφλημένες δόσεις επίλεξε παλιά συμφωνία.');
+    return plan;
+  }
+  if (raw.priorDeposit || raw.resolution || raw.singleDueOn)
+    throw new FinancialInputError('Η παλιά συμφωνία χρειάζεται μόνο τις εξοφλημένες δόσεις.');
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Athens' }).format(new Date());
+  return plan.map((item, index) => {
+    const row = rows[index];
+    const receivedOn = financialDate(row?.receivedOn, 'Πληρωμή δόσης ' + (index + 1), true)!;
+    if (receivedOn > today)
+      throw new FinancialInputError('Η πληρωμή της δόσης ' + (index + 1) + ' δεν μπορεί να είναι μελλοντική.');
+    if (row.dueOn || row.activateOn)
+      throw new FinancialInputError('Σε παλιά συμφωνία καταχώρισε μόνο την ημερομηνία πληρωμής.');
+    return { ...item, receivedOn };
+  });
+}
 
 export function agreementInput(input: unknown) {
   const raw = record(input);
@@ -159,7 +183,7 @@ export function agreementInput(input: unknown) {
     currency: financialCurrency(raw.currency),
     vatIncluded: raw.vatIncluded,
     ...totals,
-    draftPlan: installmentPlan(BigInt(totals.totalCents), raw.installments, raw.singleDueOn)
+    draftPlan: agreementPlan(raw, BigInt(totals.totalCents))
   };
 }
 

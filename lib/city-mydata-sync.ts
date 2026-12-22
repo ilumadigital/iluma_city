@@ -143,9 +143,10 @@ export async function syncDownload(job: Job, read = fetchMydataPage, onSent?: (d
   }
   const issuer = credentials.issuerVat;
   if (!issuer) return { outcome: 'configuration', issue: 'credentials' };
-  const deadline = Date.now() + 18000;
+  const deadline = Date.now() + 35_000;
   async function batch(source: MydataSource) {
     const args = {
+      organization: job.org,
       mark: '0',
       dateFrom: job.start.split('-').reverse().join('/'),
       dateTo: job.finish.split('-').reverse().join('/'),

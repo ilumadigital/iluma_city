@@ -113,7 +113,16 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
      await delay(150);
      assert.ok(await evaluate("!!document.querySelector('.city-financial form input[name=title]')"));
    }
-   if(name==='invoices') await evaluate("document.querySelector('.city-sync-panel').open=true");
+   if(name==='invoices'){
+     assert.ok(await evaluate("document.querySelector('.mydata-views button[aria-pressed=true]').textContent.startsWith('Έσοδα')"));
+     await evaluate("document.querySelector('.mydata-views button:nth-child(2)').click()");
+     await delay(120);
+     assert.ok(await evaluate("!!document.querySelector('.mydata-supplier input') && !document.querySelector('#invoice-client-search')"));
+     await evaluate("document.querySelector('.mydata-views button').click()");
+     await delay(120);
+     assert.ok(await evaluate("!!document.querySelector('#invoice-client-search')"));
+     await evaluate("document.querySelector('.city-sync-panel').open=true");
+   }
    if(name==='team'){
      await evaluate("document.querySelector('button[data-section=team]').click()");
      for(let i=0;i<60;i++){

@@ -145,6 +145,10 @@ type PaymentProps = {
   error: string;
   due: string;
   setDue: (s: string) => void;
+  historical: boolean;
+  today: string;
+  paid: string;
+  setPaid: (s: string) => void;
 };
 export function Payments({
   schedule,
@@ -155,6 +159,7 @@ export function Payments({
   error,
   due,
   setDue,
+  historical, today, paid, setPaid,
 }: PaymentProps) {
   const { rows, kind, balance } = schedule;
   const [count, setCount] = useState(String(Math.max(rows.length, 2)));
@@ -175,7 +180,7 @@ export function Payments({
         .slice(n)
         .some(
           (r, i) =>
-            r.dueOn ||
+            r.dueOn || r.receivedOn ||
             r.notes ||
             r.description ||
             r.milestone ||
@@ -184,9 +189,12 @@ export function Payments({
       !confirm('Θα αφαιρεθούν δόσεις με καταχωρισμένα στοιχεία. Συνέχεια;')
     )
       return;
-    if (next === 'single') setDue(rows[0]?.dueOn ?? due);
+    if (next === 'single' && rows.length) {
+      setDue(rows[0].dueOn ?? '');
+      setPaid(rows[0].receivedOn ?? '');
+    }
     const newRows = Array.from({ length: n }, (_, i) => {
-      const r = rows[i] ?? { ...line(i), dueOn: i === 0 ? due || null : null };
+      const r = rows[i] ?? { ...line(i), dueOn: i === 0 ? due || null : null, receivedOn: i === 0 ? paid : '' };
       if (option) return { ...r, basis: option[i].basis, value: option[i].value };
       // Converting an automatic plan to a custom one keeps the figures currently shown.
       if (next === 'custom' && (kind === 'equal' || balance) && preview?.[i])
@@ -299,8 +307,9 @@ export function Payments({
       )}
       {kind === 'single' ? (
         <label className="deal-due">
-          Λήξη πληρωμής (προαιρετική)
-          <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+          {historical ? 'Ημερομηνία πληρωμής *' : 'Λήξη πληρωμής (προαιρετική)'}
+          <input type="date" required={historical} max={historical ? today : undefined}
+            value={historical ? paid : due} onChange={(e) => (historical ? setPaid : setDue)(e.target.value)} />
         </label>
       ) : (
         <>
@@ -372,12 +381,14 @@ export function Payments({
                       </span>
                     )}
                     <label className="deal-date">
-                      <span className="deal-sr">Λήξη δόσης {i + 1}</span>
+                      {historical ? <span>Πληρωμή δόσης {i + 1} *</span> : <span className="deal-sr">Λήξη δόσης {i + 1}</span>}
                       <input
                         type="date"
-                        title="Προαιρετική λήξη"
-                        value={row.dueOn ?? ''}
-                        onChange={(e) => change(i, { dueOn: e.target.value || null })}
+                        required={historical}
+                        max={historical ? today : undefined}
+                        title={historical ? 'Ημερομηνία πληρωμής' : 'Προαιρετική λήξη'}
+                        value={(historical ? row.receivedOn : row.dueOn) ?? ''}
+                        onChange={(e) => change(i, historical ? {receivedOn: e.target.value} : {dueOn: e.target.value || null})}
                       />
                     </label>
                     <strong className="deal-due-money">{countInvalid ? '—' : shown(i)}</strong>
@@ -474,12 +485,12 @@ export function Payments({
       ) : (
         error && <p role="alert">{error}</p>
       )}
-      <p className="deal-subtle">
+      {!historical && <p className="deal-subtle">
         Η λήξη είναι προαιρετική.{' '}
         {kind === 'single'
           ? 'Η πληρωμή ενεργοποιείται στην οριστικοποίηση.'
           : 'Με την οριστικοποίηση ενεργοποιείται μόνο η πρώτη δόση. Τις επόμενες τις ενεργοποιείς εσύ.'}
-      </p>
+      </p>}
     </section>
   );
 }

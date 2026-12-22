@@ -4,6 +4,11 @@ import type { MydataCredentials } from '@/lib/city-settings-crypto';
 import { MydataReadError, categorizeHttpStatus } from '@/lib/mydata-read-errors';
 import { parseMydataResponse } from '@/lib/mydata-response-inspection';
 
+import { createMydataQueue } from '@/lib/mydata-read-queue';
+
+const shared = globalThis as typeof globalThis & { cityMydataQueue?: ReturnType<typeof createMydataQueue> };
+const enqueue = shared.cityMydataQueue ??= createMydataQueue();
+
 const AADE_URLS = {
   transmitted: 'https://mydatapi.aade.gr/myDATA/RequestTransmittedDocs',
   received: 'https://mydatapi.aade.gr/myDATA/RequestDocs',
@@ -21,7 +26,7 @@ function transportError(error: unknown, status: number | null = null): MydataRea
 }
 
 export async function fetchMydataPage(args:{
-  mark:string; dateFrom?:string; dateTo?:string; invoiceType?:'5.1'; deadline?:number;
+  organization:string; mark:string; dateFrom?:string; dateTo?:string; invoiceType?:'5.1'; deadline?:number;
   source?:keyof typeof AADE_URLS;
   counterpartVat?:string;
   continuation?:{nextPartitionKey:string;nextRowKey:string}
@@ -49,6 +54,13 @@ export async function fetchMydataPage(args:{
     url.searchParams.set('nextPartitionKey',args.continuation.nextPartitionKey);
     url.searchParams.set('nextRowKey',args.continuation.nextRowKey);
   }
+  const deadline = args.deadline ?? Date.now() + 35_000;
+  return enqueue({
+    organization:args.organization, user, key, url:url.href, deadline, firstPage:!args.continuation,
+  }, onLimit => requestPage(url,user,key,deadline,onLimit));
+}
+
+async function requestPage(url:URL,user:string,key:string,deadline:number,onLimit:(header:string|null)=>void) {
   // Only the fixed official read endpoints may be used.
   // Never send POST/PUT/PATCH/DELETE to AADE. Redirects are prohibited.
   let response:Response;
@@ -56,7 +68,7 @@ export async function fetchMydataPage(args:{
     response=await fetch(url,{
       method:'GET',redirect:'error',cache:'no-store',
       headers:{'aade-user-id':user,'ocp-apim-subscription-key':key,'Accept':'application/xml, text/xml;q=0.9'},
-      signal:AbortSignal.timeout(Math.max(0, Math.min(15000, (args.deadline ?? Infinity)-Date.now())))
+      signal:AbortSignal.timeout(Math.max(0, Math.min(15000, deadline-Date.now())))
     });
   } catch (error) {
     // Fetch/Undici errors may carry URLs and other diagnostics; never expose them.
@@ -67,6 +79,7 @@ export async function fetchMydataPage(args:{
     total_invoice_elements:0,skipped_invoice_elements:0,unreadable_credit_elements:0,unreadable_invoice_elements:0
   };
   if (!response.ok) {
+    if (response.status === 429) onLimit(response.headers.get('Retry-After'));
     void response.body?.cancel().catch(() => {});
     throw categorizeHttpStatus(response.status);
   }

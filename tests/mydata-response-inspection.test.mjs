@@ -78,11 +78,14 @@ assert.throws(() => parseMydataResponse(businessError.replace('>105<', '>secret<
 
 const originalFetch = globalThis.fetch;
 const credentials = { username: 'fixture-user', subscriptionKey: 'fixture-key' };
-const args = { mark: '0', dateFrom: '02/11/2026', dateTo: '02/12/2026' };
+const query = { mark: '0', dateFrom: '02/11/2026', dateTo: '02/12/2026' };
+const args = { ...query, organization: 'synthetic' };
 try {
+  let reads = 0;
   globalThis.fetch = async (url, init) => {
     assert.equal(url.origin + url.pathname, 'https://mydatapi.aade.gr/myDATA/RequestTransmittedDocs');
-    assert.deepEqual(Object.fromEntries(url.searchParams), args);
+    assert.deepEqual(Object.fromEntries(url.searchParams), query);
+    reads++;
     assert.equal(init.method, 'GET');
     assert.equal(init.redirect, 'error');
     assert.equal(init.cache, 'no-store');
@@ -92,10 +95,15 @@ try {
     return new Response(wrap(requestedDoc), { headers: { 'Content-Type': 'text/xml; charset=utf-8' } });
   };
   assert.deepEqual(await fetchMydataPage(args, credentials), parsed);
+  // Each response fixture exercises a distinct request, independent of temporary caching.
+  assert.equal(reads, 1);
+  args.mark = '1';
   globalThis.fetch = async () => new Response(null, { status: 204 });
   assert.deepEqual((await fetchMydataPage(args, credentials)).invoices, []);
+  args.mark = '2';
   globalThis.fetch = async () => new Response(requestedDoc, { headers: { 'Content-Type': 'text/plain' } });
   assert.deepEqual(await fetchMydataPage(args, credentials), parsed);
+  args.mark = '3';
   globalThis.fetch = async () => new Response('{"message":"private"}', { headers: { 'Content-Type': 'application/json' } });
   await assert.rejects(fetchMydataPage(args, credentials), assertSafeError('AADE_NON_XML_RESPONSE'));
   globalThis.fetch = async () => new Response(new Uint8Array([0xff]));
@@ -111,6 +119,18 @@ try {
     start(controller) { controller.error(new DOMException(confidential, 'TimeoutError')); }
   }));
   await assert.rejects(fetchMydataPage(args, credentials), assertSafeError('AADE_TIMEOUT'));
+  let attempts = 0;
+  globalThis.fetch = async () => {
+    attempts++;
+    return new Response(null, {status:429,headers:{'Retry-After':'60'}});
+  };
+  const failed = await Promise.allSettled([fetchMydataPage(args,credentials),
+    fetchMydataPage({...args,source:'received'},credentials)]);
+  for (const result of failed) {
+    assert.equal(result.status,'rejected');
+    assert.equal(safeMydataError(result.reason).httpStatus,429);
+  }
+  assert.equal(attempts,1);
 } finally {
   globalThis.fetch = originalFetch;
 }
