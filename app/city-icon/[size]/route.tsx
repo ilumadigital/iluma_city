@@ -1,25 +1,31 @@
 import { ImageResponse } from 'next/og';
+import { financialIcon } from '@/lib/city-financial-logo';
+
 export const dynamic = 'force-static';
-export const generateStaticParams = () => ['180', '192', '512'].map((size) => ({ size }));
+export const generateStaticParams = () => ['180', '192', '512', 'maskable'].map((size) => ({ size }));
 export async function GET(_: Request, ctx: { params: Promise<{ size: string }> }) {
-  const size = Number((await ctx.params).size);
+  const name = (await ctx.params).size;
+  const maskable = name === 'maskable';
+  const size = maskable ? 512 : Number(name);
   if (![180, 192, 512].includes(size)) return new Response(null, { status: 404 });
+  const edge = maskable ? 390 : size;
   return new ImageResponse(
     <div
       style={{
-        width: '100%',
-        height: '100%',
+        width: size,
+        height: size,
         display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
         justifyContent: 'center',
-        background: 'linear-gradient(150deg,#4265e8,#132e99)',
-        color: 'white',
-        fontWeight: 700,
+        alignItems: 'center',
+        background: '#d4ff00',
       }}
     >
-      <span style={{ fontSize: size * 0.095, letterSpacing: size * 0.038 }}>ILUMA</span>
-      <span style={{ fontSize: size * 0.26, letterSpacing: -size * 0.018, lineHeight: 1 }}>CITY</span>
+      <img
+        alt=""
+        width={edge}
+        height={edge}
+        src={'data:image/png;base64,' + financialIcon.toString('base64')}
+      />
     </div>,
     { width: size, height: size },
   );

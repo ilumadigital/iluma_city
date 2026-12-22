@@ -10,7 +10,7 @@ export function CityEditor({title,children,busy,error,dismiss}:{
   useEffect(()=>{
     const dialog=ref.current!;
     dialog.showModal();
-    dialog.querySelector<HTMLInputElement>('input:not([type=hidden])')?.focus();
+    dialog.querySelector<HTMLInputElement|HTMLTextAreaElement>('input:not([type=hidden]),textarea')?.focus();
     return ()=>dialog.close();
   },[]);
   return <dialog className="city-editor" ref={ref} aria-labelledby={id}

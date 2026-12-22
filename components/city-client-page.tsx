@@ -4,6 +4,7 @@ import {useLiveVersion} from './city-live';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { CityFinancial } from './city-financial';
+import { CityProposals } from './city-proposals';
 import { CitySubscriptions } from './city-subscriptions';
 import { CityClientFinancialHistory } from './city-client-financial-history';
 import { CityRegistryDetails } from './city-vat-lookup';
@@ -26,7 +27,7 @@ type Statement=ReturnType<typeof buildClientStatement>;
 type FinanceTab='documents'|'movements'|'receipts';
 const tabs = {
   documents:'Εκδοθέντα παραστατικά',movements:'Όλες οι κινήσεις',receipts:'Εισπράξεις',
-  projects:'Έργα και συμφωνίες',subscriptions:'Συνδρομές',renewals:'Domains και hosting',
+  proposals:'Προσφορές',projects:'Έργα και συμφωνίες',subscriptions:'Συνδρομές',renewals:'Domains και hosting',
   cityDocuments:'Έγγραφα City',details:'Στοιχεία πελάτη'
 } as const;
 type Tab=keyof typeof tabs;
@@ -126,6 +127,7 @@ function Movements({rows}:{rows:Statement['movements']}) {
 function PrintStatement({profile,data,statement}:{profile:ClientProfile;data:ClientStatement;statement:Statement}) {
   const {client}=profile;
   return <section className="city-client-print" aria-label="Εκτυπώσιμη καρτέλα">
+    <img alt="ILUMA CITY" src="/iluma-city-wh.webp" width={140} height={42}/>
     <p>ILUMA DIGITAL · ΑΦΜ {data.issuerVat}</p>
     <h1>Καρτέλα πελάτη</h1>
     <h2>{client.name}</h2>
@@ -138,7 +140,7 @@ function PrintStatement({profile,data,statement}:{profile:ClientProfile;data:Cli
   </section>;
 }
 
-const internalFinanceTabs:Tab[]=['projects','subscriptions','renewals','cityDocuments'];
+const internalFinanceTabs:Tab[]=['proposals','projects','subscriptions','renewals','cityDocuments'];
 
 export function CityClientPage({id,initialView}:{id:string;initialView?:string}) {
   const [profile,setProfile]=useState<ClientProfile|null>(null);
@@ -149,7 +151,7 @@ export function CityClientPage({id,initialView}:{id:string;initialView?:string})
   const [limit,setLimit]=useState(statementPageSize);
   const [version,setVersion]=useState(0);
 
-  const liveRevision=useLiveVersion('clients leads payments receipts mydata');
+  const liveRevision=useLiveVersion('clients leads payments receipts mydata agreements subscriptions');
   useEffect(()=>{
     const controller=new AbortController();
     const base='/api/city/clients/'+encodeURIComponent(id);
@@ -204,7 +206,9 @@ export function CityClientPage({id,initialView}:{id:string;initialView?:string})
               className={'button '+(tab===key?'button-green':'button-outline')} aria-pressed={tab===key}
               onClick={()=>{setTab(key as Tab);setLimit(statementPageSize);}}>{label}</button>)}
           </div>}
-          {tab==='projects'&&profile.agreementsAvailable
+          {tab==='proposals'&&profile.agreementsAvailable
+            ?<CityProposals client={{id,name:profile.client.name,email:profile.client.email}}/>
+            :tab==='projects'&&profile.agreementsAvailable
             ?<CityFinancial client={{id,name:profile.client.name,email:profile.client.email}}/>
             :(tab==='subscriptions'||tab==='renewals')&&profile.agreementsAvailable
               ?<CitySubscriptions key={tab} mode={tab==='subscriptions'?'monthly':'renewals'}

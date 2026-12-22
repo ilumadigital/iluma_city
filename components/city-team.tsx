@@ -343,6 +343,10 @@ export function CityInbox() {
             Κλείσιμο
           </button>
         </div>
+        <button type="button" data-device-setup className="button button-green" onClick={()=>{
+          modal.current?.close();
+          window.dispatchEvent(new Event('city-devices'));
+        }}>Ειδοποιήσεις & εγκατάσταση</button>
         <label>
           <input type="checkbox" checked={only} onChange={(e) => toggle(e.target.checked)} /> Μόνο αδιάβαστες
         </label>

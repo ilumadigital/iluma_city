@@ -22,6 +22,8 @@ const template = `<!doctype html>
     }
     @media (prefers-color-scheme: dark) {
       .surface { background-color: #171717 !important; }
+      .mark-day {display:none !important;}
+      .mark-night {display:block !important;max-height:60px !important;}
       .ink { color: #F7F7F7 !important; }
       .muted { color: #B5B5B5 !important; }
       .rule { border-color: #3B3B3B !important; }
@@ -37,8 +39,9 @@ const template = `<!doctype html>
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;">
         <tr><td class="content" style="padding:32px 32px 38px;">
           <table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:separate;">
-            <tr><td bgcolor="#ffffff" style="background-color:#ffffff;border-radius:4px;">
-              <img src="https://iluma.gr/assets/images/ilumadigitalagencyblk.png" alt="ILUMA Digital Agency" width="150" style="display:block;width:150px;max-width:100%;height:auto;border:0;outline:none;color:#171717;font-size:15px;">
+            <tr><td class="surface" bgcolor="#ffffff" style="background-color:#ffffff;border-radius:4px;">
+              <!--[if !mso]><!--><img class="mark-night" src="https://city.iluma.gr/iluma-city-blk.png" alt="ILUMA CITY" width="150" style="display:none;max-height:0;width:150px;height:auto;border:0;"><!--<![endif]-->
+              <img class="mark-day" src="https://city.iluma.gr/iluma-city-wh.png" alt="ILUMA CITY" width="150" style="display:block;width:150px;max-width:100%;height:auto;border:0;outline:none;color:#171717;font-size:15px;">
             </td></tr>
           </table>
         </td></tr>

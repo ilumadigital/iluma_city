@@ -110,7 +110,7 @@ export async function claimFinancialEmail(db:PoolClient,org:string,from:string,t
       SELECT CASE WHEN y.agreement_id IS NULL AND r.ordinal=1 THEN 'agreement' ELSE s.kind END AS service,link.nonce, link.revoked_at IS NOT NULL OR link.expires_at<=now() AS expired,
         COALESCE(s.state='paused' OR s.pause_pending AND EXISTS (SELECT 1 FROM city_crm.financial_bank_submissions proof
           WHERE proof.organization_id=rq.organization_id AND proof.request_id=rq.id AND proof.state='pending'),false) AS paused,
-        COALESCE(s.state='cancelled',false) AS cancelled,
+        (y.agreement_id IS NOT NULL AND (s.id IS NULL OR s.state='cancelled')) AS cancelled,
         COALESCE(y.due_on+2<(now() AT TIME ZONE 'Europe/Athens')::date,false) AS late,
         (r.amount_cents-COALESCE((SELECT sum(a.amount_cents) FROM city_crm.financial_allocations a
           WHERE a.organization_id=r.organization_id AND a.receivable_id=r.id AND NOT EXISTS (

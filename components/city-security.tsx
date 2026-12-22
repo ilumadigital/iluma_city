@@ -1,4 +1,5 @@
 "use client";
+import { CityMark } from '@/components/city-symbol';
 
 import {disableCityPush} from './city-push-settings';
 import Link from "next/link";
@@ -61,7 +62,7 @@ export function CitySecurity() {
   const alreadyEnabled = "twoFactorEnabled" in session.user && session.user.twoFactorEnabled === true;
 
   return <main className="city-auth-shell"><section className="city-auth-card">
-    <p className="city-auth-brand">✳ ILUMA CITY</p>
+    <p className="city-auth-brand"><CityMark/></p>
     <h1>Ασφάλεια λογαριασμού</h1>
     <p>Κάθε λογαριασμός CITY χρειάζεται ενεργό 2FA πριν αποκτήσει πρόσβαση στο workspace.</p>
     {alreadyEnabled && !confirmed && <><p className="city-auth-success">✓ Το 2FA είναι ενεργό.</p><Link className="city-auth-primary" href="/">Μετάβαση στο CITY</Link></>}

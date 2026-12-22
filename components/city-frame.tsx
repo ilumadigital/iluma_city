@@ -1,6 +1,6 @@
 'use client';
 import {useCityStream,useLiveVersion} from './city-live';
-import {registerCity,disableCityPush} from './city-push-settings';
+import {registerCity,disableCityPush,DeviceSetup} from './city-push-settings';
 import {CityInbox} from './city-team';
 import Link from 'next/link';
 import { useState,useRef,useEffect,type ReactNode } from 'react';
@@ -71,7 +71,7 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
  useEffect(()=>{try{setDark(localStorage.getItem('city-theme')==='dark')}catch{}},[]);
  function toggle(){setDark(!dark);try{localStorage.setItem('city-theme',dark?'light':'dark')}catch{}}
  const nav=<>
-  <Link href="/home" className="identity" onClick={()=>menu.current?.close()}><CityMark/><b>CITY</b></Link>
+  <Link href="/home" className="identity" onClick={()=>menu.current?.close()}><CityMark/></Link>
   <div className="sidebar-nav">{Object.entries(groups).map(([group,title])=><nav key={group} aria-label={title}>
    <div className="nav-heading">{title}</div>
    {navigation.filter(m=>m.group===group).map(m=>m.slug==='projects'&&badges.projects>0?
@@ -84,6 +84,9 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
        </Link>
      </div>:
      <Link key={m.slug} onClick={()=>menu.current?.close()} href={'/'+m.slug} aria-current={active===m.slug?'page':undefined} className={'nav-link'+(active===m.slug?' selected':'')}><CitySymbol name={icons[m.slug]}/>{label(m)} {badges[m.slug]>0&&<b className="badge badge-red">{badges[m.slug]}</b>}</Link>)}
+   {group==='Overview'&&<button type="button" className="nav-link city-setup-link" onClick={()=>{menu.current?.close();window.dispatchEvent(new Event('city-devices'))}}>
+     <CitySymbol name="download"/>Ειδοποιήσεις & εγκατάσταση
+   </button>}
   </nav>)}</div>
  </>;
  return <div className={'shell city-ui'+(dark?' theme-dark':'')}>
@@ -99,7 +102,7 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
      <button className="button-icon" onClick={toggle} aria-pressed={dark} aria-label="Σκούρο θέμα">{dark?'☀':'☾'}</button>
      <details className="city-profile"><summary><span className="avatar">IL</span><span>ILUMA Digital Agency</span><CitySymbol name="chevron-down" size={16}/></summary>
       <div className="grid gap-2"><Link className="nav-link" href="/security">Ασφάλεια · 2FA</Link>
-      <a className="nav-link" href="/settings?push=1">Ειδοποιήσεις συσκευής</a>
+      <button type="button" className="nav-link" onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');window.dispatchEvent(new Event('city-devices'))}}>Ειδοποιήσεις συσκευής</button>
       <Link className="nav-link" href="/settings">Ρυθμίσεις</Link>
       <a className="nav-link" href="https://backstage.iluma.gr" target="_blank" rel="noopener noreferrer">BackStage ↗</a>
       <button className="button button-outline" onClick={()=>{void disableCityPush().catch(()=>{}).then(()=>authClient.signOut()).then(()=>window.location.assign('/login'))}}>Έξοδος</button></div>
@@ -112,6 +115,7 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
      {!live&&<p>Προεπισκόπηση με ενδεικτικά δεδομένα</p>}</div>
      {active==='home'&&<Link className="button button-outline" href="/projects"><CitySymbol name="notebook-pen"/>Συμφωνίες</Link>}
     </div>}
+    <DeviceSetup home={active==='home'}/>
     {active==='home'&&!!badges.proposals&&<Link className="button button-outline" href="/proposals">Νέες απαντήσεις προσφορών · {badges.proposals}</Link>}
     {active==='home'&&!!badges['bank-transfers']&&<Link className="button button-outline" href="/bank-transfers">Καταθέσεις προς έλεγχο · {badges['bank-transfers']}</Link>}
     {children}

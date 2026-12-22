@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { deleteFinancialRecord } from '@/lib/city-record-deletion';
 import { financialAction } from '@/lib/city-financial-actions';
 import { agreementViews, type AgreementView } from '@/lib/city-financial-types';
 import { applyFinancialAction, previewAgreementProforma, readFinancialWorkspace } from '@/lib/city-financial-db';
@@ -111,6 +112,11 @@ export async function POST(req: NextRequest) {
       const result=await sendTestPaymentLink(organizationId,documentId,key,config);
       if (!result.ok) throw new CityAccessError(502,'Δεν επιβεβαιώθηκε η αποστολή του δοκιμαστικού email.');
       return json({recipient:config.recipient});
+    }
+    if (payload && typeof payload==='object' && 'action' in payload && payload.action==='deleteRecord') {
+      await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',
+        (db,org)=>deleteFinancialRecord(db,org,payload));
+      return json({deleted:true});
     }
     const action = financialAction(payload);
     const result = await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',

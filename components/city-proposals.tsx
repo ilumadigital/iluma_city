@@ -1,7 +1,8 @@
 'use client';
+import {DeleteRecord} from './city-delete-record';
 import {useLiveVersion} from './city-live';
 import { useEffect, useState } from 'react';
-import { CustomerPicker } from './city-financial';
+import { CustomerPicker, type Customer } from './city-financial';
 import { EntryDialog } from './city-entry-dialog';
 import type { Proposal } from '@/lib/city-proposals';
 import { statementMoney } from '@/lib/city-client-statement';
@@ -34,7 +35,7 @@ const blank = () => ({
   previous: '',
   items: [{ label: '', amount: '' }],
 });
-export function CityProposals() {
+export function CityProposals({client}:{client?:Customer}) {
   const [step, go] = useState(0);
   const [previewMode, mode] = useState<'email' | 'page'>('email');
   const stages = ['Στοιχεία', 'Ποσά και όροι', 'Έλεγχος'];
@@ -68,10 +69,10 @@ export function CityProposals() {
       ? mailFor({ ...sample, link: 'https://example.invalid/preview' }, draft.mail)
       : null;
   const [revision, load] = useState(0);
-  const liveRevision=useLiveVersion('proposals clients office settings');
+  const liveRevision=useLiveVersion('proposals agreements clients office settings');
   useEffect(() => {
     const a = new AbortController();
-    void fetch(path, { signal: a.signal, cache: 'no-store' })
+    void fetch(client?path+'?client='+encodeURIComponent(client.id):path, { signal: a.signal, cache: 'no-store' })
       .then(async (r) => {
         const body = await r.json();
         if (!r.ok) throw Error(body.error);
@@ -86,7 +87,7 @@ export function CityProposals() {
         if (!a.signal.aborted) message(e.message);
       });
     return () => a.abort();
-  }, [liveRevision,revision]);
+  }, [liveRevision,revision,client?.id]);
   async function submit(input: unknown) {
     if (busy) return;
     lock(true);
@@ -128,7 +129,7 @@ export function CityProposals() {
               go(0);
               mode('email');
               message('');
-              set({ ...blank(), mail: template });
+              set({ ...blank(), mail: template, client_id:client?.id??'', client:client?.name??'', recipient:client?.email??'' });
             }}
           >
             + Νέα προσφορά
@@ -185,7 +186,7 @@ export function CityProposals() {
               <div key={step}>
                 {step === 0 && (
                   <>
-                    {draft.previous ? (
+                    {draft.previous || client ? (
                       <p>{draft.client}</p>
                     ) : (
                       <CustomerPicker
@@ -535,7 +536,7 @@ export function CityProposals() {
                 · {t.body}
               </p>
             ))}
-            {o.alert_state && (
+            {o.alert_state && o.alert_state!=='deleted' && (
               <p>
                 Email διαχείρισης ·{' '}
                 {o.alert_state === 'submitted'
@@ -560,9 +561,15 @@ export function CityProposals() {
               </p>
             )}
             <div className="city-client-actions">
-              <a className="button button-outline" href={'/clients/' + o.client_id + '?view=projects'}>
-                Συμφωνίες πελάτη
-              </a>
+              {o.agreement_removed ? <span>Η συνδεδεμένη συμφωνία διαγράφηκε.</span> : (
+                <a className="button button-outline" href={'/clients/' + o.client_id + '?view=projects'+
+                  (o.agreement_id?(o.agreement_archived?'&agreements=archive':'')+'#agreement-'+o.agreement_id:'')}>
+                  {o.agreement_id?'Προβολή συμφωνίας':'Συμφωνίες πελάτη'}
+                </a>
+              )}
+              <DeleteRecord kind="proposal" id={o.id} version={o.revision} state={o.state}
+                title={o.client+' · '+o.title+' · Έκδοση '+o.revision} disabled={busy||!!draft}
+                onDeleted={()=>{message('Η προσφορά διαγράφηκε.');load(value=>value+1)}}/>
               {o.delivery_started && (
                 <p>
                   {o.delivery_result === 'submitted'

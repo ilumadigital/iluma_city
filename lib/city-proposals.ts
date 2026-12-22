@@ -20,6 +20,8 @@ type Config = NonNullable<ReturnType<typeof paymentPortalConfig>>;
 type Item = { label: string; cents: string };
 export type Proposal = {
   alert_state?: string;
+  agreement_removed?: boolean;
+  agreement_archived?: boolean;
   agreement_id: string | null;
   phone: string | null;
   content: { mail?:{subject:string;body:string};rate: string; intro: string; sections: Term[] } | null;
@@ -58,9 +60,16 @@ const select = `SELECT p.*,(SELECT state FROM city_crm.office_events e WHERE e.o
  c.name AS client,c.email,c.phone,p.state='open' AND p.expires_on>=(now() AT TIME ZONE 'Europe/Athens')::date AS active
  FROM city_crm.proposals p JOIN city_crm.clients c ON c.organization_id=p.organization_id AND c.id=p.client_id
  WHERE p.organization_id=$1 AND c.deleted_at IS NULL`;
-export async function listProposals(db: PoolClient, org: string) {
+export async function listProposals(db: PoolClient, org: string, clientId:string|null=null) {
   const c = paymentPortalConfig();
-  const { rows } = await db.query<Proposal>(select + ' ORDER BY p.created_at DESC,p.revision DESC', [org]);
+  const { rows } = await db.query<Proposal>(`
+    SELECT x.*,x.agreement_id IS NOT NULL AND a.id IS NULL AS agreement_removed,
+      ar.target IS NOT NULL AS agreement_archived
+    FROM (${select} AND ($2::uuid IS NULL OR p.client_id=$2)) x
+    LEFT JOIN city_crm.financial_agreements a ON a.organization_id=x.organization_id AND a.id=x.agreement_id
+    LEFT JOIN city_crm.office_events ar ON ar.organization_id=x.organization_id AND ar.target=a.id
+      AND ar.kind='archive' AND ar.state='hidden'
+    ORDER BY x.created_at DESC,x.revision DESC`, [org,clientId]);
   return rows.map((p) => ({
     ...p,
     link: p.active && c?.org === org ? c.origin.origin + '/offers/' + p.id + '.' + signature(p.id, c) : null,
