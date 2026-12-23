@@ -21,11 +21,11 @@ export function encoding(text: string) {
     }
   return { coding: unicode ? '1' : '0', parts, length, limit };
 }
-export function smsMeter(text: string) {
+export function smsMeter(text: string, showParts = true) {
   const { coding, length, limit, parts } = encoding(text);
   const alphabet = coding === '0' ? 'GSM-7' : 'Unicode';
   return alphabet + ' · ' + length + ' / ' + limit + ' για 1 SMS' +
-    (parts > 1 ? ' · ' + parts + ' SMS συνολικά' : '');
+    (showParts && parts > 1 ? ' · ' + parts + ' SMS συνολικά' : '');
 }
 
 export function mobile(raw: string) {

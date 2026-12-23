@@ -345,7 +345,7 @@ function Composer({
                 ) : (
                   <>
                     <p className="out-bubble">{example.body}</p>
-                    <small>{smsMeter(example.body)}</small>
+                    <small>{smsMeter(example.body, false)}</small>
                   </>
                 )}
                 {!preview.issue && (

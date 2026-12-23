@@ -73,6 +73,8 @@ export async function saveMessageLinks(db: PoolClient, org: string, links: Map<s
 }
 
 export async function shortenPublicLinks(db: PoolClient, c: Config, text: string, planned: Map<string, string>) {
+  // A copied short link only needs its host and path in SMS.
+  text = text.replace(/(?<![\w@./?=&%-])https:\/\/city\.iluma\.gr\/(?:s\/(?:[A-Za-z0-9]{6}|[\w-]{22})|(?:offer|p)\/[\w-]{22})(?=$|[\s,;!.)>])/g, link => link.slice(8));
   const pattern = /(?<![\w@./?=&%-])(?:https:\/\/)?(?:www\.)?iluma\.gr\/[^\s<>"']+/giu;
   let result = '', offset = 0;
   for (const match of text.matchAll(pattern)) {
@@ -84,6 +86,7 @@ export async function shortenPublicLinks(db: PoolClient, c: Config, text: string
     }
     const url = publicDestination(/^https:/i.test(raw) ? raw : 'https://' + raw);
     if (!url) continue;
+    if (raw.length <= 'iluma.gr/XXXXXX'.length) continue;
     const short = (await planPublicLink(db, c, url, planned)).url.replace(/^https:\/\//, '');
     if (short.length >= raw.length) continue;
     result += text.slice(offset, match.index) + short;

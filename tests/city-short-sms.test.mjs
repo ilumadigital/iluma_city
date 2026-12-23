@@ -48,6 +48,9 @@ test('public invite keeps services and UTM, preserves punctuation and never shor
   assert.match(result,/^TEST \(iluma\.gr\/([A-Za-z0-9]{6})\), iluma\.gr\/\1!$/);
   assert.equal(planned.size,1);
   assert.deepEqual([...planned.values()],[url]);
+  for (const link of ['city.iluma.gr/s/Ab0eFt', 'city.iluma.gr/offer/' + 'a'.repeat(22), 'iluma.gr/LhJ7st']) {
+    assert.equal(await shortenPublicLinks(db,config,'https://' + link,new Map()),link);
+  }
   const destinations=['https://iluma.gr@outside.test/contact/','https://outside.test/iluma.gr/contact/',
     'https://outside.test/?next=' + url,'https://iluma.gr/wp-login.php?key=a','https://iluma.gr/contact/?token=test',
     'https://sub.iluma.gr/contact/','https://iluma.gr.outside.test/a','https://city.iluma.gr/pay/abc','http://iluma.gr/contact/'];

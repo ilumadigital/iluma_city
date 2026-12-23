@@ -521,6 +521,10 @@ function SmsEditor({ id, link, phone, title, kind, close }: SmsProps & { close: 
                       />
                       Σύντομος σύνδεσμος {kind === 'offer' ? 'προσφοράς' : 'πληρωμής'}
                     </label>
+                    <label>
+                      <input type="checkbox" role="switch" checked={caps} onChange={e => setCaps(e.target.checked)}/>
+                      Κεφαλαία χωρίς τόνους · έως {gsmLimit} θέσεις
+                    </label>
                   </div>
                 </>
               )}
@@ -533,14 +537,10 @@ function SmsEditor({ id, link, phone, title, kind, close }: SmsProps & { close: 
                 </div>
                 <div className="msg-bubble">{sms.text}</div>
                 <small>
-                  {smsMeter(sms.text)}
+                  {smsMeter(sms.text, false)}
                 </small>
-                {sms.parts > 1 && <small>Το μήνυμα θα σταλεί ολόκληρο σε {sms.parts} SMS.</small>}
+                {sms.parts > 1 && <small>Το μήνυμα θα σταλεί ολόκληρο.</small>}
               </div>
-              {!step && <label className="agenda-check">
-                <input type="checkbox" checked={caps} onChange={e => setCaps(e.target.checked)}/>
-                Κεφαλαία χωρίς τόνους · έως {gsmLimit} θέσεις GSM-7 σε 1 SMS
-              </label>}
               {(sms.problem || !short) && (
                 <small role="alert">{sms.problem || 'Ο σύνδεσμος δεν είναι ενεργός.'}</small>
               )}
