@@ -1,3 +1,4 @@
+import {contactHint} from './city-note-actions.ts';
 import { athensDay } from './city-live-fields.ts';
 
 export type LeadMeeting = {
@@ -18,6 +19,7 @@ type Context = {
   call_started_at?: string | null;
   timer_started_at: string | null;
   notes: Note[];
+  callback?:string|null;
   contact: { on: string; service: string; activated: boolean } | null;
 };
 export type NextAction = {
@@ -180,10 +182,14 @@ export function leadNext(
     const note = lead.notes[0];
     if (note && Date.parse(note.at) >= since && declined.test(normalize(note.text)))
       return { label: 'Έλεγξε αν πρέπει να γίνει Άκυρο', action: 'notes' };
+    const recent = note && Date.parse(note.at) >= (last?.ends ?? last?.starts ?? since);
+    const hint = recent && contactHint(note.text,lead.callback);
+    if (hint && hint.label!=='Follow-up email') return hint;
     const vat = noteVat(lead.notes);
     if (vat)
       return { label: 'Κάν’ τον πελάτη', action: 'convert', vat, detail: 'ΑΦΜ ••••••' + vat.slice(-3) };
     if (meeting) return { label: meeting.kind === 'meet' ? 'Meet' : 'Ραντεβού', action: 'calendar' };
+    if (hint) return hint;
     const notedAt = note ? Date.parse(note.at) : 0;
     const call = Date.parse(lead.call_started_at || lead.timer_started_at || lead.created_at);
     if (
@@ -216,7 +222,7 @@ export function leadNext(
     if (lead.status === 'booked') return { label: 'Όρισε ημερομηνία επικοινωνίας', action: 'schedule' };
     return lead.status === 'to_call'
       ? { label: 'First Call', action: 'call' }
-      : { label: 'Κατέγραψε την κλήση', action: 'notes' };
+      : { label: 'Κατέγραψε την επικοινωνία', action: 'notes' };
   };
   const action = next();
   return {

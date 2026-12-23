@@ -9,6 +9,7 @@ import dynamic from 'next/dynamic';
 function LoadingPanel() {
   return <section className="panel" role="status"><div className="panel-body">Φόρτωση…</div></section>;
 }
+const MessageCenter = dynamic(()=>import('./city-message-center').then(m=>m.MessageCenter),{loading:LoadingPanel});
 const CityProposals = dynamic(() => import('./city-proposals').then(m => m.CityProposals), { loading: LoadingPanel });
 const CityReport = dynamic(() => import('./city-report').then(m => m.CityReport), { loading: LoadingPanel });
 const CityLeads = dynamic(() => import('@/components/city-leads').then(m => m.CityLeads), { loading: LoadingPanel });
@@ -24,7 +25,7 @@ const CityVatPage = dynamic(() => import('./city-vat-lookup').then(m => m.CityVa
 const CityCalendar = dynamic(() => import('./city-calendar').then(m => m.CityCalendar), { loading: LoadingPanel });
 const CityWork = dynamic(() => import('./city-work').then(m => m.CityWork), { loading: LoadingPanel });
 
-const liveModules: ModuleSlug[]=['board','ideas','to-do','home','calendar','leads','vat-lookup','proposals','projects','bank-transfers','monthly','renewals','clients','invoices','settings','remaining','year'];
+const liveModules: ModuleSlug[]=['messages','board','ideas','to-do','home','calendar','leads','vat-lookup','proposals','projects','bank-transfers','monthly','renewals','clients','invoices','settings','remaining','year'];
 function Panel({title,subtitle,children}:{title:string;subtitle?:string;children:ReactNode}){return <section className="panel"><header><h2>{title}</h2>{subtitle&&<p>{subtitle}</p>}</header><div className="panel-body">{children}</div></section>}
 export function Workspace({active,clientId,clientView}:{active:ModuleSlug;clientId?:string;clientView?:string}){
  return <CityAuthGate><WorkspaceContent active={active} clientId={clientId} clientView={clientView}/></CityAuthGate>;
@@ -33,6 +34,7 @@ function WorkspaceContent({active,clientId,clientView}:{active:ModuleSlug;client
  return <CityFrame active={active} live={liveModules.includes(active)} client={Boolean(clientId)}>
  {active==='home'&&<CityFinanceOverview/>}
    {active==='vat-lookup'&&<CityVatPage/>}
+   {active==='messages'&&<MessageCenter/>}
    {active==='leads'&&<CityLeads/>}
    {active==='clients'&&(clientId?<CityClientPage id={clientId} initialView={clientView}/>:<CityClients/>)}
    {active==='proposals'&&<CityProposals/>}

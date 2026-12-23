@@ -849,7 +849,7 @@ try {
     assert.equal(updates.filter(r=>r.status==='fulfilled').length,1);
     assert.equal(updates.find(r=>r.status==='rejected').reason.status,409);
     for(const s of scenarios)if(s.key!=='bank')await save(standardTemplate(s.key));
-    assert.equal((await inContext(db=>readPushTemplates(db,org),admin)).length,14);
+    assert.equal((await inContext(db=>readPushTemplates(db,org),admin)).length,15);
     assert.deepEqual((await inContext(db=>readPushTemplates(db,org),salesperson)).map(r=>r.key),['test']);
     assert.equal((await inContext(db=>readPushTemplates(db,randomUUID()),admin)).length,0);
     const workerRead=()=>inContext(async db=>{
@@ -898,6 +898,16 @@ try {
   assert.deepEqual(await factsFor('converted:'+leads[0].id,salesperson),{
     company:'Checked company',leadName:'Contact Person',clientId:clients[0].id
   });
+  const cb=randomUUID();
+  await owner.query(`INSERT INTO city_crm.lead_followups(id,organization_id,lead_id,scheduled_by,company_name,service,contact_on,wake_at,activated_at,callback_at,sync_after)
+    VALUES($1,$2,$3,$4,'Example','Επανάκληση',(now() AT TIME ZONE 'Europe/Athens')::date,now(),now(),now() AT TIME ZONE 'Europe/Athens',NULL)`,
+    [cb,org,keys.find(k=>k.startsWith('lead:')).split(':')[1],salesperson]);
+  assert.equal((await claimPush()).rows[0].event_key,'callback:'+cb);
+  assert.ok((await factsFor('callback:'+cb,salesperson)).callbackTime);
+  assert.equal(await factsFor('callback:'+cb,user),undefined);
+  assert.equal((await claimPush()).rowCount,0);
+  await owner.query('UPDATE city_crm.lead_followups SET cancelled_at=now() WHERE id=$1',[cb]);
+  assert.equal(await factsFor('callback:'+cb,salesperson),undefined);
   const leadKey=keys.find(k=>k.startsWith('lead:'));
   assert.deepEqual(await factsFor(leadKey,salesperson),{
     leadName:'Contact Person',company:'Contact Person',service:'SEO',followup:false
@@ -1782,6 +1792,51 @@ try {
     const save=(input,key=randomUUID(),actor=salesperson)=>inContext(
       db=>saveLeadContact(db,org,actor,lead.id,key,input),actor);
     const wake=()=>inContext(db=>wakeLeadContacts(db,org),salesperson);
+    await inContext(async db=>{
+      await db.query('SAVEPOINT messages');
+      const {planMessages,queueMessages,messageReport,stopMessages,branded}=await import('../lib/city-messages.ts');
+      const act=(note,key=randomUUID(),when)=>saveLeadContact(db,org,admin,lead.id,key,{action:'note',note,when});
+      await db.query("UPDATE city_crm.leads SET phone='6912345000' WHERE id=$1",[lead.id]);
+      await act('Δεν έστειλα email');
+      const check=async()=> (await leadPage(db,org,name,'',0)).leads[0];
+      assert.equal((await check()).status,'to_call');
+      await act('Έστειλα email');
+      assert.equal((await check()).status,'retry');
+      const key=randomUUID();
+      for(let i=0;i<2;i++)await act('Κάλεσα --- na',key,'2099-01-02T10:00');
+      assert.equal((await check()).callback,'2099-01-02T10:00');
+      const {readAgenda,renderAgenda}=await import('../lib/city-agenda.ts');
+      const agenda=await renderAgenda({...await readAgenda(db,org,'owner','2099-01'),connection:undefined});
+      assert.equal(agenda.slots.filter(s=>s.id===key&&s.time==='10:00'&&s.end==='10:15'&&s.title.includes('6912345000')).length,1);
+      const oldEnv={...process.env};
+      try{
+        process.env.CITY_FINANCIAL_AUTOMATION_ORG=org;
+        process.env.CITY_BULKER_AUTH_KEY='test';
+        process.env.CITY_FINANCIAL_AUTOMATIONS_PAUSED='false';
+        await db.query("INSERT INTO city_crm.office_settings(organization_id,enabled) VALUES($1,true) ON CONFLICT(organization_id) DO UPDATE SET enabled=true",[org]);
+        await db.query("UPDATE city_crm.clients SET phone='+30 6912345000' WHERE id=$1",[created]);
+        const draft={audience:'all',channel:'sms',subject:'',body:'Γεια {name}'};
+        const plan=()=>planMessages(db,org,draft);
+        const first=await plan();
+        assert.ok(first.preview.duplicates>=1);
+        assert.equal(first.list.filter(r=>r.address==='306912345000').length,1);
+        const batch=randomUUID();
+        for(let i=0;i<2;i++)await queueMessages(db,org,admin,draft,batch,first.preview.digest);
+        assert.equal((await messageReport(db,org,batch))[0].pending,first.list.length);
+        await stopMessages(db,org,batch);
+        assert.equal((await messageReport(db,org,batch))[0].pending,0);
+        await act('--- ni');
+        assert.equal((await check()).status,'lost');
+        const bl=randomUUID();
+        await act('--- bl',bl);await act('--- bl',bl);
+        assert.equal(await check(),undefined);
+        assert.equal((await plan()).list.some(r=>r.address==='306912345000'),false);
+        await assert.rejects(queueMessages(db,org,admin,draft,randomUUID(),first.preview.digest),{status:409});
+        assert.ok(branded('Subject','<script>').includes('&lt;script&gt;'));
+      }finally{process.env=oldEnv}
+      await db.query('ROLLBACK TO SAVEPOINT messages');
+      console.log('PASS command replay, callback, notes, blacklist, branded messages, deduplication and cancellation');
+    },admin);
     const memo={action:'note',note:'First audit'};
     const plan={action:'schedule',on:'2099-02-03',service:'SEO',note:'Next steps',expected_status:'to_call',version:1};
     const noteId=randomUUID(),planId=randomUUID();

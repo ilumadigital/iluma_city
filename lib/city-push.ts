@@ -50,6 +50,12 @@ export const claimSql = `
    CROSS JOIN LATERAL (SELECT coalesce(l.timer_started_at,l.created_at) AS clock_start) start_time
    WHERE l.organization_id=$1 AND l.deleted_at IS NULL AND l.client_id IS NULL
     AND l.status IN ('to_call','retry') AND clock_start>now()-interval '24 hours' AND clock_start+x.delay<=now() AND now()<clock_start+x.until_age
+   UNION ALL SELECT 'callback',f.id::text,f.callback_at AT TIME ZONE 'Europe/Athens'
+     FROM city_crm.lead_followups f JOIN city_crm.leads l ON l.organization_id=f.organization_id AND l.id=f.lead_id
+     CROSS JOIN clock WHERE f.organization_id=$1 AND f.cancelled_at IS NULL
+     AND f.callback_at BETWEEN local_time-interval '30 minutes' AND local_time
+     AND l.deleted_at IS NULL AND l.client_id IS NULL AND l.status IN ('to_call','retry')
+     AND EXISTS(SELECT 1 FROM city_crm.members m WHERE m.organization_id=$1 AND m.auth_user_id=$2 AND m.role IN ('owner','admin','sales'))
    UNION ALL SELECT 'converted',l.id::text,h.created_at
      FROM city_crm.client_changes h JOIN city_crm.leads l
        ON l.organization_id=h.organization_id AND l.client_id=h.client_id AND l.id::text=h.request_payload->>'lead_id'
@@ -70,7 +76,7 @@ export const claimSql = `
      AND NOT EXISTS(SELECT 1 FROM city_crm.financial_payments v WHERE v.organization_id=$1 AND v.reversed_payment_id=p.id)
  ), eligible AS (
    SELECT kind||':'||ref AS event_key,due FROM events,device
-   WHERE due>=device.activated_at AND ($4::boolean OR kind IN ('lead','orange','red','converted'))
+   WHERE due>=device.activated_at AND ($4::boolean OR kind IN ('lead','orange','red','converted','callback'))
  ), candidates AS (
    SELECT e.event_key FROM eligible e LEFT JOIN city_crm.push_delivery d ON d.organization_id=$1
     AND d.recipient=$2 AND d.device=$3 AND d.event_key=e.event_key

@@ -38,7 +38,7 @@ export function CityClients() {
   const [showImport,setShowImport]=useState(false);
   const [registry,approve]=useState<Approval|null>();
   const filled=useRef<Partial<ClientForm>>({});
-  const [editing,setEditing]=useState<string|null>(null);
+  const [editing,setEditing]=useState<Client|null>(null);
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(true);
   const [selected,setSelected]=useState<Record<string,string>>({});
@@ -101,7 +101,7 @@ export function CityClients() {
   }
 
   function beginEdit(client:Client) {
-    setEditing(client.id);
+    setEditing(client);
     setEditForm({
       name:client.name,trade_name:client.trade_name||'',email:client.email||'',phone:client.phone||'',
       city:client.city||'',notes:client.notes||'',
@@ -173,7 +173,7 @@ export function CityClients() {
           <textarea rows={3} maxLength={limits[key]} value={value[key]}
             onChange={event=>onChange({...value,[key]:event.target.value})}
             style={{display:'block',width:'100%',padding:9}}/>:
-          <input required={key==='name'} type={key==='email'?'email':'text'}
+          <input required={key==='name'} type={key==='email'?'email':key==='phone'?'tel':'text'}
             maxLength={limits[key]} value={value[key]}
             onChange={event=>onChange({...value,[key]:event.target.value})}
             id={id+'-'+key} style={{display:'block',width:'100%',padding:9}}/>}
@@ -182,6 +182,16 @@ export function CityClients() {
   );
 
   return <>
+    {editing&&<CityEditor title="Επεξεργασία πελάτη" busy={busy} error={error} dismiss={()=>setEditing(null)}>
+      <form className="client-edit-form" onSubmit={event=>void save(event,editing)}>
+        <strong>{editing.name}</strong>
+        {renderForm(editForm,setEditForm,'edit')}
+        <div className="out-row">
+          <button type="button" className="button button-outline" disabled={busy} onClick={()=>setEditing(null)}>Ακύρωση</button>
+          <button type="submit" className="button button-green" disabled={busy||!editForm.name.trim()}>{busy?'Αποθήκευση…':'Αποθήκευση αλλαγών'}</button>
+        </div>
+      </form>
+    </CityEditor>}
     <div className="metrics three">
       <div className="metric"><span className="eyebrow">Πελάτες</span><strong>{data.clients.length}</strong><small>Πελάτες στη λίστα</small></div>
       <div className="metric"><span className="eyebrow">Συνδεδεμένα Leads</span><strong>{data.linked_leads.length}</strong><small>Συνδεδεμένα ενεργά Leads</small></div>
@@ -267,18 +277,6 @@ export function CityClients() {
                   </div>
                   </details>
                 </td></tr>
-                {editing===client.id&&<tr className="editor-row"><td colSpan={5}>
-                  <CityEditor title="Επεξεργασία πελάτη" busy={busy} error={error} dismiss={()=>setEditing(null)}>
-                  <form onSubmit={event=>void save(event,client)} style={{padding:'12px 0'}}>
-
-                    {renderForm(editForm,setEditForm,'edit')}
-                    <div style={{display:'flex',gap:8,marginTop:12}}>
-                      <button type="submit" className="button button-green" disabled={busy}>Αποθήκευση αλλαγών</button>
-                      <button type="button" className="button button-outline" disabled={busy}
-                        onClick={()=>setEditing(null)}>Ακύρωση</button>
-                    </div>
-                  </form></CityEditor>
-                </td></tr>}
               </Fragment>):<tr><td colSpan={5}>{search?'Δεν βρέθηκαν πελάτες.':'Δεν υπάρχουν ακόμη πελάτες.'}</td></tr>}</tbody>
             </table>
           </div>}

@@ -13,7 +13,7 @@ function fingerprint(code: string) {
 
 // Preview is deterministic. A code only resolves after the send has been reserved.
 // Store neither the bearer URL nor the SMS in office_events.
-function compact(c: Config, url: string) {
+export function compact(c: Config, url: string) {
   const code = createHmac('sha256', c.key)
     .update(['CITY SMS v1', c.org, url].join('\n'))
     .digest()
@@ -51,7 +51,12 @@ export async function resolveSmsLink(db: PoolClient, c: Config, code: string) {
       AND state NOT LIKE 'Σφάλμα · %' LIMIT 1`,
     [c.org, fingerprint(code)],
   );
-  if (!event) return null;
+  if (!event) {
+    const row=(await db.query('SELECT url FROM city_crm.message_links WHERE organization_id=$1 AND token=$2 AND expires>now()',[c.org,code])).rows[0];
+    if (!row || compact(c,row.url).code!==code) return null;
+    const url=new URL(row.url);
+    return url.protocol==='https:' && ['iluma.gr','www.iluma.gr'].includes(url.host) && !url.username&&!url.password?url.href:null;
+  }
   if (event.kind === 'sms-offer') {
     const url = await activeOfferLink(db, event.target, c);
     return url && compact(c, url).code === code ? url : null;

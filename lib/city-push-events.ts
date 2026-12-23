@@ -5,7 +5,7 @@ import type { PushFacts, PushKind } from './city-push-fields';
 export type EventKind = Exclude<PushKind, 'test'>;
 
 export function isLeadEvent(kind: EventKind) {
-  return ['lead', 'orange', 'red', 'converted'].includes(kind);
+  return ['lead','callback', 'orange', 'red', 'converted'].includes(kind);
 }
 
 // Fetch only claimed events, under the recipient's current permissions, immediately
@@ -16,6 +16,15 @@ export async function pushFacts(db: PoolClient, org: string, key: string) {
     (await db.query<PushFacts>(sql, params)).rows[0];
 
   switch (kind) {
+    case 'callback':
+      return first(`SELECT l.id AS "leadId",l.company_name AS company,w.details->>'fullName' AS "leadName",
+        to_char(f.callback_at,'HH24:MI') AS "callbackTime",l.phone AS "callbackPhone"
+        FROM city_crm.lead_followups f JOIN city_crm.leads l ON (l.organization_id,l.id)=(f.organization_id,f.lead_id)
+        LEFT JOIN city_crm.website_lead_submissions w ON (w.organization_id,w.lead_id)=(l.organization_id,l.id)
+        WHERE f.organization_id=$1 AND f.id=$2 AND f.cancelled_at IS NULL AND l.deleted_at IS NULL
+        AND l.client_id IS NULL AND l.status IN ('to_call','retry')
+        AND f.callback_at BETWEEN (now() AT TIME ZONE 'Europe/Athens')-interval '30 minutes' AND (now() AT TIME ZONE 'Europe/Athens')
+        AND EXISTS(SELECT 1 FROM city_crm.members m WHERE m.organization_id=$1 AND m.auth_user_id=current_setting('app.city_user_id',true) AND m.role IN ('owner','admin','sales'))`);
     case 'lead':
     case 'orange':
     case 'red':

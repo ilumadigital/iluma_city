@@ -17,6 +17,7 @@ const payment = ['εταιρεία', 'ποσό', 'έργο'] as const;
 export const scenarios = [
   { key: 'lead', kind: 'lead', group: 'Leads', label: 'Νέο lead', fields: contact, sample: lead },
   { key: 'followup', kind: 'lead', group: 'Leads', label: 'Επιστροφή μελλοντικού lead', fields: contact, sample: { ...lead, followup: true } },
+  { key:'callback',kind:'callback',group:'Leads',label:'Επανάκληση · στην ώρα του Calendar',fields:['όνομα','εταιρεία','ώρα','τηλέφωνο'],sample:{...lead,leadId:'00000000-0000-4000-8000-000000000001',callbackTime:'10:00',callbackPhone:'69XXXXXXXX'} },
   { key: 'orange', kind: 'orange', group: 'Leads', label: 'Πορτοκαλί χρονόμετρο · 8 ώρες', fields: contact, sample: lead },
   { key: 'red', kind: 'red', group: 'Leads', label: 'Κόκκινο χρονόμετρο · 2 ώρες', fields: contact, sample: lead },
   { key: 'converted', kind: 'converted', group: 'Leads', label: 'Μετατροπή σε πελάτη', fields: ['όνομα', 'εταιρεία'], sample: lead },
@@ -41,7 +42,7 @@ export type PushTemplate = {
 };
 export const limits = { title: 140, body: 280 };
 const markers = {
-  όνομα: '{όνομα}', εταιρεία: '{εταιρεία}', υπηρεσία: '{υπηρεσία}',
+  ώρα:'{ώρα}',τηλέφωνο:'{τηλέφωνο}',όνομα: '{όνομα}', εταιρεία: '{εταιρεία}', υπηρεσία: '{υπηρεσία}',
   έργο: '{έργο}', ποσό: '{ποσό}', προσφορά: '{προσφορά}',
 };
 

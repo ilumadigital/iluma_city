@@ -30,7 +30,7 @@ self.addEventListener('notificationclick', (event) => {
       '/proposals',
     ].includes(path) ||
     (typeof path === 'string' &&
-      /^\/(?:clients\/|proposals#offer-)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(path));
+      /^\/(?:clients\/|proposals#offer-|leads\?focus=)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(path));
   const url = new URL(allowed ? path : '/home', self.location.origin);
   event.waitUntil(
     (async () => {
@@ -46,7 +46,7 @@ self.addEventListener('fetch', (event) => {
   if (
     req.mode !== 'navigate' ||
     req.method !== 'GET' ||
-    !/^\/(home|leads|clients|projects|to-do|invoices|settings|proposals|bank-transfers|monthly|renewals|year|remaining|ideas|vat-lookup|board|calendar)(\/|$)/.test(
+    !/^\/(home|leads|clients|projects|to-do|invoices|settings|proposals|bank-transfers|monthly|renewals|year|remaining|ideas|vat-lookup|board|calendar|messages)(\/|$)/.test(
       new URL(req.url).pathname,
     )
   )

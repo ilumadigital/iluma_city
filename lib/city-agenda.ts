@@ -24,6 +24,7 @@ export type Contact = {
   service: string;
   company_name: string;
   contact_on: string;
+  callback_at:string|null;callback_phone:string|null;
   google_url: string | null;
   attempts: number;
   busy: boolean;
@@ -36,7 +37,7 @@ export const workSql = `SELECT w.id,w.version,w.kind,w.title,w.stage,w.lead_id,w
  FROM city_crm.work_items w LEFT JOIN city_crm.work_history h
  ON h.organization_id=w.organization_id AND h.item_id=w.id AND h.version=1
  WHERE w.organization_id=$1 AND w.kind IN ('calendar','to-do') AND NOT w.archived`;
-export const contactSql = `SELECT id,lead_id,service,company_name,contact_on::text,google_url,attempts,
+export const contactSql = `SELECT id,lead_id,service,company_name,contact_on::text,google_url,attempts,callback_phone,to_char(callback_at,'YYYY-MM-DD"T"HH24:MI') AS callback_at,
  lease IS NOT NULL AND sync_after>now() AS busy,activated_at FROM city_crm.lead_followups
  WHERE organization_id=$1 AND cancelled_at IS NULL`;
 // Status changes or reschedules can retire a follow-up outside the Calendar UI.
@@ -177,8 +178,8 @@ export async function renderAgenda(data: Source): Promise<Agenda> {
         title: event.summary,
         day: row.contact_on,
         through: row.contact_on,
-        time: '',
-        end: '',
+        time: row.callback_at?.slice(11)??'',
+        end: row.callback_at?DateTime.fromISO(row.callback_at,{zone}).plus({minutes:15}).toFormat('HH:mm'):'',
         stage: '',
         linked: !!row.google_url || row.attempts > 0,
         calendar:

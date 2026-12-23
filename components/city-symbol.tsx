@@ -1,5 +1,7 @@
 // Lucide paths. See docs/CORPORATE_LICENSES.txt.
 const symbols = {
+  envelope:<><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/></>,
+  chat:<><path d="M21 13a5 5 0 0 1-5 5H9l-6 4V8a5 5 0 0 1 5-5h8a5 5 0 0 1 5 5Z"/><path d="M8 9h8m-8 4h5"/></>,
   'layout-dashboard': <><rect width="7" height="9" x="3" y="3" rx="1" />
   <rect width="7" height="5" x="14" y="3" rx="1" />
   <rect width="7" height="9" x="14" y="12" rx="1" />

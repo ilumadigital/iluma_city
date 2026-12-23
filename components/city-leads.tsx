@@ -1,5 +1,10 @@
 'use client';
+import {DirectMessage} from './city-message-center';
+import {missedChannel} from '@/lib/city-message-fields';
+import {noteAction,nextCall} from '@/lib/city-note-actions';
+import {athensDay} from '@/lib/city-live-fields';
 import {LeadNotes,LeadNoteEditor,type LeadHistory} from './city-lead-notes';
+import {CitySymbol} from './city-symbol';
 import {CityEditor} from './city-editor';
 
 import {LeadHeader,useLeadAgenda,BookLead} from './city-lead-next';
@@ -15,15 +20,15 @@ type Lead = LeadHistory & {
   call_started_at:string|null;has_meeting:boolean;
   last_contact:string|null;
   id: string; company_name: string; city: string | null;
-  phone: string | null; source: string | null;
+  email?:string|null;phone: string | null; source: string | null;
   status: 'to_call' | 'retry' | 'booked' | 'qualified' | 'lost';
   created_at: string; version: number;
   client_id?:string|null;
   website_details?: Record<string,unknown> | null;
 };
-type Payload = { canReadCalendar:boolean;now:number; total:number;to_call:number;retry:number;booked:number; organization_id: string; more:boolean;leads: Lead[] };
-type FormState = { company_name: string; city: string; phone: string; source: string; note: string };
-const initial: FormState = { company_name: '', city: '', phone: '', source: 'manual', note: '' };
+type Payload = { canMessage:boolean;canReadCalendar:boolean;now:number; total:number;to_call:number;retry:number;booked:number; organization_id: string; more:boolean;leads: Lead[] };
+type FormState = { company_name: string; city: string;email:string; phone: string; source: string; note: string };
+const initial: FormState = { company_name: '', city: '',email:'', phone: '', source: 'manual', note: '' };
 const websiteLabels = {
   fullName:'Επαφή',email:'Email',website:'Ιστότοπος',service:'Υπηρεσία',budget:'Ενδεικτικός προϋπολογισμός',
   projectDescription:'Περιγραφή έργου',message:'Μήνυμα',landingPage:'Σελίδα εισόδου',referrer:'Παραπομπή',
@@ -44,10 +49,13 @@ function WebsiteLeadDetails({details}:{details:Record<string,unknown>}) {
 }
 
 export function CityLeads() {
+  const [messageLead,compose]=useState<Lead>();
+  const [when,choose]=useState(()=>nextCall(athensDay(new Date())));
+  const [focus,showLead]=useState('');
   const [query,filter]=useState(''),[status,select]=useState('active'),[offset,page]=useState(0),[more,setMore]=useState(false);
   const [counts,setCounts]=useState<Payload>();
   const request=useRef(0);
-  useEffect(()=>{const find=new URLSearchParams(location.search).get('find');if(find){select('');filter(find)}},[]);
+  useEffect(()=>{const p=new URLSearchParams(location.search); const find=p.get('find');showLead(p.get('focus')||'');if(find){select('');filter(find)}},[]);
   const [items, setItems] = useState<Lead[]>([]);
   const {agenda,offline}=useLeadAgenda(items,!!counts?.canReadCalendar);
   const [form, setForm] = useState<FormState>(initial);
@@ -67,7 +75,7 @@ export function CityLeads() {
     const current=++request.current;
     setError('');
     try {
-      const response = await fetch('/api/city/leads?'+new URLSearchParams({q:query,status,offset:String(offset)}), { cache: 'no-store', credentials: 'same-origin' });
+      const response = await fetch('/api/city/leads?'+new URLSearchParams({q:focus||query,status,offset:String(offset)}), { cache: 'no-store', credentials: 'same-origin' });
       if (!response.ok) throw new Error(response.status === 503
         ? 'Το CRM δεν έχει ενεργοποιηθεί ακόμη.' : response.status === 403
         ? 'Δεν έχεις πρόσβαση στο πελατολόγιο.' : 'Δεν ήταν δυνατή η φόρτωση των Leads.');
@@ -81,7 +89,7 @@ export function CityLeads() {
        setError(caught instanceof Error ? caught.message : 'Σφάλμα φόρτωσης');
       }
     } finally { if(current===request.current)setLoading(false); }
-  }, [query,status,offset]);
+  }, [query,status,offset,focus]);
 
   useEffect(() => { const timer=setTimeout(()=>void load(),220);return ()=>clearTimeout(timer); }, [load]);
 
@@ -99,7 +107,7 @@ export function CityLeads() {
         body: JSON.stringify({
           company_name: form.company_name.trim(),
           city: form.city.trim() || null,
-          phone: form.phone.trim() || null,
+          phone: form.phone.trim() || null,email:form.email.trim()||null,when,
           source: form.source.trim() || null, note:form.note.trim()||null
         })
       });
@@ -107,7 +115,9 @@ export function CityLeads() {
         ? 'Δεν επιτρέπεται η καταχώριση.' : response.status === 503
         ? 'Το CRM δεν είναι διαθέσιμο.' : 'Η καταχώριση απέτυχε.');
       retryKey.current = null;
-      setSaved('Το Lead αποθηκεύτηκε στη βάση.');
+      const command=noteAction(form.note).command;
+      setSaved(command==='bl'?'Το lead αποκλείστηκε και διαγράφηκε.':command==='ni'?'Το lead μεταφέρθηκε στα Άκυρα.':'Το lead αποθηκεύτηκε.');
+      if(command==='na'&&counts?.canMessage&&missedChannel(form.phone)==='email')compose({...await response.json(),email:form.email});
       setEditing(false); setForm(initial);
       await load();
     } catch (caught) {
@@ -149,14 +159,15 @@ export function CityLeads() {
     <div className="metrics three lead-summary">
       <div className="metric"><span className="eyebrow">LEADS</span><strong>{counts?.total??"—"}</strong><small>Σε όλες τις σελίδες της επιλογής</small></div>
       <div className="metric"><span className="eyebrow">ΝΕΟ</span><strong>{counts?.to_call??"—"}</strong></div>
-      <div className="metric"><span className="eyebrow">Σε Κλήση</span><strong>{counts?.retry??"—"}</strong></div>
+      <div className="metric"><span className="eyebrow">Contacted</span><strong>{counts?.retry??"—"}</strong></div>
     </div>
     <section className="panel">
       <header><h2>Επαφές πωλήσεων</h2><p>Πρώτη ανταπόκριση εντός 24 ωρών από την καταχώριση ή την επιστροφή του lead.</p></header>
       <div className="panel-body">
         <div className="city-client-actions">
-        <input aria-label="Αναζήτηση lead" placeholder="Όνομα, πόλη, πηγή, τηλέφωνο" value={query} onChange={e=>{filter(e.target.value);page(0)}}/>
-        <select aria-label="Φίλτρο κατάστασης" value={status} onChange={e=>{select(e.target.value);page(0)}}><option value="active">ΝΕΟ και Σε Κλήση</option><option value="">Όλες οι καταστάσεις</option>{Object.entries(names).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>
+        {focus&&<button type="button" className="button button-outline" onClick={()=>{showLead('');history.replaceState(null,'','/leads')}}>Επανάκληση · Εμφάνιση όλων ×</button>}
+        <input aria-label="Αναζήτηση lead"  placeholder="Όνομα, πόλη, πηγή, τηλέφωνο" value={query} onChange={e=>{showLead('');filter(e.target.value);page(0)}}/>
+        <select aria-label="Φίλτρο κατάστασης" value={status} onChange={e=>{select(e.target.value);page(0)}}><option value="active">ΝΕΟ και Contacted</option><option value="">Όλες οι καταστάσεις</option>{Object.entries(names).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>
         {(offset>0||more)&&<><button className="button button-outline" disabled={!offset||loading} onClick={()=>page(offset-100)}>Προηγούμενα</button>
         <span>Σελίδα {offset/100+1} από {Math.max(1,Math.ceil((counts?.total||0)/100))}</span><button className="button button-outline" disabled={!more||loading} onClick={()=>page(offset+100)}>Επόμενα</button></>}</div>
         <div className="lead-tools"><LeadCsv reload={load}/>
@@ -166,8 +177,11 @@ export function CityLeads() {
           <label>Επιχείρηση *<input required maxLength={200} value={form.company_name} onChange={e => { retryKey.current=null;setForm(f=>({...f, company_name:e.target.value})); }} placeholder="Επωνυμία επιχείρησης" /></label>
           <label>Πόλη<input maxLength={120} value={form.city} onChange={e => { retryKey.current=null;setForm(f=>({...f,city:e.target.value})); }} /></label>
           <label>Τηλέφωνο<input maxLength={60} value={form.phone} onChange={e => { retryKey.current=null;setForm(f=>({...f,phone:e.target.value})); }} /></label>
+          <label>Email<input type="email" maxLength={254} value={form.email} onChange={e=>{retryKey.current=null;setForm(f=>({...f,email:e.target.value}))}}/></label>
           <label>Πηγή<input maxLength={120} value={form.source} onChange={e => { retryKey.current=null;setForm(f=>({...f,source:e.target.value})); }} /></label>
           <label>Πρώτη σημείωση<textarea rows={3} maxLength={3000} placeholder="Πρώτο audit, ανάγκες, επόμενα βήματα…" value={form.note} onChange={e=>{retryKey.current=null;setForm(f=>({...f,note:e.target.value}))}}/></label>
+          {noteAction(form.note).command==='na'&&<label>Επανάκληση · ώρα Αθήνας<input type="datetime-local" required value={when} onChange={e=>choose(e.target.value)}/></label>}
+          {noteAction(form.note).command==='bl'&&<p role="alert">Η αποθήκευση αποκλείει και διαγράφει αυτό το lead.</p>}
           <button className="button button-green" type="submit" disabled={saving}>{saving?'Αποθήκευση…':'Αποθήκευση Lead'}</button>
         </form></CityEditor>}
         {saved && <p role="status">{saved}</p>}
@@ -193,6 +207,9 @@ export function CityLeads() {
               </div>
             </td>
             <td data-label="Ενέργειες">
+              {counts?.canMessage&&lead.status==='retry'&&lead.callback&&noteAction(lead.notes[0]?.text??'').command==='na'&&
+               <button type="button" className="button button-outline msg-launch out-missed" onClick={()=>compose(lead)}>
+               <CitySymbol name={missedChannel(lead.phone)==='sms'?'chat':'envelope'}/>{missedChannel(lead.phone)==='sms'?'SMS':'Email'} · Αναπάντητη κλήση</button>}
               <div className="lead-options">
                {(['Meet','Ραντεβού','Μετατροπή σε πελάτη'] as const).map(action=>lead.client_id&&action==='Μετατροπή σε πελάτη'?
                  <Link key={action} className="button button-outline" href={'/clients/'+lead.client_id}>Καρτέλα πελάτη</Link>:
@@ -210,7 +227,10 @@ export function CityLeads() {
       </div>
     </section>
     {editor&&<LeadNoteEditor {...editor} lead={{...editor.lead,notes:items.find(l=>l.id===editor.lead.id)?.notes??editor.lead.notes}} offset={skew.current} close={()=>editNote(undefined)}
-      complete={msg=>{editNote(undefined);setSaved(msg);void load()}}/>}
+      complete={(msg,command)=>{if(command==='na'&&counts?.canMessage&&missedChannel(editor.lead.phone)==='email')compose(editor.lead);
+      editNote(undefined);setSaved(msg);void load()}}/>}
+    {messageLead&&<DirectMessage target={{id:messageLead.id,source:'lead',channel:missedChannel(messageLead.phone),name:messageLead.company_name,
+       address:missedChannel(messageLead.phone)==='sms'?messageLead.phone??'':String(messageLead.email||messageLead.website_details?.email||'')}} close={()=>compose(undefined)}/>}
     {deleting&&<DeleteLead lead={deleting} close={()=>confirmDelete(undefined)}
       complete={msg=>{confirmDelete(undefined);setSaved(msg);void load()}}/>}
     {modal&&<LeadActionForm {...modal} initialVat={modal.action==='Μετατροπή σε πελάτη'?noteVat(modal.lead.notes):undefined}

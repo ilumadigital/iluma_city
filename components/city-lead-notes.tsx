@@ -1,9 +1,11 @@
 'use client';
 import { useRef, useState, type FormEvent } from 'react';
+import { commands, noteAction, nextCall, type Command } from '@/lib/city-note-actions';
 import { athensDay } from '@/lib/city-live-fields';
 import { CityEditor } from './city-editor';
 
 export type LeadHistory = {
+  callback?: string | null;
   timer_started_at: string | null;
   notes: { text: string; at: string; author: string | null }[];
   contact: { on: string; service: string; url: string | null; activated: boolean } | null;
@@ -11,6 +13,7 @@ export type LeadHistory = {
 type RecordLead = LeadHistory & {
   id: string;
   company_name: string;
+  has_meeting?: boolean;
   status: string;
   version: number;
   website_details?: Record<string, unknown> | null;
@@ -65,7 +68,7 @@ export function LeadNoteEditor({
   schedule: boolean;
   offset: number;
   close: () => void;
-  complete: (message: string) => void;
+  complete: (message: string, command?: Command) => void;
 }) {
   const [service, setService] = useState(
     lead.contact?.service ||
@@ -78,6 +81,9 @@ export function LeadNoteEditor({
   const key = useRef('');
   const today = athensDay(new Date(Date.now() + offset));
   const tomorrow = shiftDay(today, 1);
+  const [when, choose] = useState(() => nextCall(today));
+  const [google, include] = useState(false);
+  const { command, emailed } = noteAction(note);
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
@@ -91,7 +97,13 @@ export function LeadNoteEditor({
         body: JSON.stringify(
           schedule
             ? { action: 'schedule', service, on, note, version: lead.version, expected_status: lead.status }
-            : { action: 'note', note },
+            : {
+                action: 'note',
+                note,
+                version: lead.version,
+                when: command === 'na' ? when : undefined,
+                google: command === 'bl' && google,
+              },
         ),
       });
       const result = await response.json();
@@ -101,7 +113,21 @@ export function LeadNoteEditor({
             ? 'Δεν έχεις δικαίωμα αποθήκευσης.'
             : result.error || 'Η αποθήκευση απέτυχε.',
         );
-      if (!schedule) return complete('Η σημείωση προστέθηκε.');
+      if (!schedule) {
+        if (command === 'na')
+          return complete(
+            'Η επανάκληση καταχωρίστηκε.' +
+              (result.connected ? '' : ' Εκκρεμεί η σύνδεση του Google Calendar.'),
+            command,
+          );
+        if (command === 'bl')
+          return complete(
+            'Το lead αποκλείστηκε και διαγράφηκε.' +
+              (result.pending ? ' Εκκρεμεί διαγραφή Google στο Calendar.' : ''),
+          );
+        if (command === 'ni') return complete('Το lead μεταφέρθηκε στα Άκυρα.');
+        return complete('Η σημείωση προστέθηκε.');
+      }
       complete(
         'Επικοινωνία με ' +
           lead.company_name +
@@ -179,13 +205,68 @@ export function LeadNoteEditor({
             placeholder="Πρώτο audit, ανάγκες, επόμενα βήματα…"
           />
         </label>
-        <small>Οι σημειώσεις μένουν στο CITY.</small>
+        {!schedule && (
+          <div className="out-instructions">
+            <small>Εντολή στο τέλος της σημείωσης</small>
+            <div className="out-tokens">
+              {(Object.keys(commands) as Command[]).map((c) => (
+                <button
+                  type="button"
+                  key={c}
+                  aria-pressed={command === c}
+                  disabled={busy}
+                  data-danger={c === 'bl'}
+                  onClick={() => {
+                    key.current = '';
+                    include(false);
+                    setNote((noteAction(note).detail + (c === command ? '' : ' --- ' + c)).trim());
+                  }}
+                >
+                  <b>--- {c}</b> {commands[c]}
+                </button>
+              ))}
+            </div>
+            {command === 'na' && (
+              <label>
+                Επανάκληση · ώρα Αθήνας
+                <input type="datetime-local" value={when} onChange={(e) => choose(e.target.value)} required />
+                <small>15 λεπτά στο Calendar και ειδοποίηση την ώρα της κλήσης.</small>
+              </label>
+            )}
+            {command === 'bl' && (
+              <>
+                <p role="alert">
+                  Η αποθήκευση θα διαγράψει το lead και θα αποκλείσει το email και το κινητό του από το SMS &
+                  Email.
+                </p>
+                {(lead.has_meeting || lead.contact || lead.callback) && (
+                  <label className="agenda-check">
+                    <input type="checkbox" checked={google} onChange={(e) => include(e.target.checked)} />
+                    Διαγραφή και από το Google Calendar
+                  </label>
+                )}
+              </>
+            )}
+            {command === 'ni' && <strong>Με την αποθήκευση θα μεταφερθεί στα Άκυρα.</strong>}
+            {((command && command !== 'bl' && command !== 'ni') || (!command && emailed)) && (
+              <small>Κατάσταση · Contacted</small>
+            )}
+          </div>
+        )}
         <button
           type="submit"
-          className="button button-green"
+          className={command === 'bl' ? 'button button-red' : 'button button-green'}
           disabled={busy || (schedule ? !on || !service.trim() : !note.trim())}
         >
-          {busy ? 'Αποθήκευση…' : schedule ? 'Προγραμματισμός επικοινωνίας' : 'Αποθήκευση σημείωσης'}
+          {busy
+            ? 'Αποθήκευση…'
+            : schedule
+              ? 'Προγραμματισμός επικοινωνίας'
+              : command === 'bl'
+                ? 'Αποκλεισμός και διαγραφή lead'
+                : command === 'na'
+                  ? 'Αποθήκευση και επανάκληση'
+                  : 'Αποθήκευση σημείωσης'}
         </button>
       </form>
       {lead.notes.length > 0 && (

@@ -70,11 +70,17 @@ export function appointment(input: Record<string, unknown>, org: string, company
 
 export function contactEvent(
   org: string,
-  contact: { id: string; lead_id: string; company_name: string; service: string; contact_on: string },
+  contact: { id: string; lead_id: string; company_name: string; service: string; contact_on: string; callback_at?:string|null; callback_phone?:string|null },
 ) {
   const id = createHash('sha256')
     .update(['contact', org, contact.lead_id, contact.id].join(':'))
     .digest('hex');
+  if(contact.callback_at){
+    const timeZone='Europe/Athens';
+    const start=DateTime.fromISO(contact.callback_at,{zone:timeZone});
+    return {id,summary:'Επανάκληση - '+[contact.company_name,contact.callback_phone].filter(Boolean).join(', '),
+      start:{dateTime:start.toISO()!,timeZone},end:{dateTime:start.plus({minutes:15}).toISO()!,timeZone}};
+  }
   return {
     id,
     summary: 'ΕΠΙΚΟΙΝΩΝΙΑ - ' + contact.company_name + ' - ' + contact.service,

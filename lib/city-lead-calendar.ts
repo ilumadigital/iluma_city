@@ -23,7 +23,7 @@ export async function syncLeadCalendar(actor: string, org: string, lead?: string
   UPDATE city_crm.lead_followups f SET lease=gen_random_uuid(),attempts=attempts+1,sync_after=now()+interval '2 minutes'
   FROM pending p,city_crm.calendar_connection c
   WHERE f.organization_id=$1 AND f.id=p.id AND c.organization_id=f.organization_id
-  RETURNING f.id,f.lease,f.company_name,f.lead_id,f.contact_on::text,f.service,c.encrypted
+  RETURNING f.id,f.lease,f.company_name,f.lead_id,f.contact_on::text,f.service,f.callback_phone,to_char(f.callback_at,'YYYY-MM-DD"T"HH24:MI') AS callback_at,c.encrypted
  `,
           [org, lead ?? null],
         )

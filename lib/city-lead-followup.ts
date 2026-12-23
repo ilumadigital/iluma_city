@@ -1,4 +1,7 @@
 import 'server-only';
+import { noteAction, nextCall } from './city-note-actions';
+import { address } from './city-message-fields';
+import { removeLeadAgenda, type Removal } from './city-agenda-remove';
 import { DateTime } from 'luxon';
 import type { PoolClient } from 'pg';
 import { CityAccessError } from './city-tenant';
@@ -46,6 +49,10 @@ export async function saveLeadContact(
     note.includes('\0')
   )
     throw new CityAccessError(400, 'Συμπλήρωσε σημείωση έως 3.000 χαρακτήρες.');
+  const { command, emailed } = noteAction(note);
+  if (schedule && command) throw new CityAccessError(400, 'Βάλε την εντολή σε ξεχωριστή σημείωση.');
+  const callback = command === 'na';
+  const jobs: Removal[] = [];
   const service = typeof input.service === 'string' ? input.service.trim() : '';
   const date = DateTime.fromISO(String(input.on), { zone });
   if (
@@ -60,12 +67,13 @@ export async function saveLeadContact(
   const {
     rows: [lead],
   } = await db.query(
-    `SELECT company_name,status,version,client_id,
+    `SELECT l.id,l.company_name,l.phone,l.status,l.version,l.client_id,l.deleted_at,
+   coalesce(l.email,(SELECT w.details->>'email' FROM city_crm.website_lead_submissions w WHERE w.organization_id=l.organization_id AND w.lead_id=l.id)) AS email,
    (now() AT TIME ZONE 'Europe/Athens')::date::text AS today
-   FROM city_crm.leads WHERE organization_id=$1 AND id=$2 AND deleted_at IS NULL FOR UPDATE`,
+   FROM city_crm.leads l WHERE l.organization_id=$1 AND l.id=$2 FOR UPDATE`,
     [org, id],
   );
-  if (!lead) throw new CityAccessError(404, 'Το lead δεν είναι διαθέσιμο.');
+
   const {
     rows: [saved],
   } = await db.query(
@@ -84,8 +92,16 @@ export async function saveLeadContact(
       saved.outcome !== (schedule ? 'booked' : 'lead_note')
     )
       throw new CityAccessError(409, 'Η ενέργεια έχει ήδη καταχωριστεί.');
-    return { scheduled: schedule };
+    return { scheduled: schedule || callback, jobs, command };
   }
+  if (!lead || lead.deleted_at) throw new CityAccessError(404, 'Το lead δεν είναι διαθέσιμο.');
+  if (
+    command &&
+    (lead.client_id ||
+      lead.status === 'qualified' ||
+      (input.version !== undefined && lead.version !== input.version))
+  )
+    throw new CityAccessError(409, 'Το lead έχει αλλάξει ή είναι ήδη πελάτης. Έλεγξε την καρτέλα.');
   if (schedule) {
     if (date.toISODate()! <= lead.today)
       throw new CityAccessError(400, 'Διάλεξε ημερομηνία από αύριο και μετά.');
@@ -118,5 +134,67 @@ export async function saveLeadContact(
    VALUES ($1,$2,$3,'note','lead_note',$4,$5)`,
       [org, id, actor, note, schedule ? 'contact-note-' + key : key],
     );
-  return { scheduled: schedule };
+  if (!schedule && (command || emailed) && !lead.client_id && lead.status !== 'qualified') {
+    const block = command === 'bl';
+    const inactive = block || command === 'ni';
+    if (lead.status === 'lost' && !inactive && command)
+      throw new CityAccessError(409, 'Ενεργοποίησε πρώτα το lead.');
+    if (block) {
+      jobs.push(...(await removeLeadAgenda(db, org, id, input.google === true)));
+      for (const dest of [address('sms', lead.phone), address('email', lead.email)]) {
+        if (dest)
+          await db.query(
+            'INSERT INTO city_crm.message_blocks(organization_id,destination,lead_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',
+            [org, dest, id],
+          );
+      }
+    }
+    const status = inactive ? 'lost' : 'retry';
+    if (block || ((command || lead.status === 'to_call') && lead.status !== status)) {
+      const {
+        rows: [after],
+      } = await db.query(
+        `UPDATE city_crm.leads SET status=$3,version=version+1,updated_at=now()
+       ${block ? ',deleted_at=now(),deleted_by=$4' : ''}
+       WHERE organization_id=$1 AND id=$2 AND deleted_at IS NULL RETURNING id,status,version,deleted_at,company_name`,
+        block ? [org, id, status, actor] : [org, id, status],
+      );
+      if (block)
+        await db.query(
+          `INSERT INTO city_crm.lead_changes(organization_id,lead_id,actor_user_id,action,request_payload,before_state,after_state,idempotency_key)
+       VALUES($1,$2,$3,'delete',$4,$5,$6,$7)`,
+          [
+            org,
+            id,
+            actor,
+            { version: lead.version, command, google: input.google === true },
+            lead,
+            after,
+            'block-' + key,
+          ],
+        );
+      await db.query(
+        `INSERT INTO city_crm.activities(organization_id,lead_id,actor_user_id,kind,outcome,note,idempotency_key)
+       VALUES($1,$2,$3,'status_change',$4,$5,$6)`,
+        [org, id, actor, status, command ? '--- ' + command : 'Email', 'note-status-' + key],
+      );
+    }
+    if (callback) {
+      const when = String(input.when ?? nextCall(lead.today));
+      const start = DateTime.fromISO(when, { zone });
+      if (
+        !start.isValid ||
+        start.toFormat("yyyy-MM-dd'T'HH:mm") !== when ||
+        start.getPossibleOffsets().length !== 1 ||
+        start.toMillis() <= Date.now()
+      )
+        throw new CityAccessError(400, 'Διάλεξε μελλοντική ημερομηνία και ώρα επανάκλησης.');
+      await db.query(
+        `INSERT INTO city_crm.lead_followups(organization_id,id,lead_id,contact_on,service,company_name,wake_at,activated_at,callback_at,callback_phone)
+       VALUES($1,$2,$3,$4,'Επανάκληση',$5,now(),now(),$6,$7)`,
+        [org, key, id, start.toISODate(), lead.company_name, when, lead.phone],
+      );
+    }
+  }
+  return { scheduled: schedule || callback, jobs, command };
 }

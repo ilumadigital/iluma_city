@@ -5,14 +5,17 @@ export async function leadPage(db: PoolClient, org: string, query: string, statu
     rows: [result],
   } = await db.query(
     `WITH filtered AS (
- SELECT l.id,l.client_id,l.company_name,l.city,l.phone,l.source,l.status,l.created_at,l.timer_started_at,l.version
+ SELECT l.id,l.client_id,l.company_name,l.city,l.phone,l.email,l.source,l.status,l.created_at,l.timer_started_at,l.version
  FROM city_crm.leads l WHERE l.organization_id=$1 AND l.deleted_at IS NULL
- AND ($2='' OR position(lower($2) IN lower(concat_ws(' ',l.company_name,l.city,l.phone,l.source)))>0)
+ AND ($2='' OR l.id::text=$2 OR position(lower($2) IN lower(concat_ws(' ',l.company_name,l.city,l.phone,l.email,l.source)))>0)
  AND ($3='' OR l.status=$3 OR ($3='active' AND l.client_id IS NULL AND l.status IN ('to_call','retry')))
  ), page AS (
  SELECT f.* FROM filtered f ORDER BY coalesce(f.timer_started_at,f.created_at) DESC,f.id LIMIT 100 OFFSET $4
  ), enriched AS (
  SELECT p.*,website.details AS website_details,
+ (SELECT CASE WHEN f.cancelled_at IS NULL THEN to_char(f.callback_at,'YYYY-MM-DD"T"HH24:MI') END
+ FROM city_crm.lead_followups f WHERE f.organization_id=$1 AND f.lead_id=p.id AND f.callback_at IS NOT NULL
+ ORDER BY f.created_at DESC,f.id DESC LIMIT 1) AS callback,
  CASE WHEN p.status='retry' THEN coalesce((
    SELECT max(a.occurred_at) FROM city_crm.activities a
    WHERE a.organization_id=$1 AND a.lead_id=p.id AND a.kind='status_change'
@@ -26,7 +29,7 @@ export async function leadPage(db: PoolClient, org: string, query: string, statu
     WHERE a.organization_id=$1 AND a.lead_id=p.id
     AND a.deleted_at IS NULL AND a.kind='note' AND a.outcome='lead_note') AS notes,
  (SELECT json_build_object('on',c.contact_on,'service',c.service,'url',c.google_url,'activated',c.activated_at IS NOT NULL)
-    FROM city_crm.lead_followups c WHERE c.organization_id=$1 AND c.lead_id=p.id AND c.cancelled_at IS NULL
+    FROM city_crm.lead_followups c WHERE c.organization_id=$1 AND c.lead_id=p.id AND c.cancelled_at IS NULL AND c.callback_at IS NULL
     ORDER BY c.created_at DESC LIMIT 1) AS contact,
  (SELECT max(a.occurred_at) FROM city_crm.activities a WHERE a.organization_id=$1 AND a.lead_id=p.id
  AND a.deleted_at IS NULL AND a.kind IN ('call','message')) AS last_contact
