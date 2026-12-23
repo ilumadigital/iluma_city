@@ -1,5 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { EntryDialog } from './city-entry-dialog';
+import { firstContactEmail } from '@/lib/city-lead-contact';
 import { CityEditor } from './city-editor';
 import { CitySymbol } from './city-symbol';
 import {
@@ -11,7 +13,7 @@ import {
   missedText,
 } from '@/lib/city-message-fields';
 
-type Target = { source: Person['source']; id: string; name: string; channel: Channel; address: string };
+type Target = { source: Person['source']; id: string; name: string; channel: Channel; address: string; firstContact?: boolean };
 const endpoint = '/api/city/messages';
 const audiences = { clients: 'Πελάτες', leads: 'Leads', all: 'Όλοι', single: 'Ατομική' };
 const channels = { sms: 'SMS', email: 'Email' };
@@ -102,7 +104,10 @@ function Composer({
   onBusy?: (busy: boolean) => void;
   onSent?: (id: string) => void;
 }) {
-  const missed = target?.source === 'lead';
+  const initial = target?.firstContact && target.source === 'lead' && target.channel === 'email';
+  const missed = target?.source === 'lead' && !initial;
+  const [useTemplate, selectTemplate] = useState(true);
+  const alternate = useRef({ subject: '', body: '' });
   const channel = target?.channel ?? 'email';
   const [draft, set] = useState<Draft>({
     channel,
@@ -110,8 +115,8 @@ function Composer({
     id: target?.id,
     source: target?.source,
     address: target?.address,
-    subject: missed ? 'Επικοινωνία με την ILUMA Digital Agency' : '',
-    body: missed ? missedText[channel] : '',
+    subject: initial ? firstContactEmail.subject : missed ? 'Επικοινωνία με την ILUMA Digital Agency' : '',
+    body: initial ? firstContactEmail.body : missed ? missedText[channel] : '',
   });
   const [preview, review] = useState<Preview>();
   const [busy, lock] = useState(false);
@@ -120,6 +125,13 @@ function Composer({
   const [sent, done] = useState('');
   const [sample, index] = useState(0);
   const text = useRef<HTMLTextAreaElement>(null);
+  const reviewPane = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (initial && preview) {
+      reviewPane.current?.focus({ preventScroll: true });
+      reviewPane.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [initial, preview]);
   const key = useRef('');
   const sms = draft.channel === 'sms';
   const update = (patch: Partial<Draft>) => {
@@ -130,6 +142,13 @@ function Composer({
     index(0);
     key.current = '';
   };
+  function switchTemplate(next: boolean) {
+    if (next === useTemplate) return;
+    const saved = alternate.current;
+    alternate.current = { subject: draft.subject, body: draft.body };
+    selectTemplate(next);
+    update(saved);
+  }
   function insert(marker: string) {
     const el = text.current;
     if (!el) return;
@@ -200,6 +219,16 @@ function Composer({
   return (
     <div className="out-compose">
       <fieldset disabled={busy}>
+        {initial && (
+          <div className="out-choice" role="group" aria-label="Σύνταξη email">
+            <button type="button" aria-pressed={useTemplate} onClick={() => switchTemplate(true)}>
+              Αρχική επικοινωνία
+            </button>
+            <button type="button" aria-pressed={!useTemplate} onClick={() => switchTemplate(false)}>
+              Δικό μου μήνυμα
+            </button>
+          </div>
+        )}
         {!target && (
           <>
             <div className="out-choice">
@@ -293,7 +322,7 @@ function Composer({
         )}
         <button
           type="button"
-          className="button button-outline"
+          className={initial ? 'button button-green' : 'button button-outline'}
           onClick={() => void inspect()}
           disabled={
             !draft.body.trim() || (!sms && !draft.subject.trim()) || (!!target && !draft.address?.trim())
@@ -302,7 +331,7 @@ function Composer({
           {busy ? 'Επεξεργασία…' : 'Προεπισκόπηση'}
         </button>
         {preview && (
-          <section className="out-review">
+          <section className="out-review" ref={reviewPane} tabIndex={-1} aria-label="Προεπισκόπηση μηνύματος">
             <strong>
               {preview.count} {preview.count === 1 ? 'παραλήπτης' : 'παραλήπτες'}
               {sms ? ' · ' + preview.parts + ' τμήματα SMS' : ''}
@@ -367,6 +396,15 @@ function Composer({
 }
 export function DirectMessage({ target, close }: { target: Target; close: () => void }) {
   const [busy, setBusy] = useState(false);
+  if (target.firstContact) {
+    return (
+      <EntryDialog title={'Email · ' + target.name} busy={busy} close={close}>
+        <div className="lead-email">
+          <Composer target={target} onBusy={setBusy} />
+        </div>
+      </EntryDialog>
+    );
+  }
   return (
     <CityEditor title={channels[target.channel] + ' · ' + target.name} busy={busy} dismiss={close} error="">
       <Composer target={target} onBusy={setBusy} />

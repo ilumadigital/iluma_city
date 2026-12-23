@@ -126,3 +126,29 @@ html:has(dialog.msg-dialog[open]) {overflow:hidden}
 }
 @media print {.out-workspace,.out-missed {display:none!important}}
 .city-ui .city-financial .city-editor form.out-compose {border:0;margin:0}
+
+.city-ui .lead-contact {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
+  margin-bottom:12px;min-width:0;
+}
+.city-ui .lead-contact .button {
+  background:var(--soft);border:1px solid transparent;color:var(--brand);
+  min-width:0;padding-inline:8px;white-space:normal;
+}
+.city-ui .lead-contact .button[data-channel=whatsapp] {
+  background:color-mix(in srgb,#1ab678 12%,var(--surface));
+  color:color-mix(in srgb,#1ab678 51%,var(--text));
+}
+.city-ui .lead-contact :is(small,.lead-call-number,:only-child) {grid-column:1/-1}
+.city-ui .lead-contact small {font-size:12px;line-height:1.45;color:var(--muted)}
+.city-ui .lead-contact .lead-call-number,.city-ui .lead-call-number label {display:grid;gap:8px;min-width:0}
+.city-ui .lead-contact .lead-call-number input {width:100%;min-width:0;font-size:16px}
+.city-ui dialog.city-entry:has(.lead-email) {width:min(720px,100%);text-align:left}
+.city-ui .city-entry:has(.lead-email) .entry-heading h2 {overflow-wrap:anywhere;font-size:clamp(20px,3vw,26px)}
+.city-ui .lead-email {padding:4px 0 max(20px,env(safe-area-inset-bottom))}
+.city-ui .lead-email .out-review {scroll-margin-top:6px;outline:none}
+.city-ui .lead-email .out-review iframe {height:clamp(320px,53dvh,580px)}
+.city-ui .lead-email .out-compose fieldset {margin:0;padding:0}
+@media print {.lead-contact {display:none!important}}
+.city-ui .lead-contact .button svg {flex:none}
+.city-ui .lead-contact .button[data-channel=whatsapp] {line-height:1.25}
