@@ -1,0 +1,5 @@
+# Insert before the site's catch-all rewrite. Do not replace the site's .htaccess.
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(?=[A-Za-z0-9]*[a-z])(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[0-9])([A-Za-z0-9]{6})/?$ https://city.iluma.gr/s/$1 [R=302,L,QSD]

@@ -182,7 +182,7 @@ export function CityLeads() {
         <span>Σελίδα {offset/100+1} από {Math.max(1,Math.ceil((counts?.total||0)/100))}</span><button className="button button-outline" disabled={!more||loading} onClick={()=>page(offset+100)}>Επόμενα</button></>}</div>
         <div className="lead-tools"><LeadCsv reload={load}/>
         <button className="button button-green" type="button" data-new-record onClick={() => {setError('');setEditing(true)}}>{editing ? 'Ακύρωση' : '+ Νέο Lead'}</button>
-        <LeadInvitation/></div>
+        <LeadInvitation canShorten={!!counts?.canMessage}/></div>
         {editing && <CityEditor title="Νέο Lead" busy={saving} error={error} dismiss={()=>setEditing(false)}>
         <form onSubmit={submit}>
           <label>Επιχείρηση *<input required maxLength={200} value={form.company_name} onChange={e => { retryKey.current=null;setForm(f=>({...f, company_name:e.target.value})); }} placeholder="Επωνυμία επιχείρησης" /></label>

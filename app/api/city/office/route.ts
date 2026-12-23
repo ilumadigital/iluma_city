@@ -152,7 +152,7 @@ async function handle(req: NextRequest, write: boolean) {
       const to = mobile(financialText(input.to, 60, 'Κινητό', true));
       if (!to) fail('Δώσε ελληνικό κινητό ή διεθνή αριθμό με κωδικό χώρας.');
       const include = input.includeLink !== false;
-      const body = financialText(input.text, 800, 'SMS', true);
+      const body = financialText(input.text, 4000, 'SMS', true);
       const sms = smsMessage(body, link.url, input.link, include,link.fields,input.caps===true);
       if (sms.problem) fail(sms.problem);
       if (input.preview !== sms.text) fail('Η προεπισκόπηση άλλαξε. Άνοιξε ξανά την αποστολή.');
