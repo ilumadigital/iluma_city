@@ -172,7 +172,7 @@ export async function refreshArchive(key:ArchiveKey, read=fetchMydataPage, run=t
   });
 }
 
-type Filter={from:string;to:string;vat?:string;laterCredits?:boolean};
+type Filter={from:string;to:string;vat?:string;laterCredits?:boolean;reviewCredits?:boolean};
 type State={captured_at:Date|null;next_attempt:Date;running:boolean;due:boolean;issue:Issue|null;issue_source:MydataSource|null};
 export async function localArchive(db:PoolClient,key:ArchiveKey,filter:Filter){
   const values=[key.org,key.revision];
@@ -185,8 +185,8 @@ export async function localArchive(db:PoolClient,key:ArchiveKey,filter:Filter){
     const {rows}=await db.query<{document:PeriodInvoice}>(`SELECT document || jsonb_build_object('cancelled_by_mark',cancellation) AS document
       FROM city_crm.mydata_records WHERE organization_id=$1 AND credentials_at=$2 AND issued>=$3
       AND (issued<=$4 OR ($5 AND document->>'invoice_type'='5.1'))
-      AND ($6::text IS NULL OR document->>'counterpart_vat'=$6)
-      ORDER BY issued,length(mark),mark`,[...values,filter.from,filter.to,!!filter.laterCredits,filter.vat??null]);
+      AND ($6::text IS NULL OR document->>'counterpart_vat'=$6 OR ($7::boolean AND document->>'invoice_type'='5.1'))
+      ORDER BY issued,length(mark),mark`,[...values,filter.from,filter.to,!!filter.laterCredits,filter.vat??null,!!filter.reviewCredits]);
     return {...local,complete:true,verified:true,captured:state.captured_at,documents:rows.map(r=>r.document)};
   }
   // Existing installations already have a fully verified 31-day issuer snapshot.
@@ -219,7 +219,7 @@ export async function localArchive(db:PoolClient,key:ArchiveKey,filter:Filter){
   }
   return {...local,complete:false,verified,captured:legacy?.captured_at??null,
     documents:docs.filter(d=>d.issue_date>=filter.from && (d.issue_date<=filter.to ||
-      (filter.laterCredits&&d.invoice_type==='5.1')) && (!filter.vat||d.counterpart_vat===filter.vat))};
+      (filter.laterCredits&&d.invoice_type==='5.1')) && (!filter.vat||d.counterpart_vat===filter.vat||(filter.reviewCredits&&d.invoice_type==='5.1')))};
 }
 
 export async function readArchive(key:ArchiveKey,filter:Filter,defer:(task:()=>Promise<void>)=>void){

@@ -9,9 +9,9 @@ import { authClient } from '@/lib/auth-client';
 import { CityMark,CitySymbol,type SymbolName } from './city-symbol';
 
 const groups={Overview:'Χώρος εργασίας',Sales:'Πελατολόγιο',Operations:'Οργάνωση',Finance:'Οικονομικά',System:'Σύστημα'};
-const labels:Partial<Record<ModuleSlug,string>>={home:'Επισκόπηση',clients:'Πελάτες',calendar:'Ημερολόγιο',monthly:'Συνδρομές',renewals:'Ανανεώσεις',invoices:'Παραστατικά myDATA',projects:'Συμφωνίες',board:'Έργα · Board',remaining:'Υπόλοιπα',year:'Ετήσια εικόνα'};
+const labels:Partial<Record<ModuleSlug,string>>={home:'Επισκόπηση',clients:'Πελάτες',calendar:'Calendar',monthly:'Συνδρομές',renewals:'Ανανεώσεις',invoices:'Παραστατικά myDATA',projects:'Συμφωνίες',board:'Έργα · Board',remaining:'Υπόλοιπα',year:'Ετήσια εικόνα'};
 const icons:Record<ModuleSlug,SymbolName>={home:'layout-dashboard',clients:'users',leads:'contact-round',calendar:'calendar-days',monthly:'repeat',renewals:'refresh-cw',invoices:'receipt-text',proposals:'file-text',projects:'files',remaining:'wallet',year:'calendar-days','bank-transfers':'landmark',settings:'settings',board:'layout-dashboard',ideas:'file-text','vat-lookup':'search','to-do':'circle-check'};
-const navigation=modules.filter(m=>!['board','calendar'].includes(m.slug));
+const navigation=modules.filter(m=>m.slug!=='board');
 const label=(m:typeof modules[number])=>labels[m.slug]||m.label;
 const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 type Hit={name:string;id:string;kind:string};

@@ -1,9 +1,9 @@
 export const modules = [
  {slug:'home',label:'Home',icon:'◫',group:'Overview'},
+ {slug:'calendar',label:'Calendar',icon:'▦',group:'Overview'},
  {slug:'leads',label:'Leads',icon:'◎',group:'Sales'},
  {slug:'clients',label:'Clients',icon:'▣',group:'Sales'},
  {slug:'board',label:'Board',icon:'▥',group:'Operations'},
- {slug:'calendar',label:'Calendar',icon:'▦',group:'Operations'},
  {slug:'to-do',label:'To Do',icon:'✓',group:'Operations'},
  {slug:'ideas',label:'Ideas',icon:'✧',group:'Operations'},
  {slug:'proposals',label:'Προσφορές',icon:'▥',group:'Finance'},

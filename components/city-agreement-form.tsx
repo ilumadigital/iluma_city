@@ -1,5 +1,7 @@
 'use client';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import {useDepositMatches} from './city-deposit-match';
+import {receiptCents} from '@/lib/city-receipt-amounts';
 import { EntryDialog } from './city-entry-dialog';
 import { useLiveVersion } from './city-live';
 import type { Customer } from './city-financial';
@@ -198,6 +200,9 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
   const recipient = firstEmail?.trim() ?? agreementEmail;
   const suppress = historical || recordDeposit || noEmail || !recipient;
   const paymentDate = (i: number) => schedule.kind === 'single' ? singlePaid : schedule.rows[i]?.receivedOn ?? '';
+  const depositMatches=useDepositMatches(step===3 && price.currency==='EUR' && (recordDeposit||historical) ? selected?.id??'':'',
+    historical?(preview??[]).map((r,i)=>({label:r.label,cents:String(r.amountCents),date:paymentDate(i)})):
+    [{label:'Κατάθεση',cents:String(receiptCents(depositAmount)??''),date:depositDate}]);
   function nextStep() {
     const form = agreementForm.current!;
     flag(true);
@@ -278,6 +283,7 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
     }
     if (!selected || !preview || busy || previewBusy) return;
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    if(depositMatches.busy && submitter instanceof HTMLButtonElement && submitter.value==='finalize')return;
     if (
       draft?.settlement &&
       (!resolution || !(submitter instanceof HTMLButtonElement) || submitter.value !== 'finalize')
@@ -288,6 +294,8 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
         ...formPayload(event.currentTarget),
         ...(!suppress && submitter instanceof HTMLButtonElement && submitter.value==='finalize'
           ? {deliveryEmail:recipient} : {}),
+        ...(depositMatches.marks.some(Boolean) && submitter instanceof HTMLButtonElement && submitter.value==='finalize'
+          ?{invoiceMarks:depositMatches.marks}:{}),
         ...(recordDeposit ? {priorDeposit:{receivedOn:depositDate,amount:depositAmount}} : {}),
         action: 'save',
         intent:
@@ -556,9 +564,10 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
                 </div>
               ))}
             </section>
+            {historical && depositMatches.view}
             {historical ? (
               <p role="status">Με την οριστικοποίηση θα καταχωριστούν όλες οι δόσεις ως εξοφλημένες με τραπεζική κατάθεση.
-                Οι αποδείξεις θα αποθηκευτούν χωρίς αποστολή email.</p>
+                Οι αποδείξεις θα αποθηκευτούν χωρίς αποστολή email ή δημιουργία To Do για τιμολόγιο.</p>
             ) : <section className="deal-box">
               <h3>Πρώτο αίτημα πληρωμής · {money(preview[0].amountCents, price.currency)}</h3>
               {!draft?.settlement && (
@@ -583,6 +592,7 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
                 </div>
                 <p role="status">Η κατάθεση θα καταλογιστεί στην πρώτη δόση. Τυχόν επιπλέον ποσό θα μείνει ως πιστωτικό.
                   Το προτιμολόγιο και η απόδειξη θα αποθηκευτούν χωρίς αποστολή email.</p>
+                {depositMatches.view}
               </> : <>
                 <label>Email μόνο για το πρώτο αίτημα
                   <input type="email" maxLength={254} value={firstEmail??agreementEmail} disabled={noEmail}
@@ -673,7 +683,7 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
                 type="submit"
                 value="finalize"
                 disabled={
-                  (!!draft?.settlement && !resolution) || busy || previewBusy || !selected || !preview
+                  (!!draft?.settlement && !resolution) || busy || previewBusy || depositMatches.busy || !selected || !preview
                 }
               >
                 {historical ? 'Οριστικοποίηση χωρίς email' : recordDeposit ? 'Οριστικοποίηση και καταχώριση κατάθεσης' : draft?.settlement

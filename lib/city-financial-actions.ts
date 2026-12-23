@@ -32,7 +32,12 @@ export function financialAction(value: unknown) {
           amountCents: String(financialAmount(deposit.amount,'Ποσό κατάθεσης')),
         };
       }
-      return { action: raw.action, clientId, id, version, ...destination(), ...(priorDeposit?{priorDeposit}:{}), ...(contract?{contract}:{}),intent, ...(raw.noEmail===true?{noEmail:true}:{}),...(raw.resolution==='approve'||raw.resolution==='fallback'?{resolution:String(raw.resolution)}:{}),agreement: agreementInput(raw) };
+      const marks=raw.invoiceMarks;
+      if(marks!==undefined && (intent!=='finalize'||(!priorDeposit&&raw.historical!==true)||raw.currency!=='EUR'||
+        !Array.isArray(marks)||!marks.length||marks.length>100||!marks.some(Boolean)||
+        marks.some(m=>m!==null&&(typeof m!=='string'||!/^[1-9]\d{0,19}$/.test(m)))))
+        throw new FinancialInputError('Έλεγξε τις επιλογές αντιστοίχισης.');
+      return { action: raw.action, clientId, id, version, ...destination(), ...(marks?{invoiceMarks:marks as (string|null)[]}:{}), ...(priorDeposit?{priorDeposit}:{}), ...(contract?{contract}:{}),intent, ...(raw.noEmail===true?{noEmail:true}:{}),...(raw.resolution==='approve'||raw.resolution==='fallback'?{resolution:String(raw.resolution)}:{}),agreement: agreementInput(raw) };
     }
     case 'revise_pending': {
       if(!Array.isArray(raw.rows)||!raw.rows.length||raw.rows.length>100)throw new FinancialInputError('Έλεγξε τις δόσεις.');

@@ -3,6 +3,7 @@ import { nexiPaymentSql } from './city-payment-source';
 import { agreementStatusSql } from './city-agreement-status';
 import type { AgreementCounts, AgreementView } from './city-financial-types';
 import { createHash, randomUUID } from 'node:crypto';
+import { prepareMatches } from './city-deposit-match';
 import { isOldDeposit } from './city-deposit-date';
 import type { PoolClient } from 'pg';
 import type { FinancialAction } from './city-financial-actions';
@@ -292,6 +293,7 @@ async function saveAgreement(context: Context, action: Extract<FinancialAction, 
     throw new CityAccessError(400,'Έλεγξε τις πληρωμές της παλιάς συμφωνίας.');
   if (deposit && (hold || action.intent!=='finalize' || action.resolution || !isOldDeposit(deposit.receivedOn)))
     throw new CityAccessError(400,'Η παλιά κατάθεση πρέπει να έχει γίνει τουλάχιστον 3 ημέρες πριν από σήμερα.');
+  const link=await prepareMatches(context,action.invoiceMarks??[],deposit?[deposit.amountCents]:historical?input.draftPlan.map(i=>i.amountCents):[]);
   const before = action.id ? await getAgreement(context,action.id) : null;
   if (before && before.version !== action.version)
     throw new CityAccessError(409,'Η συμφωνία άλλαξε ή έχει ήδη οριστικοποιηθεί. Ανανέωσε τη σελίδα.');
@@ -354,11 +356,12 @@ async function saveAgreement(context: Context, action: Extract<FinancialAction, 
       // All allocations and receipt records share the enclosing transaction and its idempotency key.
       for (const installment of installments) {
         const item = input.draftPlan[installment.ordinal-1];
-        await applyFinancialAction(db,org,context.user,randomUUID(),{
+        const receipt=await applyFinancialAction(db,org,context.user,randomUUID(),{
           action:'collect',clientId,receivableId:installment.id,currency:input.currency,
           method:'bank_transfer',amountCents:item.amountCents,receivedOn:item.receivedOn!,
           reference:'',notes:'',sendReceipt:false,
-        });
+        }) as {paymentId:string};
+        await link?.(installment.ordinal-1,receipt.paymentId);
       }
     } else {
       requestId = await issueRequest(context,installments[0].id,Boolean(deposit) || action.noEmail, action.deliveryEmail);
@@ -368,7 +371,8 @@ async function saveAgreement(context: Context, action: Extract<FinancialAction, 
       const receipt = await applyFinancialAction(db,org,context.user,randomUUID(),{
         action:'collect',clientId,receivableId:installments[0].id,currency:input.currency,
         method:'bank_transfer',...deposit,reference:'',notes:'',sendReceipt:false,
-      }) as {paymentId:string};
+      },link?'matched-deposit':'issue') as {paymentId:string};
+      await link?.(0,receipt.paymentId);
       depositPaymentId = receipt.paymentId;
     }
   }
@@ -388,7 +392,7 @@ async function addAllocation(context: Context, paymentId: string, receivable: Fi
   `, [context.org,context.clientId,receivable.currency,paymentId,receivable.id,String(amount)]);
 }
 
-async function collect(context: Context, action: Extract<FinancialAction,{action:'collect'}>) {
+async function collect(context: Context, action: Extract<FinancialAction,{action:'collect'}>, matched:boolean) {
   const {db,org,clientId,user} = context;
   const target = action.receivableId ? await getReceivable(context,action.receivableId) : null;
   if (target && target.currency!==action.currency) throw new CityAccessError(409,'Το νόμισμα της δόσης διαφέρει.');
@@ -397,8 +401,8 @@ async function collect(context: Context, action: Extract<FinancialAction,{action
       (organization_id,client_id,currency,amount_cents,received_on,method,reference,notes,created_by)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id
   `, [org,clientId,action.currency,action.amountCents,action.receivedOn,action.method,action.reference,action.notes,user]);
-  // Every posted receipt creates exactly one finance-only task in this transaction.
-  await db.query(`INSERT INTO city_crm.office_events(organization_id,kind,target,state,detail)
+  // Imported agreements were already billed. A matched prior deposit also has its invoice.
+  if(!target?.historical && !matched) await db.query(`INSERT INTO city_crm.office_events(organization_id,kind,target,state,detail)
     VALUES($1,'invoice',$2,'open',$3) ON CONFLICT DO NOTHING`,
     [org,payment.id,action.method==='bank_transfer'?'Τραπεζική μεταφορά':
       action.method==='cash'?'Μετρητά':action.reference.startsWith('Nexi CL')?'Nexi':'Άλλη είσπραξη']);
@@ -535,7 +539,7 @@ export async function dueFinancialInstallments(db: PoolClient,org: string) {
 }
 
 export async function applyFinancialAction(
-  db: PoolClient, org: string, user: string, key: string, action: FinancialAction, issuance:'issue'|'await-settlement'='issue'
+  db: PoolClient, org: string, user: string, key: string, action: FinancialAction, issuance:'issue'|'await-settlement'|'matched-deposit'='issue'
 ): Promise<unknown> {
   const {clientId} = action;
   // Serialize mutations of a client's financial positions, and bind retries to the original payload.
@@ -563,7 +567,7 @@ export async function applyFinancialAction(
     case 'revise_pending': result=await revisePending(context,action);break;
     case 'activate': result = await activate(context,action); break;
     case 'change_link': result = await changeLink(context,action); break;
-    case 'collect': result = await collect(context,action); break;
+    case 'collect': result = await collect(context,action,issuance==='matched-deposit'); break;
     case 'allocate': result = await allocate(context,action); break;
     case 'reverse': result = await reverse(context,action); break;
   }

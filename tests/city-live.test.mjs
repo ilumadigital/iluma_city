@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
+import { monthGrid, bookingUntil } from '../lib/city-agenda-fields.ts';
 import { leadClock, athensDay, recentTransmission } from '../lib/city-live-fields.ts';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -286,4 +287,20 @@ test('Calendar uses Athens time, prioritizes live and nearest appointments and h
   assert.equal(leadNext(fresh,[{...past,unconfirmed:true,ends:null}],now).next.label,'Επιβεβαίωσε τη συνάντηση');
   assert.equal(leadNext({...fresh,notes:[{text:'Θέλει προσφορά',at:iso(-100)}]},[past],now).next.label,'Ετοίμασε προσφορά');
   assert.equal(leadNext({...fresh,timer_started_at:iso(-200)},[past],now).next.label,'First Call');
+});
+
+test('Athens calendar covers six Monday weeks and releases both booking actions at the actual end',()=>{
+  const days=monthGrid('2026-12');
+  assert.equal(days.length,42);
+  assert.equal(days[0],'2026-11-30');
+  assert.equal(days[41],'2027-01-10');
+  assert.equal(bookingUntil([meet],now),meet.ends);
+  assert.equal(bookingUntil([meet],meet.ends),meet.ends);
+  assert.equal(bookingUntil([{...meet,stage:'Ακυρώθηκε'}],now),now);
+  const visit={kind:'visit',starts:now+3600000,ends:now+7200000,stage:'Ραντεβού'};
+  assert.equal(bookingUntil([meet,visit],now),visit.ends);
+  for(const [date,midnight] of [['2027-03-28','21:00'],['2027-10-31','22:00']]){
+    const starts=Date.parse(date+'T09:00Z');
+    assert.equal(bookingUntil([{...visit,starts,unconfirmed:true,ends:null}],starts),Date.parse(date+'T'+midnight+'Z'));
+  }
 });

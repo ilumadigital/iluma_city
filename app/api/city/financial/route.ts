@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { deleteFinancialRecord } from '@/lib/city-record-deletion';
+import { depositChoices } from '@/lib/city-deposit-match';
 import { financialAction } from '@/lib/city-financial-actions';
 import { agreementViews, type AgreementView } from '@/lib/city-financial-types';
 import { applyFinancialAction, previewAgreementProforma, readFinancialWorkspace } from '@/lib/city-financial-db';
@@ -38,6 +39,11 @@ export async function GET(req: NextRequest) {
     const user = await verifiedUser(req);
     const raw = req.nextUrl.searchParams.get('client');
     const clientId = raw===null ? null : financialId(raw);
+    if(clientId && req.nextUrl.searchParams.has('matchDeposit')){
+      const suggestions=await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',
+        (db,org)=>depositChoices({db,org,user,clientId}));
+      return json(suggestions);
+    }
     const offsetText = req.nextUrl.searchParams.get('offset')??'0';
     if (!/^\d{1,6}$/.test(offsetText)) throw new FinancialInputError('Μη έγκυρη σελίδα.');
     const view = req.nextUrl.searchParams.get('view') as AgreementView | null;

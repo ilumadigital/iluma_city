@@ -2,7 +2,7 @@
 import {LeadNotes,LeadNoteEditor,type LeadHistory} from './city-lead-notes';
 import {CityEditor} from './city-editor';
 
-import {LeadHeader,useLeadAgenda} from './city-lead-next';
+import {LeadHeader,useLeadAgenda,BookLead} from './city-lead-next';
 import {noteVat} from '@/lib/city-lead-next';
 import {LeadCsv} from './city-lead-csv';
 import Link from 'next/link';
@@ -196,8 +196,11 @@ export function CityLeads() {
               <div className="lead-options">
                {(['Meet','Ραντεβού','Μετατροπή σε πελάτη'] as const).map(action=>lead.client_id&&action==='Μετατροπή σε πελάτη'?
                  <Link key={action} className="button button-outline" href={'/clients/'+lead.client_id}>Καρτέλα πελάτη</Link>:
-                 <button key={action} type="button" disabled={changing!==null} className={'button '+(action==='Meet'?'button-green':'button-outline')}
-                   onClick={()=>open({action,lead})}>{action}</button>)}
+                 action==='Μετατροπή σε πελάτη'?
+                 <button key={action} type="button" disabled={changing!==null} className="button button-outline" onClick={()=>open({action,lead})}>{action}</button>:
+                 <BookLead key={action} action={action} offset={skew.current} events={lead.has_meeting?agenda[lead.id]:undefined}
+                  disabled={changing!==null||!counts?.canReadCalendar||lead.status==='lost'}
+                  loading={lead.has_meeting&&!agenda[lead.id]} open={()=>open({action,lead})}/>)}
                <button type="button" className="button button-red" disabled={changing!==null}
                  aria-label={'Διαγραφή lead · '+lead.company_name} onClick={()=>confirmDelete(lead)}>Διαγραφή</button>
               </div>

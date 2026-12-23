@@ -43,6 +43,8 @@ type Lead = {
   city?: string | null;
   phone?: string | null;
   client_id?: string | null;
+  has_meeting?:boolean;
+  contact?:{url:string|null}|null;
   website_details?: Record<string, unknown> | null;
 };
 
@@ -129,6 +131,7 @@ export function DeleteLead({
   const [busy, lock] = useState(false),
     [error, fail] = useState('');
   const [key] = useState(() => crypto.randomUUID());
+  const [google,setGoogle]=useState(false);
   async function remove() {
     if (busy) return;
     lock(true);
@@ -137,7 +140,7 @@ export function DeleteLead({
       const r = await fetch('/api/city/leads/' + lead.id, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
-        body: JSON.stringify({ version: lead.version }),
+        body: JSON.stringify({ version: lead.version,google }),
       });
       if (!r.ok)
         throw Error(
@@ -147,7 +150,8 @@ export function DeleteLead({
               ? 'Το lead άλλαξε ή διαγράφηκε. Κλείσε το παράθυρο και έλεγξε τη λίστα.'
               : 'Η διαγραφή απέτυχε.',
         );
-      complete('Το lead «' + lead.company_name + '» διαγράφηκε.');
+      const response=await r.json();
+      complete('Το lead «' + lead.company_name + '» διαγράφηκε.'+(response.pending?' Εκκρεμεί διαγραφή Google. Άνοιξε το Calendar για επανάληψη.':''));
     } catch (e) {
       fail(e instanceof Error ? e.message : 'Η διαγραφή απέτυχε.');
     } finally {
@@ -160,6 +164,8 @@ export function DeleteLead({
         Να διαγραφεί το lead <strong>«{lead.company_name}»</strong> από τη λίστα;
       </p>
       {lead.client_id && <p>Η συνδεδεμένη καρτέλα πελάτη θα διατηρηθεί.</p>}
+      {(lead.has_meeting||lead.contact)&&<><p>Οι συναντήσεις και οι επικοινωνίες του lead θα αφαιρεθούν από το CRM.</p>
+      <label className="agenda-check"><input type="checkbox" checked={google} disabled={busy} onChange={e=>setGoogle(e.target.checked)}/>Διαγραφή των συνδεδεμένων συμβάντων και από το Google Calendar</label></>}
       <div className="city-client-actions">
         <button type="button" className="button button-outline" disabled={busy} onClick={close}>
           Ακύρωση

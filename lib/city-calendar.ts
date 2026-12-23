@@ -97,21 +97,6 @@ export async function calendarAccess(credentials: Record<string, unknown>) {
   return { base, headers };
 }
 
-export async function cancelContact(
-  event: ReturnType<typeof contactEvent>,
-  credentials: Record<string, unknown>,
-) {
-  const { base, headers } = await calendarAccess(credentials);
-  const response = await fetch(base + '/' + event.id + '?sendUpdates=none', {
-    method: 'DELETE',
-    headers,
-    signal: AbortSignal.timeout(12000),
-    redirect: 'error',
-    cache: 'no-store',
-  });
-  if (!response.ok && ![404, 410].includes(response.status)) throw Error('Calendar cancellation failed');
-}
-
 type CalendarEvent = ReturnType<typeof appointment> | ReturnType<typeof contactEvent>;
 type GoogleEvent = {
   start?: { date?: string; dateTime?: string };
