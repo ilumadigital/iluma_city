@@ -1,4 +1,5 @@
 'use client';
+import {CityEditor} from './city-editor';
 import {DeleteRecord} from './city-delete-record';
 import {useSearchParams} from 'next/navigation';
 import {agreementViews,type AgreementView} from '@/lib/city-financial-types';
@@ -182,6 +183,7 @@ export function CityFinancial({client}:{client?:Customer}) {
   const [version,setVersion] = useState(0);
   const [offset,setOffset] = useState(0);
   const [form,setForm] = useState<{draft:FinancialAgreement|null} | null>(null);
+  const [mail,setMail]=useState<{row:FinancialReceivable;agreement:FinancialAgreement}|null>(null);
   const [receipt,setReceipt] = useState<ReceiptAction|null>(null);
   const [busy,setBusy] = useState(false);
   const [loading,setLoading] = useState(true);
@@ -260,7 +262,8 @@ export function CityFinancial({client}:{client?:Customer}) {
         setNotice('Το δοκιμαστικό email υποβλήθηκε προς αποστολή στο '+result.recipient+'.');
         return true;
       }
-      setNotice(Array.isArray(action.invoiceMarks)?
+      setNotice(action.action==='email_installment'?'Το αίτημα πληρωμής μπήκε στην ουρά για '+action.deliveryEmail+'.':
+        Array.isArray(action.invoiceMarks)?
         'Αποθηκεύτηκαν η συμφωνία και οι καταθέσεις χωρίς email. Αντιστοιχίσεις myDATA · '+action.invoiceMarks.filter(Boolean).length:
         action.action==='save'&&action.intent==='finalize'&&action.historical?
         'Η παλιά συμφωνία εξοφλήθηκε. Οι καταθέσεις καταχωρίστηκαν χωρίς αποστολή email.':
@@ -305,7 +308,26 @@ export function CityFinancial({client}:{client?:Customer}) {
     section.current?.scrollIntoView({block:'start'});
   }
   return <div ref={section} className="city-financial">
-    {error&&<p role="alert">{error}</p>}
+    {mail&&<CityEditor title="Αποστολή αιτήματος πληρωμής" error={error} busy={busy} dismiss={()=>{setMail(null);setError('')}}>
+      <form className="out-compose" onSubmit={async e=>{
+        e.preventDefault();
+        const deliveryEmail=String(new FormData(e.currentTarget).get('deliveryEmail')).trim();
+        if(await save({action:'email_installment',clientId:mail.agreement.client_id,
+          receivableId:mail.row.id,documentId:mail.row.document_id,previous:mail.row.last_email_id??null,
+          remaining:remaining(mail.row).toString(),deliveryEmail}))setMail(null);
+      }}>
+        <strong>{mail.agreement.client_name} · {mail.agreement.title}</strong>
+        <span>{mail.row.label} · Υπόλοιπο {euro(remaining(mail.row).toString(),mail.agreement.currency)}</span>
+        <label>Email παραλήπτη
+          <input type="email" name="deliveryEmail" required maxLength={254} disabled={busy}
+            defaultValue={mail.agreement.recipient_email||mail.agreement.client_email||client?.email||''}/>
+        </label>
+        <small>Η διεύθυνση ισχύει μόνο για αυτή την αποστολή. Το email θα περιλαμβάνει τον ενεργό σύνδεσμο πληρωμής και το υπάρχον προτιμολόγιο PDF.</small>
+        {mail.row.email_status==='sent'&&<strong>Έχει ήδη σταλεί email για αυτή τη δόση.</strong>}
+        <button type="submit" className="button button-green" disabled={busy}>{busy?'Καταχώριση…':'Επιβεβαίωση αποστολής'}</button>
+      </form>
+    </CityEditor>}
+    {!mail&&error&&<p role="alert">{error}</p>}
     {notice&&<p role="status">{notice}</p>}
     {loading&&<p role="status">Ανάκτηση οικονομικών στοιχείων…</p>}
     {!data&&!loading&&<button type="button" className="button button-outline" onClick={()=>{setError('');refresh();}}>Ανανέωση</button>}
@@ -374,6 +396,11 @@ export function CityFinancial({client}:{client?:Customer}) {
             <td data-label="Ποσό">{euro(row.amount_cents,agreement.currency)}</td><td data-label="Υπόλοιπο">{euro(String(remaining(row)),agreement.currency)}</td>
             <td data-label="Κατάσταση">{row.held?'Επισφαλές · εκτός πρόβλεψης':historical&&remaining(row)>BigInt(0)?'Εκκρεμεί είσπραξη':agreementStatus(row)}{row.email_status&&<small>{emailStatus[row.email_status]}</small>}</td>
             <td data-label="Ενέργειες">{client&&!archive&&(!historical||remaining(row)>BigInt(0))&&<details className="installment-actions"><summary>Ενέργειες δόσης</summary><ActionBar>
+              {row.request_id&&row.document_id&&!row.held&&remaining(row)>BigInt(0)&&
+                (row.payment_url?<button className="button button-outline msg-launch" type="button"
+                  disabled={busy||row.email_status==='queued'} onClick={()=>{setError('');setNotice('');setMail({row,agreement})}}>
+                  {row.email_status==='queued'?'Email σε αναμονή':row.email_status==='sent'?'Επαναποστολή email':'Αποστολή email'}
+                </button>:<small>Για αποστολή email χρειάζεται ενεργός σύνδεσμος πληρωμής.</small>)}
               {data.canSendSms&&row.payment_url&&row.request_id&&!row.held&&remaining(row)>BigInt(0)&&<Sms kind="payment" phone={agreement.phone} title={agreement.title+' · '+row.label} link={row.payment_url} id={row.request_id}/>}
               {row.payment_url&&remaining(row)>BigInt(0)&&<a className="button button-outline" href={row.payment_url} target="_blank" rel="noreferrer">Σύνδεσμος πληρωμής</a>}
               {data.publicLinks&&!row.held&&row.request_id&&remaining(row)>BigInt(0)&&<button type="button" className="button button-outline" disabled={busy}

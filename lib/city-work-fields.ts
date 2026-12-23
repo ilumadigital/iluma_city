@@ -22,6 +22,7 @@ export const names: Record<string, string> = {
   calendar: 'Ραντεβού',
 };
 export type WorkItem = {
+  calendarLinked?: boolean;
   money?: ProjectLine[];
   card_id?: string;
   card_title?: string;
@@ -45,6 +46,7 @@ export type WorkItem = {
   phone: string | null;
 };
 export type WorkList = {
+  canRemoveCalendar?: boolean;
   items: WorkItem[];
   profiles: { user_id: string; display_name: string }[];
   actor: string;

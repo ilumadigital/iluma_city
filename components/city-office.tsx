@@ -4,7 +4,7 @@ import { useLiveVersion } from './city-live';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { validMailbox } from '@/lib/city-financial-fields';
-import { mobile, smsMessage, smsSender } from '@/lib/city-bulker';
+import { mobile, smsMessage, smsSender, type SmsFields } from '@/lib/city-bulker';
 import { statementMoney } from '@/lib/city-client-statement';
 import { stages } from '@/lib/city-work-fields';
 import { defaultMail, mailFor, mailPreviewHtml } from '@/lib/city-offer-options';
@@ -313,7 +313,7 @@ function Composer({
 
 type SmsProps = { id: string; link: string; phone?: string | null; title: string; kind: 'payment' | 'offer' };
 type Delivery = { state: string; seq: string; charge: string | null };
-type SmsStatus = { enabled: boolean; message: string; event?: Delivery; short?: string };
+type SmsStatus = { enabled: boolean; message: string; event?: Delivery; short?: string; fields?: SmsFields };
 
 export function Sms(props: SmsProps) {
   const [opened, open] = useState(false);
@@ -333,7 +333,18 @@ function SmsEditor({ id, link, phone, title, kind, close }: SmsProps & { close: 
   const [to, setTo] = useState(defaultNumber);
   const [body, setBody] = useState(kind === 'offer' ? 'Δείτε την προσφορά σας' : 'Πληρωμή μέσω ILUMA');
   const [include, addLink] = useState(true);
-  const [beforeCaps, saveOriginal] = useState('');
+  const [caps, setCaps] = useState(false);
+  const editor=useRef<HTMLTextAreaElement>(null);
+  function insertToken(token:string) {
+    const field=editor.current;
+    if (!field) return;
+    const left=body.slice(0,field.selectionStart);
+    const right=body.slice(field.selectionEnd);
+    const value=(left&&!/\s$/.test(left)?' ':'')+token+(right&&!/^[\s.,;:!?]/.test(right)?' ':'');
+    setBody(left+value+right);
+    const end=left.length+value.length;
+    requestAnimationFrame(()=>{field.focus();field.setSelectionRange(end,end)});
+  }
   const [note, show] = useState('');
   const [step, confirm] = useState(false);
   const [busy, lock] = useState(false);
@@ -341,7 +352,7 @@ function SmsEditor({ id, link, phone, title, kind, close }: SmsProps & { close: 
   const [revision, reload] = useState(0);
   const [loadError, failed] = useState('');
   const short = status?.short || '';
-  const sms = smsMessage(body, short, link, include);
+  const sms = smsMessage(body, short, link, include, status?.fields, caps);
   const number = mobile(to);
   const event = status?.event;
   const rejected = event?.state.startsWith('Σφάλμα · ');
@@ -373,7 +384,7 @@ function SmsEditor({ id, link, phone, title, kind, close }: SmsProps & { close: 
         kind,
         to,
         text: body,
-        includeLink: include,
+        includeLink: include, caps,
         preview: sms.text,
         link,
         retrySeq: event?.seq,
@@ -488,14 +499,18 @@ function SmsEditor({ id, link, phone, title, kind, close }: SmsProps & { close: 
                   <label>
                     Μήνυμα
                     <textarea
-                      rows={3}
-                      value={body}
-                      onChange={(e) => {
-                        saveOriginal('');
-                        setBody(e.target.value);
-                      }}
+                      ref={editor} rows={3} maxLength={800}
+                      value={body} onChange={(e) => setBody(e.target.value)}
                     />
                   </label>
+                  <div className="out-tokens" role="group" aria-label="Μεταβλητές SMS">
+                    {(['name','company','title','amount','installment','due','phone'] as const).map(key=>{
+                      const token='{'+({name:'name',company:'company',title:'τίτλος',amount:'ποσό',installment:'δόση',due:'λήξη',phone:'τηλέφωνο'})[key]+'}';
+                      const value=status?.fields?.[key];
+                      return value?<button key={key} type="button" title={value}
+                        onMouseDown={e=>e.preventDefault()} onClick={()=>insertToken(token)}>{token}</button>:null;
+                    })}
+                  </div>
                   <div className="msg-switch">
                     <label>
                       <input
@@ -526,21 +541,19 @@ function SmsEditor({ id, link, phone, title, kind, close }: SmsProps & { close: 
                     type="button"
                     className="msg-suggest"
                     onClick={() => {
-                      saveOriginal(body);
-                      setBody(sms.suggestion!.body);
+                      setCaps(true);
                     }}
                   >
                     Μετατροπή σε κεφαλαία για {sms.suggestion.parts} SMS
                   </button>
                 )}
               </div>
-              {!step && beforeCaps && (
+              {!step && caps && (
                 <button
                   type="button"
                   className="msg-suggest"
                   onClick={() => {
-                    setBody(beforeCaps);
-                    saveOriginal('');
+                    setCaps(false);
                   }}
                 >
                   Επαναφορά αρχικού κειμένου

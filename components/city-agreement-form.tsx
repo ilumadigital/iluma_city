@@ -141,7 +141,7 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
   const [step, go] = useState(1);
   const [warn, flag] = useState(false);
   const [firstEmail,setFirstEmail] = useState<string|null>(null);
-  const [noEmail, skip] = useState(false);
+  const [noEmail, skip] = useState(!draft?.settlement);
   const [historical, setHistorical] = useState(Boolean(draft?.draft_plan[0]?.receivedOn));
   const [singlePaid, setSinglePaid] = useState(draft?.draft_plan[0]?.receivedOn ?? '');
   const [recordDeposit, setRecordDeposit] = useState(false);
@@ -382,7 +382,7 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
                     onClick={() => {
                       setSelected(null);
                       setEmail('');
-                      skip(false);
+                      skip(true);
                     }}
                   >
                     Αλλαγή πελάτη
@@ -595,20 +595,19 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
                 {depositMatches.view}
               </> : <>
                 <label>Email μόνο για το πρώτο αίτημα
-                  <input type="email" maxLength={254} value={firstEmail??agreementEmail} disabled={noEmail}
-                    onChange={event=>{setFirstEmail(event.target.value);setEmailPreview(null)}}/>
+                  <input type="email" maxLength={254} value={firstEmail??agreementEmail}
+                    onChange={event=>{setFirstEmail(event.target.value);if(!event.target.value.trim())skip(true);setEmailPreview(null)}}/>
                 </label>
                 <p>
                   {suppress
-                    ? 'Δεν θα σταλεί email με την οριστικοποίηση.'
+                    ? 'Δεν θα σταλεί email με την οριστικοποίηση. Μπορείς να το στείλεις αργότερα από τις ενέργειες της δόσης.'
                     : 'Με την οριστικοποίηση το προτιμολόγιο θα μπει σε αναμονή αποστολής στο ' +
                       recipient +
                       '.'}
                 </p>
                 {recipient && (
                   <label className="deal-check">
-                    <input type="checkbox" checked={noEmail} onChange={(e) => skip(e.target.checked)} /> Χωρίς
-                    email πρώτης πληρωμής
+                    <input type="checkbox" checked={!noEmail} onChange={(e) => skip(!e.target.checked)} /> Αποστολή email πρώτης πληρωμής με την οριστικοποίηση
                   </label>
                 )}
                 {!recipient && <small>Για αποστολή email συμπλήρωσε τον παραλήπτη.</small>}

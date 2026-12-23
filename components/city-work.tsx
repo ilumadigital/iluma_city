@@ -1,4 +1,5 @@
 'use client';
+import {CityEditor} from './city-editor';
 import {DeleteRecord} from './city-delete-record';
 import {useLiveVersion} from './city-live';
 import { useState, useEffect, type FormEvent } from 'react';
@@ -82,6 +83,31 @@ export function WorkLookup({
 
 export function CityWork({ mode }: { mode: string }) {
   const [data, setData] = useState<WorkList>();
+  const [removing, remove] = useState<WorkItem>();
+  const [removeError, removalError] = useState('');
+  const [removed, notice] = useState('');
+  async function deleteMeeting(e:FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!removing || busy) return;
+    const form=new FormData(e.currentTarget);
+    const google=form.has('google');
+    setBusy(true);removalError('');
+    try {
+      const result=await fetch('/api/city/calendar/month',{
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'remove',kind:'calendar',id:removing.id,version:removing.version,
+          google,reason:String(form.get('reason')||'').trim()})
+      });
+      const response=await result.json();
+      if(!result.ok) throw Error(response.error||'Η διαγραφή απέτυχε.');
+      notice(response.pending?'Διαγράφηκε από το CRM. Δοκίμασε ξανά τη διαγραφή Google στην καρτέλα Μήνας.':
+        google?'Διαγράφηκε από το CRM και το Google Calendar.':'Το συμβάν διαγράφηκε από το CRM.');
+      remove(undefined);
+      tick(n=>n+1);
+      window.dispatchEvent(new Event('city-refresh'));
+    } catch (issue) {removalError(issue instanceof Error? issue.message : 'Η διαγραφή δεν επιβεβαιώθηκε.')}
+    finally {setBusy(false)}
+  }
   const [archive, setArchive] = useState(false),
     [mine, setMine] = useState(false);
   const [refresh, tick] = useState(0),
@@ -220,6 +246,7 @@ export function CityWork({ mode }: { mode: string }) {
   }
   const card = (r: WorkItem) => {
     const lane = kanban ? rows.filter((x) => x.stage === r.stage) : [];
+    const orphan=r.kind==='calendar' && r.lead_id && !r.company_name;
     const idx = lane.indexOf(r);
     const overdue = data && r.due_at && r.due_at.slice(0, 10) < data.today && !closed(r);
     const who = data?.profiles.find((p) => p.user_id === r.assignee);
@@ -259,7 +286,7 @@ export function CityWork({ mode }: { mode: string }) {
         {r.money && r.client_id && <ProjectMoney card={r} save={save} disabled={busy || !!draft} />}
         {r.lead_id && (
           <div>
-            {r.company_name} {r.phone && <a href={'tel:' + r.phone.replace(/[^+0-9]/g, '')}>{r.phone}</a>}
+            {r.company_name || (r.kind==='calendar'?'Χωρίς ενεργό lead':'')} {r.phone && <a href={'tel:' + r.phone.replace(/[^+0-9]/g, '')}>{r.phone}</a>}
           </div>
         )}
         {r.notes && (
@@ -278,7 +305,7 @@ export function CityWork({ mode }: { mode: string }) {
             {r.card_archived ? ' · Αρχείο' : ''}
           </Link>
         )}
-        {edit && !archive && r.kind === 'calendar' && !r.card_id && meetingStage(r.stage) && (
+        {edit && !archive && !orphan && r.kind === 'calendar' && !r.card_id && meetingStage(r.stage) && (
           <button
             className="button button-outline"
             disabled={busy || !!draft}
@@ -321,7 +348,7 @@ export function CityWork({ mode }: { mode: string }) {
                   </button>
                 </>
               )}
-              {!archive && (
+              {!archive && !orphan && (
                 <>
                   <select
                     aria-label={'Στάδιο ' + r.title}
@@ -338,7 +365,7 @@ export function CityWork({ mode }: { mode: string }) {
                   </button>
                 </>
               )}
-              <button
+              {!orphan&&<button
                 className="button button-outline"
                 disabled={busy}
                 onClick={() => {
@@ -346,7 +373,9 @@ export function CityWork({ mode }: { mode: string }) {
                 }}
               >
                 {archive ? 'Επαναφορά' : 'Αρχείο'}
-              </button>
+              </button>}
+              {r.kind==='calendar' && data?.canRemoveCalendar && <button type="button" className="button button-red" disabled={busy||!!draft}
+                onClick={()=>{notice('');setError('');removalError('');remove(r)}}>Διαγραφή συμβάντος</button>}
               {r.kind==='to-do' && <DeleteRecord kind="todo" id={r.id} version={r.version}
                 title={r.title} disabled={busy} onDeleted={()=>tick(n=>n+1)}/>}
             </div>
@@ -365,6 +394,16 @@ export function CityWork({ mode }: { mode: string }) {
         <h2>{home ? 'Σήμερα και επείγοντα' : names[mode]}</h2>
       </header>
       <div className="panel-body city-financial">
+        {removing&&<CityEditor title="Διαγραφή συμβάντος" busy={busy} error={removeError} dismiss={()=>remove(undefined)}>
+          <form onSubmit={deleteMeeting} className="out-compose">
+            <strong>{removing.title}{removing.due_at?' · '+when(removing.due_at):''}</strong>
+            <label>Αιτιολογία διαγραφής<input name="reason" maxLength={500} required pattern=".*\S.*" /></label>
+            {removing.calendarLinked&&<label className="agenda-check"><input name="google" type="checkbox"/>
+              Διαγραφή και από το Google Calendar</label>}
+            <button type="submit" className="button button-red" disabled={busy}>{busy?'Διαγραφή…':'Επιβεβαίωση διαγραφής'}</button>
+          </form>
+        </CityEditor>}
+        {removed&&<p role="status">{removed}</p>}
         {error && <p role="alert">{error}</p>}
         {!data && !error && <p role="status">Ανάκτηση…</p>}
         {data && home && (

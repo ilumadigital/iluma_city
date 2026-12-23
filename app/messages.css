@@ -125,3 +125,4 @@ html:has(dialog.msg-dialog[open]) {overflow:hidden}
  .city-ui .out-tokens button {min-height:40px}
 }
 @media print {.out-workspace,.out-missed {display:none!important}}
+.city-ui .city-financial .city-editor form.out-compose {border:0;margin:0}

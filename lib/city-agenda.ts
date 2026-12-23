@@ -31,12 +31,13 @@ export type Contact = {
   activated_at: Date | null;
 };
 const zone = 'Europe/Athens';
-export const workSql = `SELECT w.id,w.version,w.kind,w.title,w.stage,w.lead_id,w.notes,
+export const workIncludingArchive = `SELECT w.id,w.version,w.kind,w.title,w.stage,w.lead_id,w.notes,
  to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI') AS due,
  coalesce(left(h.snapshot->>'due_at',16),to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI')) AS original
  FROM city_crm.work_items w LEFT JOIN city_crm.work_history h
  ON h.organization_id=w.organization_id AND h.item_id=w.id AND h.version=1
- WHERE w.organization_id=$1 AND w.kind IN ('calendar','to-do') AND NOT w.archived`;
+ WHERE w.organization_id=$1 AND w.kind IN ('calendar','to-do')`;
+export const workSql = workIncludingArchive + ' AND NOT w.archived';
 export const contactSql = `SELECT id,lead_id,service,company_name,contact_on::text,google_url,attempts,callback_phone,to_char(callback_at,'YYYY-MM-DD"T"HH24:MI') AS callback_at,
  lease IS NOT NULL AND sync_after>now() AS busy,activated_at FROM city_crm.lead_followups
  WHERE organization_id=$1 AND cancelled_at IS NULL`;

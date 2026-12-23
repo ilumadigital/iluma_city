@@ -1,6 +1,7 @@
 import 'server-only';
 import { projectLines } from './city-project-money';
 import type { PoolClient } from 'pg';
+import { linkedEvent } from './city-lead-meetings';
 import { randomUUID } from 'node:crypto';
 import { stages, meetingStage, type ProjectLine, type WorkItem } from './city-work-fields';
 import { financialText, financialId, financialDate, financialVersion } from './city-financial-fields';
@@ -29,8 +30,11 @@ export async function listWork(
   coalesce((SELECT call_target FROM city_crm.work_profiles WHERE organization_id=$1 AND user_id=$2),0) AS target`,
     [org, actor],
   );
-  const { rows: items } = await db.query<WorkItem>(
-    `SELECT w.*,EXISTS(SELECT 1 FROM city_crm.project_agreements j JOIN city_crm.proposals p ON p.organization_id=j.organization_id AND p.agreement_id=j.agreement_id WHERE j.organization_id=w.organization_id AND j.card_id=w.id AND j.released_at IS NULL AND p.state='accepted') AS accepted,to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI') AS due_at,
+  const { rows: items } = await db.query<WorkItem & { original: string }>(
+    `SELECT w.*, CASE WHEN w.kind='calendar' AND w.lead_id IS NOT NULL THEN
+  coalesce((SELECT left(h.snapshot->>'due_at',16) FROM city_crm.work_history h
+    WHERE h.organization_id=w.organization_id AND h.item_id=w.id AND h.version=1),
+    to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI')) END AS original,EXISTS(SELECT 1 FROM city_crm.project_agreements j JOIN city_crm.proposals p ON p.organization_id=j.organization_id AND p.agreement_id=j.agreement_id WHERE j.organization_id=w.organization_id AND j.card_id=w.id AND j.released_at IS NULL AND p.state='accepted') AS accepted,to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI') AS due_at,
   c.name AS client_name,l.company_name,l.phone,mc.card_id,b.title AS card_title,b.archived AS card_archived,b.stage AS card_stage
   FROM city_crm.work_items w
   LEFT JOIN city_crm.meeting_cards mc ON mc.organization_id=w.organization_id AND mc.meeting_id=w.id
@@ -53,7 +57,11 @@ export async function listWork(
     for (const line of await projectLines(db, org, [...grouped.keys()]))
       grouped.get(line.card_id)?.push(line);
   }
-  return { items, profiles, ...stats, actor, editable: role !== 'viewer' };
+  return { items:items.map(({original,...item})=>({
+    ...item, calendarLinked: !!(item.lead_id && original && linkedEvent(org,{
+      ...item, lead_id:item.lead_id, original, due:item.due_at??''
+    }))
+  })), profiles, ...stats, actor, canRemoveCalendar:['owner','admin','sales'].includes(role), editable: role !== 'viewer' };
 }
 
 export async function deleteTodo(db: PoolClient, org: string, raw: Record<string, unknown>) {

@@ -37,9 +37,7 @@ const receivableFields = `
   (SELECT nonce FROM city_crm.financial_public_links l WHERE l.organization_id=q.organization_id AND l.request_id=q.id
     AND l.revoked_at IS NULL AND expires_at>now()) AS link_nonce,
   (SELECT id FROM city_crm.financial_documents WHERE organization_id=r.organization_id AND request_id=q.id) AS document_id,
-  (SELECT COALESCE(mail.finished_as,'queued') FROM city_crm.financial_email_queue mail
-    JOIN city_crm.financial_documents doc ON doc.organization_id=mail.organization_id AND doc.id=mail.document_id
-    WHERE doc.organization_id=r.organization_id AND doc.request_id=q.id AND mail.schedule_key='initial') AS email_status,
+  latest_mail.id AS last_email_id,latest_mail.status AS email_status,
   COALESCE((SELECT sum(a.amount_cents) FROM live a WHERE a.receivable_id=r.id),0)::text AS paid_cents`;
 
 const paymentFields = `
@@ -57,7 +55,15 @@ const paymentFields = `
 const fromReceivables = `
   FROM city_crm.financial_receivables r
   LEFT JOIN city_crm.financial_payment_requests q
-    ON q.organization_id=r.organization_id AND q.receivable_id=r.id`;
+    ON q.organization_id=r.organization_id AND q.receivable_id=r.id
+  LEFT JOIN LATERAL (
+    SELECT mail.id,COALESCE(mail.finished_as,'queued') AS status
+    FROM city_crm.financial_documents doc JOIN city_crm.financial_email_queue mail
+      ON mail.organization_id=doc.organization_id AND mail.document_id=doc.id
+    WHERE doc.organization_id=q.organization_id AND doc.request_id=q.id
+      AND (mail.schedule_key='initial' OR mail.schedule_key LIKE 'manual:%')
+    ORDER BY mail.created_at DESC,mail.id DESC LIMIT 1
+  ) latest_mail ON true`;
 
 export async function readFinancialWorkspace(db: PoolClient, org: string, clientId: string | null, offset: number,
   filters: {view?:AgreementView|null;query?:string;focus?:string|null} = {}) {
@@ -190,7 +196,7 @@ async function getAgreement({db,org,clientId}: Context, id: string) {
 }
 
 async function getReceivable({db,org,clientId}: Context, id: string) {
-  const { rows: [row] } = await db.query<FinancialReceivable & { currency: string }>(`
+  const { rows: [row] } = await db.query<FinancialReceivable & { currency: string; link_nonce:string|null }>(`
     WITH live AS (${liveAllocations})
     SELECT ${receivableFields},r.currency,
       EXISTS(SELECT 1 FROM city_crm.financial_agreements a WHERE a.organization_id=r.organization_id
@@ -512,6 +518,28 @@ async function revisePending(context:Context,action:Extract<FinancialAction,{act
   return {agreementId:a.id,before,after:{rows:action.rows}};
 }
 
+// An explicit delivery reuses the issued request and PDF. Never activate a new installment here.
+async function emailInstallment(context: Context, action: Extract<FinancialAction,{action:'email_installment'}>) {
+  const {db,org}=context;
+  const row=await getReceivable(context,action.receivableId);
+  const remaining=BigInt(row.amount_cents)-BigInt(row.paid_cents);
+  if (!row.request_id || row.document_id!==action.documentId || row.held || remaining<=BigInt(0))
+    throw new CityAccessError(409,'Η δόση δεν είναι ενεργή ή έχει εξοφληθεί.');
+  if (remaining.toString()!==action.remaining || row.last_email_id!==action.previous)
+    throw new CityAccessError(409,'Το υπόλοιπο ή η τελευταία αποστολή άλλαξε. Έλεγξε ξανά τη δόση.');
+  if (!row.link_nonce || !linkUrl(row.link_nonce,org))
+    throw new CityAccessError(409,'Επανέκδωσε πρώτα τον σύνδεσμο πληρωμής.');
+  const pending=await db.query(`SELECT 1 FROM city_crm.financial_email_queue
+    WHERE organization_id=$1 AND document_id=$2 AND finished_as IS NULL
+      AND (schedule_key='initial' OR schedule_key LIKE 'manual:%' OR next_attempt_at<=now())`,[org,row.document_id]);
+  if(pending.rowCount)throw new CityAccessError(409,'Υπάρχει ήδη email σε αναμονή για αυτή τη δόση.');
+  const {rows:[mail]}=await db.query(`INSERT INTO city_crm.financial_email_queue
+    (organization_id,document_id,recipient,schedule_key)
+    VALUES ($1,$2,$3,'manual:'||gen_random_uuid()::text) RETURNING id`,[org,row.document_id,action.deliveryEmail]);
+  return {agreementId:row.agreement_id,before:{previous:action.previous},
+    after:{receivableId:row.id,requestId:row.request_id,documentId:row.document_id,emailId:mail.id}};
+}
+
 async function activate(context: Context, action: Extract<FinancialAction,{action:'activate'}>) {
   const row = await getReceivable(context,action.receivableId);
   if (row.historical) throw new CityAccessError(409,'Η παλιά συμφωνία δεν επιτρέπει αιτήματα πληρωμής.');
@@ -558,13 +586,14 @@ export async function applyFinancialAction(
     'SELECT deleted_at FROM city_crm.clients WHERE organization_id=$1 AND id=$2', [org,clientId]
   );
   if (!client.rows.length) throw new CityAccessError(404,'Ο πελάτης δεν βρέθηκε.');
-  if (client.rows[0].deleted_at && action.action==='save') throw new CityAccessError(409,'Ο πελάτης έχει αρχειοθετηθεί.');
+  if (client.rows[0].deleted_at && (action.action==='save'||action.action==='email_installment')) throw new CityAccessError(409,'Ο πελάτης έχει αρχειοθετηθεί.');
 
   const context = {db,org,user,clientId};
   let result;
   switch (action.action) {
     case 'save': result = await saveAgreement(context,action,issuance==='await-settlement'); break;
     case 'revise_pending': result=await revisePending(context,action);break;
+    case 'email_installment': result=await emailInstallment(context,action);break;
     case 'activate': result = await activate(context,action); break;
     case 'change_link': result = await changeLink(context,action); break;
     case 'collect': result = await collect(context,action,issuance==='matched-deposit'); break;

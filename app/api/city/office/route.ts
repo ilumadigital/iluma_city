@@ -149,7 +149,7 @@ async function handle(req: NextRequest, write: boolean) {
         : !enabled ? 'Τα SMS είναι απενεργοποιημένα.' : paused ? 'Οι αποστολές είναι σε παύση.' : '';
       const link = id && (op==='send' || op==='status') && (!old || retry)
         ? await validateSmsLink(db,org,kind,id,input.link) : null;
-      if (op === 'status') return { data: { enabled: !blocked, message: blocked, event: old, short: link?.url } };
+      if (op === 'status') return { data: { enabled: !blocked, message: blocked, event: old, short: link?.url, fields:link?.fields } };
       if (!configured) fail('Δεν υπάρχει σύνδεση με τη Bulker.');
       const auth: Record<string, string> = {
         auth_key: managedKey || String(decryptIntegrationCredentials(org, 'bulker', s.sms_secret).key),
@@ -164,7 +164,7 @@ async function handle(req: NextRequest, write: boolean) {
       if (!to) fail('Δώσε ελληνικό κινητό ή διεθνή αριθμό με κωδικό χώρας.');
       const include = input.includeLink !== false;
       const body = financialText(input.text, 800, 'SMS', true);
-      const sms = smsMessage(body, link.url, input.link, include);
+      const sms = smsMessage(body, link.url, input.link, include,link.fields,input.caps===true);
       if (sms.problem) fail(sms.problem);
       if (input.preview !== sms.text) fail('Η προεπισκόπηση άλλαξε. Άνοιξε ξανά την αποστολή.');
       // Commit the attempt before calling Bulker. Only an explicit rejection may be retried
