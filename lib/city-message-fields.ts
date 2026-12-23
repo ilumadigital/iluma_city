@@ -27,7 +27,7 @@ export type Preview = {
   blocked: number;
   parts: number;
   sample: Sample[];
-  html?: string;
+  html?: string[];
   digest: string;
   issue: string;
 };

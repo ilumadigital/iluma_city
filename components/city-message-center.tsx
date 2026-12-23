@@ -333,8 +333,8 @@ function Composer({
                   {sms ? ' · ' + example.parts + ' SMS' : ''}
                 </small>
                 {!sms && <b>{example.subject}</b>}
-                {!sms && sample === 0 ? (
-                  <iframe title="Προεπισκόπηση email" sandbox="" srcDoc={preview.html} />
+                {!sms ? (
+                  <iframe title="Προεπισκόπηση email" sandbox="" srcDoc={preview.html?.[sample]} />
                 ) : (
                   <p className="out-bubble">{example.body}</p>
                 )}

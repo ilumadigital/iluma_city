@@ -213,7 +213,16 @@ export async function planMessages(db: PoolClient, org: string, raw: Draft) {
     sample,
     issue,
     digest: hash([org, channel, audience, list]),
-    html: channel === 'email' && sample[0] ? branded(sample[0].subject, sample[0].body) : undefined,
+    // Preview uses the packaged agency asset even if remote images are blocked.
+    html:
+      channel === 'email'
+        ? sample.map(({ subject, body }) =>
+            branded(subject, body).replace(
+              'src="https://iluma.gr/assets/images/ilumadigitalagencyblk.png"',
+              'src="/iluma-agency.png"',
+            ),
+          )
+        : undefined,
   };
   return { preview, list, links };
 }
@@ -251,14 +260,12 @@ export async function queueMessages(
       [org, code, url],
     );
   for (let i = 0; i < list.length; i += 250) {
-    const values = list
-      .slice(i, i + 250)
-      .map(({ source, target, address, subject, body, original }) => ({
-        source,
-        target,
-        address,
-        payload: encrypt(org, 'message', { subject, body, original }),
-      }));
+    const values = list.slice(i, i + 250).map(({ source, target, address, subject, body, original }) => ({
+      source,
+      target,
+      address,
+      payload: encrypt(org, 'message', { subject, body, original }),
+    }));
     await db.query(
       `INSERT INTO city_crm.message_queue(organization_id,batch,source,target,address,payload)
     SELECT $1,$2,q.* FROM jsonb_to_recordset($3) AS q(source text,target uuid,address text,payload text)`,
