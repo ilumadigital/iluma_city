@@ -40,7 +40,7 @@ const amount = new Intl.NumberFormat('el-GR',{style:'currency',currency:'EUR'});
 
 const presets = {
   recent:'Τελευταίες 30 ημέρες', month:'Τρέχων μήνας',
-  previous:'Προηγούμενος μήνας', year:'Φέτος', custom:'Άλλο διάστημα'
+  previous:'Προηγούμενος μήνας', year:'Φέτος', archive:'Όλο το αρχείο', custom:'Άλλο διάστημα'
 };
 type Period = keyof typeof presets;
 function presetRange(period: Exclude<Period,'custom'>) {
@@ -49,6 +49,7 @@ function presetRange(period: Exclude<Period,'custom'>) {
     .format(today);
   const date = new Date(day+'T00:00:00Z');
   const iso = (value:Date)=>value.toISOString().slice(0,10);
+  if (period==='archive') return {from:'0001-01-01',to:day};
   if (period==='month') return {from:day.slice(0,7)+'-01',to:day};
   if (period==='year') return {from:day.slice(0,4)+'-01-01',to:day};
   if (period==='previous') {
@@ -456,7 +457,7 @@ function InvoiceList({clientId}:{clientId:string}) {
                   onFile={next=>setData(d=>d&&({...d,files:{...d.files,[item.mark]:next}}))}
                   onEmail={address=>{if(address&&client)setData(d=>d&&({...d,clients:d.clients.map(c=>c.id===client.id?{...c,email:address}:c)}))}}/>
               </td>}
-            </tr>;}) : <tr><td colSpan={expenses?8:filtering?11:10}>{!data.sources[view].complete ? 'Η ανάκτηση δεν ολοκληρώθηκε.'
+            </tr>;}) : <tr><td colSpan={expenses?8:filtering?11:10}>{!expenses&&missingOnly ? 'Δεν βρέθηκαν παραστατικά χωρίς PDF με αυτά τα κριτήρια.' : !data.sources[view].complete ? 'Η ανάκτηση δεν ολοκληρώθηκε.'
               : expenses ? search ? 'Δεν βρέθηκαν έξοδα με αυτά τα κριτήρια.' : 'Δεν υπάρχουν έξοδα για αυτό το διάστημα.'
               : invalidLink || (buyer&&!data.issuer_vat) ? '—' : filtering
               ? openOnly ? 'Δεν υπάρχουν εκκρεμή τιμολόγια ή τιμολόγια προς έλεγχο.'

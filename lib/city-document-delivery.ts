@@ -22,7 +22,7 @@ export async function sendCustomerFiles(db:PoolClient,org:string,d:Delivery){
  const config=financialDeliveryConfig();
  if(!config||config.mode==='test')throw new CityAccessError(409,'Η αποστολή εγγράφων δεν είναι ενεργή.');
  const {configuration:s}=await readDocumentSettings(db,org);
- const greeting='Καλησπέρα σας,',closing=s.mailClosing||'Ευχαριστούμε για τη συνεργασία.\nΗ ομάδα της ILUMA';
+ const greeting=s.mailGreeting||'Καλησπέρα σας,',closing=s.mailClosing||'Ευχαριστούμε για τη συνεργασία.\nΗ ομάδα της ILUMA';
  const envelope={from:config.from,to:[d.recipient],subject:d.subject,
    text:[greeting,d.message,...(d.sections??[]).map(x=>x.heading+'\n'+x.body),closing].join('\n\n'),
    html:renderBrandedFinancialEmail({subject:d.subject,headline:d.headline,preheader:d.message,greeting,

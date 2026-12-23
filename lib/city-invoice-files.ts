@@ -10,7 +10,9 @@ async function context(db:PoolClient,org:string,actor:string){
   const {rows:[row]}=await db.query(`SELECT encrypted_payload AS encrypted,updated_at::text AS revision
     FROM city_crm.integration_credentials WHERE organization_id=$1 AND provider='mydata'`,[org]);
   if(!row)return null;
-  const issuer=decryptMydataCredentials(org,row.encrypted).issuerVat;
+  let issuer:string|undefined;
+  try{issuer=decryptMydataCredentials(org,row.encrypted).issuerVat}
+  catch{return null} // A disconnected integration must not block other navigation counters.
   return issuer?{org,actor,issuer,encrypted:row.encrypted,revision:row.revision}:null;
 }
 

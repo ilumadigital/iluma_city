@@ -19,7 +19,7 @@ export async function customerStatement(db:PoolClient,org:string,id:string):Prom
   const {rows:[ledger]}=await db.query<{summary:FinancialTotals[]|null;entries:Movement[]|null}>(`
     WITH live AS MATERIALIZED (${liveAllocations}), ${financialTotalsSql},
     entries AS (
-      SELECT r.id,coalesce(a.agreed_on,(q.issued_at AT TIME ZONE 'Europe/Athens')::date,
+      SELECT r.id,r.agreement_id,r.ordinal,coalesce(a.agreed_on,(q.issued_at AT TIME ZONE 'Europe/Athens')::date,
         (a.finalized_at AT TIME ZONE 'Europe/Athens')::date)::text AS day,
         concat_ws(' · ',a.title,nullif(r.label,''),CASE WHEN q.id IS NULL THEN 'Μελλοντική'
           WHEN EXISTS(SELECT 1 FROM city_crm.collection_holds h WHERE h.organization_id=$1 AND h.request_id=q.id AND h.restored_at IS NULL)
@@ -33,7 +33,7 @@ export async function customerStatement(db:PoolClient,org:string,id:string):Prom
       WHERE r.organization_id=$1 AND r.client_id=$2 AND NOT EXISTS(
         SELECT 1 FROM city_crm.office_events e WHERE e.organization_id=$1 AND e.kind='archive' AND e.target=r.agreement_id AND e.state='hidden')
       UNION ALL
-      SELECT p.id,p.received_on::text,'Πίστωση πελάτη',p.currency,'0','0',
+      SELECT p.id,NULL,NULL,p.received_on::text,'Πίστωση πελάτη',p.currency,'0','0',
         (p.amount_cents-coalesce(l.used,0))::text,'0'
       FROM city_crm.financial_payments p
       LEFT JOIN (SELECT payment_id,sum(amount_cents) used FROM live GROUP BY payment_id) l ON l.payment_id=p.id
@@ -42,7 +42,7 @@ export async function customerStatement(db:PoolClient,org:string,id:string):Prom
           SELECT 1 FROM city_crm.financial_payments x WHERE x.organization_id=$1 AND x.reversed_payment_id=p.id)
     )
     SELECT (SELECT jsonb_agg(t ORDER BY currency) FROM totals t) summary,
-           (SELECT jsonb_agg(to_jsonb(e)-'id' ORDER BY day DESC,id) FROM entries e) entries`,[org,id]);
+           (SELECT jsonb_agg(to_jsonb(e)-'id'-'agreement_id'-'ordinal' ORDER BY day DESC,agreement_id,ordinal,id) FROM entries e) entries`,[org,id]);
   const {configuration:s}=await readDocumentSettings(db,org);
   const issuer={name:s.issuer,vat:s.issuerVat,address:s.issuerAddress,
     city:[s.issuerPostalCode,s.issuerCity].filter(Boolean).join(' '),
