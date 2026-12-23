@@ -1,3 +1,4 @@
+import {invoiceAttention} from '@/lib/city-invoice-files';
 import {agreementCountSql} from '@/lib/city-agreement-status';
 import {invoiceTasks} from '@/lib/city-invoice-tasks';
 import { NextResponse, type NextRequest } from 'next/server';
@@ -36,23 +37,11 @@ async function handle(req: NextRequest, write: boolean) {
             await db.query(
               `SELECT
  (SELECT count(*)::int FROM city_crm.leads WHERE organization_id=$1 AND deleted_at IS NULL AND client_id IS NULL AND status='to_call') AS leads,
- (SELECT count(*)::int FROM (
-    SELECT jsonb_array_elements_text(dates) AS day FROM (
-      SELECT dates FROM (
-        SELECT r.dates,r.captured_at FROM city_crm.recent_transmissions r JOIN city_crm.integration_credentials c
-          ON c.organization_id=r.organization_id AND c.provider='mydata' AND c.updated_at=r.credentials_at WHERE r.organization_id=$1
-        UNION ALL
-        SELECT (SELECT jsonb_agg(d->>'issue_date') FROM jsonb_array_elements(s.documents) d
-          WHERE d->>'source'='transmitted' AND d->>'cancelled_by_mark' IS NULL),s.captured_at
-          FROM city_crm.mydata_snapshot s JOIN city_crm.integration_credentials c
-          ON c.organization_id=s.organization_id AND c.provider='mydata' AND c.updated_at=s.credentials_at WHERE s.organization_id=$1
-      ) snapshots ORDER BY captured_at DESC LIMIT 1
-    ) latest
- ) docs WHERE day::date BETWEEN (now() AT TIME ZONE 'Europe/Athens')::date-6 AND (now() AT TIME ZONE 'Europe/Athens')::date) AS invoices,
+ $4::int AS invoices,
  (SELECT count(*)::int FROM city_crm.financial_bank_submissions WHERE organization_id=$1 AND state='pending') AS "bank-transfers",
  (SELECT count(*)::int FROM city_crm.proposals p WHERE organization_id=$1 AND state IN ('accepted','rejected') AND resolved_at>now()-interval '90 days' AND NOT EXISTS(SELECT 1 FROM city_crm.notice_reads WHERE organization_id=$1 AND recipient=$2 AND notice='proposal:'||p.id)) AS proposals,
  (${agreementCountSql}) AS projects, $3::int AS can_message`,
-              [org, user, admin ? 1 : 0],
+              [org, user, admin ? 1 : 0, admin && process.env.CITY_MYDATA_READ_ENABLED==='true' ? await invoiceAttention(db,org,user) : 0],
             )
           ).rows[0],
         };

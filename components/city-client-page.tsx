@@ -10,6 +10,7 @@ import { CityProposals } from './city-proposals';
 import { CitySubscriptions } from './city-subscriptions';
 import { CityClientFinancialHistory } from './city-client-financial-history';
 import { CityRegistryDetails } from './city-vat-lookup';
+import {StatementButton} from './city-customer-documents';
 import { buildClientStatement, statementAmount, statementMoney, statementPageSize,
   type ClientStatement } from '@/lib/city-client-statement';
 import { isBillableInvoice } from '@/lib/mydata-client-matches';
@@ -260,8 +261,7 @@ export function CityClientPage({id,initialView}:{id:string;initialView?:string})
             {profile.client.phone&&mobile(profile.client.phone)&&<button className="button button-outline msg-launch" onClick={()=>compose('sms')}>SMS</button>}
             {profile.client.email&&<button className="button button-outline msg-launch" onClick={()=>compose('email')}>Email</button>}
             <Link href={'/invoices?client='+encodeURIComponent(id)} className="button button-outline">Διαχείριση εισπράξεων</Link>
-            <button type="button" className="button button-green" disabled={!eligibleToPrint}
-              onClick={()=>window.print()}>Εκτύπωση καρτέλας / PDF</button>
+            <StatementButton key={id} id={id}/>
           </div>}
         </header>
         {channel&&<DirectMessage target={{id,source:'client',channel,name:profile.client.name,address:(channel==='sms'?profile.client.phone:profile.client.email)??''}} close={()=>compose(undefined)}/>}

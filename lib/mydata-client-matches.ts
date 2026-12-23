@@ -2,7 +2,7 @@ import { invoiceFields, type FieldIssues } from './mydata-diagnostics.ts';
 import type { MydataInvoice, MydataPage } from './mydata-parser.ts';
 import { receiptCents, receivedCents, type InvoiceReceipts } from './city-receipt-amounts.ts';
 
-export type BillingClient = { id: string; name: string; vat_country: string; vat_number: string };
+export type BillingClient = { email?:string|null; id: string; name: string; vat_country: string; vat_number: string };
 export type MydataSource = 'transmitted' | 'received';
 export type PeriodInvoice = MydataInvoice & { source: MydataSource };
 type MydataBatch = Awaited<ReturnType<typeof collectMydataPages>>;

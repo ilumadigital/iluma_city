@@ -22,6 +22,7 @@
   "dependencies": {
     "better-auth": "1.7.27",
     "dejavu-fonts-ttf": "2.37.3",
+    "fflate": "0.8.4",
     "fast-xml-parser": "5.12.1",
     "luxon": "3.7.2",
     "next": "16.4.6",

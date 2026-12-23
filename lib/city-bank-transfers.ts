@@ -117,6 +117,12 @@ async function scanWithClamAV(bytes:Buffer,path:string) {
 
 export async function validatedBankPdf(file:FormDataEntryValue|null) {
   if (!bankUploadEnabled()) throw new CityAccessError(503,'Η μεταφόρτωση καταθετηρίου είναι προσωρινά ανενεργή.');
+  return validatePrivatePdf(file);
+}
+
+export async function validatePrivatePdf(file:FormDataEntryValue|null) {
+  if(process.env.CITY_FINANCIAL_CLAMD_SOCKET&&!bankScannerSocket())
+    throw new CityAccessError(503,'Ο έλεγχος PDF δεν είναι διαθέσιμος.');
   if (!(file instanceof File) || file.type!=='application/pdf' || file.size<8 || file.size>bankMaxBytes)
     throw new FinancialInputError('Επίλεξε αρχείο PDF έως 4 MB.');
   const bytes = Buffer.from(await file.arrayBuffer());

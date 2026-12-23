@@ -1,0 +1,61 @@
+.city-ui .canvas table tbody tr:not(.editor-row)>td.cd-date:first-child {
+ display:grid;grid-template-columns:1fr auto;align-items:start;gap:0 6px
+}
+.cd-date::before{grid-column:1}
+.cd-flags{grid-column:2;grid-row:1/3;display:flex;flex-flow:row wrap;gap:5px;max-width:145px;justify-content:flex-end}
+.city-ui .cd-flags .badge {white-space:nowrap;font-size:11px}
+.city-ui .cd-flags .badge:not(.badge-red),.city-ui .cd-filter[aria-pressed=true]{color:#894807;background:#fff0d6;border-color:#ffc779}
+.cd-invoice-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px}
+.cd-invoice-actions a{width:100%;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.cd-invoice-actions button{flex:1 1 auto}
+.city-ui .cd-filter{margin-top:14px}
+.city-ui .cd-delivery,.city-ui .cd-delivery label,.cd-files {display:grid;min-width:0;gap:7px;overflow-wrap:anywhere}
+.cd-delivery fieldset{margin:0;min-width:0;border:1px solid var(--line);border-radius:14px;padding:12px}
+.city-ui .cd-delivery fieldset label{display:inline-flex;align-items:center;margin-right:18px}
+.city-ui .cd-delivery input[type=radio]{width:18px;min-height:18px;height:18px;accent-color:var(--brand)}
+.cd-context,.cd-delivery small,.cd-files {color:var(--muted);font-size:13px}
+.cd-files{padding:14px;border:1px solid var(--line);border-radius:14px}
+.cd-sent{color:var(--brand);overflow-wrap:anywhere}
+.city-ui dialog.city-editor:has(.cd-layout){width:min(1230px,97vw);max-width:100%;max-height:95dvh}
+.city-ui .cd-layout{display:grid;grid-template-columns:minmax(230px,26%) minmax(0,1fr);align-items:start;gap:20px;overflow-wrap:anywhere}
+.city-ui .cd-layout aside{position:sticky;top:88px;min-width:0;display:block;margin:0;padding:0;max-height:calc(95dvh - 116px);overflow:auto}
+.city-ui .cd-layout h3{margin:20px 0 10px;font-size:16px}
+.city-ui .cd-layout aside h3:first-child{margin-top:0}
+.cd-downloads{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.city-ui .cd-paper{padding:26px;min-width:0;background:#fff;color:#171717;border:1px solid #e2e5e9;border-radius:16px;box-shadow:0 4px 20px #00000008;font:13px/1.5 Arial,sans-serif;container-type:inline-size}
+.city-ui .cd-paper :is(h3,p,strong,span,time){color:inherit}
+.city-ui .cd-paper p{font-size:13px;margin:6px 0}
+.cd-head,.cd-people,.cd-summary{display:flex;gap:12px;justify-content:space-between}
+.cd-head{align-items:center;text-align:right;font-size:18px;padding-bottom:14px;border-bottom:3px solid #d4ff00}
+.cd-head img{height:auto;max-width:35%}
+.cd-head time,.cd-people :is(span,strong),.cd-summary strong{display:block}
+.cd-head time,.cd-people span:first-child,.cd-summary{font-size:12px;color:#535862}
+.cd-people{margin-top:16px}
+.cd-people>div,.cd-summary>div{flex:1;min-width:0}
+.cd-summary>div{background:#f2f4f6;padding:12px;border-radius:8px}
+.cd-summary>div:last-child{background:#edfac5}
+.city-ui .cd-summary strong{font-size:18px;color:#171717}
+.cd-moves>div{display:grid;grid-template-columns:1fr 2.45fr repeat(4,1.12fr);gap:8px;padding:10px;font-size:12px;font-variant-numeric:tabular-nums}
+.cd-moves>div:first-child{background:#171717;color:white}
+.cd-moves>div:nth-child(odd):not(:first-child){background:#f2f4f6}
+.cd-moves>div>*:nth-child(n+3){text-align:right}
+.cd-moves>div>*:last-child{font-weight:bold}
+@container (max-width:700px){
+ .cd-moves>div:first-child{display:none}
+ .cd-moves>div{grid-template-columns:1fr 1fr;border-top:1px solid #ddd}
+ .cd-moves>div>*:nth-child(n+3){text-align:left}
+ .cd-moves span:before{display:block;content:attr(data-title);font-size:11px;color:#62676e;font-weight:400}
+}
+@container (max-width:500px){
+ .cd-people,.cd-summary,.cd-head{flex-direction:column;align-items:stretch;text-align:left;gap:8px}
+}
+@media(max-width:850px){
+ .city-ui .cd-layout{display:flex;flex-direction:column-reverse;align-items:stretch}
+ .city-ui .cd-layout aside{position:static;max-height:none;overflow:visible}
+ .city-ui .cd-paper{padding:14px}
+ .city-ui dialog.city-editor:has(.cd-layout){width:100%}
+ .city-ui .city-editor :is(input[type=email],input[type=file]){min-width:0;width:100%;font-size:16px}
+}
+.city-ui .city-editor :is(.cd-delivery input[type=email],input[type=file]){min-width:0;width:100%;max-width:100%}
+.city-ui .city-editor form:has(input[type=file]){grid-template-columns:minmax(0,1fr)}
+.city-ui .canvas table tbody tr .cd-invoice-actions .button{width:auto;min-width:0}
