@@ -9,6 +9,7 @@ import {CityEditor} from './city-editor';
 
 import {LeadHeader,useLeadAgenda,BookLead} from './city-lead-next';
 import {noteVat} from '@/lib/city-lead-next';
+import {LeadInvitation} from './city-lead-invitation';
 import {LeadCsv} from './city-lead-csv';
 import Link from 'next/link';
 import {DeleteLead,LeadActionForm,type LeadAction} from './city-lead-actions';
@@ -171,7 +172,8 @@ export function CityLeads() {
         {(offset>0||more)&&<><button className="button button-outline" disabled={!offset||loading} onClick={()=>page(offset-100)}>Προηγούμενα</button>
         <span>Σελίδα {offset/100+1} από {Math.max(1,Math.ceil((counts?.total||0)/100))}</span><button className="button button-outline" disabled={!more||loading} onClick={()=>page(offset+100)}>Επόμενα</button></>}</div>
         <div className="lead-tools"><LeadCsv reload={load}/>
-        <button className="button button-green" type="button" data-new-record onClick={() => {setError('');setEditing(true)}}>{editing ? 'Ακύρωση' : '+ Νέο Lead'}</button></div>
+        <button className="button button-green" type="button" data-new-record onClick={() => {setError('');setEditing(true)}}>{editing ? 'Ακύρωση' : '+ Νέο Lead'}</button>
+        <LeadInvitation/></div>
         {editing && <CityEditor title="Νέο Lead" busy={saving} error={error} dismiss={()=>setEditing(false)}>
         <form onSubmit={submit}>
           <label>Επιχείρηση *<input required maxLength={200} value={form.company_name} onChange={e => { retryKey.current=null;setForm(f=>({...f, company_name:e.target.value})); }} placeholder="Επωνυμία επιχείρησης" /></label>

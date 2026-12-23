@@ -1,0 +1,35 @@
+.city-ui .lead-tools .invite-lead { color:var(--brand); background:var(--soft); border-color:transparent }
+.city-ui dialog.city-entry:has(.lead-invitation) { width:min(780px,100%) }
+.city-ui .city-entry form.lead-invitation { gap:24px; padding-top:4px }
+.lead-invitation h3 { margin:0; font-size:17px; letter-spacing:-.02em }
+.lead-invitation h3 span { display:inline-block; padding:3px 9px; border-radius:20px; background:var(--soft); color:var(--brand); font-size:13px }
+.lead-invitation p { margin:5px 0 14px; font-size:13px; color:var(--muted) }
+.invite-options,.invite-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px 12px; align-items:start }
+.invite-option { border:1px solid var(--line); border-radius:13px; min-width:0 }
+.invite-option[data-selected=true] { border-color:var(--brand); background:var(--soft); color:var(--brand) }
+.city-ui .lead-invitation .invite-option label { display:flex; align-items:center; flex-direction:row; gap:10px; cursor:pointer; padding:10px 12px; min-height:46px; font-size:14px; margin:0 }
+.city-ui .invite-option input[type=checkbox] { width:18px; height:18px; flex:none; margin:0; accent-color:var(--brand) }
+.city-ui .invite-option select { width:calc(100% - 24px); margin:0 12px 12px }
+.invite-fields { gap:14px }
+.invite-fields label,.invite-result label { display:grid; min-width:0; gap:7px; font-weight:600; font-size:13px }
+.invite-fields label:first-child { grid-column:1/-1 }
+.invite-fields small { margin-left:6px; font-size:12px; font-weight:400 }
+.city-ui .lead-invitation :is(input[type=text],textarea) { width:100%; min-width:0; margin:0 }
+.invite-result { margin-top:auto; padding-top:16px; border-top:1px solid var(--line); background:var(--surface) }
+.city-ui .lead-invitation textarea { font-size:14px; line-height:1.5; background:var(--bg); resize:vertical; overflow-wrap:anywhere; word-break:break-all }
+.city-entry .invite-result .entry-actions { border:0 }
+.invite-result [role=status] { font-size:13px; color:var(--brand); flex:1 1 150px }
+@media (min-height:780px) and (min-width:681px) {
+  .invite-result { position:sticky; bottom:0; z-index:2 }
+  .city-ui .city-entry:has(.lead-invitation) .entry-body { scroll-padding-bottom:220px }
+}
+@media (max-width:680px) {
+  .invite-options,.invite-fields { grid-template-columns:minmax(0,1fr) }
+  .city-ui .lead-invitation :is(input[type=text],select,textarea) { font-size:16px }
+  .invite-result [role=status] { flex-basis:100% }
+  .invite-result [role=status]:empty { display:none }
+  .city-ui .lead-tools:has(.invite-lead) { gap:8px }
+  .city-ui .lead-tools:has(.invite-lead) > .button { padding-inline:9px; flex:auto }
+}
+.invite-option label small { margin-left:auto; font-size:12px; font-weight:500; text-align:right }
+.invite-result p { margin:8px 0 0 }
