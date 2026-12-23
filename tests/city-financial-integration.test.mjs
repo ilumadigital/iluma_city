@@ -721,6 +721,52 @@ try {
    assert.equal(initial.documents.length,3);
    assert.ok(initial.complete);
    assert.ok(!initial.due);
+   {
+     const {invoiceAttention,invoiceContext,storePdf}=await import('../lib/city-invoice-files.ts');
+     const {customerStatement}=await import('../lib/city-statement-data.ts');
+     const {statementPdf}=await import('../lib/city-statement-pdf.ts');
+     const {statementXlsx}=await import('../lib/city-statement-xlsx.ts');
+     const {unzipSync,strFromU8}=await import('fflate');
+     const view=await run(db=>customerStatement(db,org,created));
+     const workspace=await run(db=>readFinancialWorkspace(db,org,created,0));
+     assert.deepEqual(view.groups.map(g=>g.totals),workspace.totals);
+     for(const g of view.groups){
+       const sum=k=>g.rows.reduce((total,row)=>total+BigInt(row[k]),0n);
+       assert.equal(sum('total'),BigInt(g.totals.agreed_cents));
+       assert.equal(sum('credit'),BigInt(g.totals.credit_cents));
+       assert.equal(sum('paid'),BigInt(g.totals.paid_cents));
+     }
+     view.customer.name='=2+2 <δοκιμή>';
+     const pdf=await statementPdf(view);
+     assert.equal(pdf.subarray(0,5).toString(),'%PDF-');
+     const xlsx=unzipSync(statementXlsx(view));
+     const sheet=strFromU8(xlsx['xl/worksheets/sheet1.xml']);
+     assert.ok(sheet.includes('=2+2 &lt;δοκιμή&gt;')&&!sheet.includes('<f>'));
+     assert.ok(sheet.includes('Πληρωμένο')&&xlsx['xl/media/logo.png']);
+     const previous=process.env.CITY_MYDATA_READ_ENABLED;
+     process.env.CITY_MYDATA_READ_ENABLED='true';
+     try{
+       const context=mark=>run(db=>invoiceContext(db,org,admin,mark,job.finish));
+       assert.equal((await context('101')).client.id,created);
+       await assert.rejects(context('111'));
+       await assert.rejects(context(receiptPage.invoices[0].mark));
+       const name='Τιμολόγιο 101.pdf';
+       const save=(n,v=null)=>run(db=>storePdf(db,org,'100000009','101',n,pdf,v));
+       await assert.rejects(save('../bad.pdf'));
+       const first=await save(name);
+       assert.equal(first.filename,name);
+       await assert.rejects(save(name));
+       const next=await save('updated.pdf',first.version);
+       assert.notEqual(next.version,first.version);
+       await assert.rejects(save(name,first.version));
+       assert.equal((await inContext(db=>db.query('SELECT * FROM city_crm.invoice_pdfs'))).rowCount,0);
+       assert.equal(await run(db=>invoiceAttention(db,org,admin)),1);
+       console.log('PASS exact Backstage totals, PDF, XLSX, invoice issuer, upload versions and file privacy');
+     }finally{
+       if(previous===undefined)delete process.env.CITY_MYDATA_READ_ENABLED;
+       else process.env.CITY_MYDATA_READ_ENABLED=previous;
+     }
+   }
    const {depositChoices}=await import('../lib/city-deposit-match.ts');
    await run(async db=>{
      await db.query('SAVEPOINT same_amount');

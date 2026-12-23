@@ -1,3 +1,4 @@
+import {invoiceFiles} from '@/lib/city-invoice-files';
 import { archiveInfo, readArchive } from '@/lib/city-mydata-archive';
 import type { NextRequest } from 'next/server';
 import { after, NextResponse } from 'next/server';
@@ -73,7 +74,7 @@ export async function GET(req:NextRequest) {
     const readClients = () => withCityTenant(userId,stored.organization_id,'read',async (db,org,role) => {
       if (role !== 'owner' && role !== 'admin') throw new CityAccessError(403,'Requires CITY owner/admin');
       const { rows } = await db.query<BillingClient>(
-        'SELECT c.id,c.name,b.vat_country,b.vat_number FROM city_crm.client_billing_profiles b ' +
+        'SELECT c.id,c.name,c.email,b.vat_country,b.vat_number FROM city_crm.client_billing_profiles b ' +
         'JOIN city_crm.clients c ON c.organization_id=b.organization_id AND c.id=b.client_id ' +
         'WHERE b.organization_id=$1 AND c.deleted_at IS NULL AND b.vat_country IS NOT NULL AND b.vat_number IS NOT NULL ' +
         'ORDER BY c.name,c.id',
@@ -119,6 +120,7 @@ export async function GET(req:NextRequest) {
         }
       }
       return json({
+        files:issuer?await withCityTenant(userId,stored.organization_id,'read',(db,org)=>invoiceFiles(db,org,issuer,invoices)):{},
         invoices,sources,archive,crossConflicts:0,receipts,clients,balancesComplete,asOf,issuer_vat:issuer??null
       });
     }

@@ -15,7 +15,7 @@ import { CityAccessError } from './city-tenant';
 
 type Context = { db: PoolClient; org: string; user: string; clientId: string };
 
-const liveAllocations = `
+export const liveAllocations = `
   SELECT a.organization_id,a.receivable_id,a.amount_cents,a.payment_id
   FROM city_crm.financial_allocations a
   WHERE a.organization_id=$1
@@ -64,6 +64,37 @@ const fromReceivables = `
       AND (mail.schedule_key='initial' OR mail.schedule_key LIKE 'manual:%')
     ORDER BY mail.created_at DESC,mail.id DESC LIMIT 1
   ) latest_mail ON true`;
+
+// Shared by Backstage, the CRM and customer statement exports.
+export const financialTotalsSql = `contract_totals AS (
+      SELECT r.currency,sum(r.amount_cents) AS agreed,
+        sum(COALESCE(a.paid,0)) AS paid,
+        sum(r.amount_cents-COALESCE(a.paid,0)) FILTER (WHERE q.id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM city_crm.collection_holds h WHERE h.organization_id=q.organization_id AND h.request_id=q.id AND h.restored_at IS NULL)) AS open,
+        sum(r.amount_cents-COALESCE(a.paid,0)) FILTER (WHERE q.id IS NULL) AS future
+      ${fromReceivables}
+      LEFT JOIN (SELECT receivable_id,sum(amount_cents) AS paid FROM live GROUP BY receivable_id) a
+        ON a.receivable_id=r.id
+      WHERE r.organization_id=$1 AND NOT EXISTS(SELECT 1 FROM city_crm.office_events ev WHERE ev.organization_id=r.organization_id AND ev.target=r.agreement_id AND ev.kind='archive' AND ev.state='hidden') AND ($2::uuid IS NULL OR r.client_id=$2)
+      GROUP BY r.currency
+    ),
+    receipt_totals AS (
+      SELECT p.currency,sum(p.amount_cents) AS collected,
+        sum(p.amount_cents-COALESCE(a.allocated,0)) AS credit
+      FROM city_crm.financial_payments p
+      LEFT JOIN (SELECT payment_id,sum(amount_cents) AS allocated FROM city_crm.financial_allocations
+        WHERE organization_id=$1 GROUP BY payment_id) a ON a.payment_id=p.id
+      WHERE p.organization_id=$1 AND ($2::uuid IS NULL OR p.client_id=$2)
+        AND p.reversed_payment_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM city_crm.financial_payments x
+          WHERE x.organization_id=p.organization_id AND x.reversed_payment_id=p.id)
+      GROUP BY p.currency
+    ),
+    totals AS (
+      SELECT currency,COALESCE(agreed,0)::text AS agreed_cents,COALESCE(paid,0)::text AS paid_cents,
+        COALESCE(open,0)::text AS open_cents,COALESCE(future,0)::text AS future_cents,
+        COALESCE(collected,0)::text AS collected_cents,COALESCE(credit,0)::text AS credit_cents
+      FROM contract_totals FULL OUTER JOIN receipt_totals USING (currency)
+    )`;
 
 export async function readFinancialWorkspace(db: PoolClient, org: string, clientId: string | null, offset: number,
   filters: {view?:AgreementView|null;query?:string;focus?:string|null} = {}) {
@@ -129,35 +160,7 @@ export async function readFinancialWorkspace(db: PoolClient, org: string, client
           AND d.kind='payment' AND d.target=coalesce(p.reversed_payment_id,p.id))
       ORDER BY p.created_at DESC,p.id DESC LIMIT 30
     ),
-    contract_totals AS (
-      SELECT r.currency,sum(r.amount_cents) AS agreed,
-        sum(COALESCE(a.paid,0)) AS paid,
-        sum(r.amount_cents-COALESCE(a.paid,0)) FILTER (WHERE q.id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM city_crm.collection_holds h WHERE h.organization_id=q.organization_id AND h.request_id=q.id AND h.restored_at IS NULL)) AS open,
-        sum(r.amount_cents-COALESCE(a.paid,0)) FILTER (WHERE q.id IS NULL) AS future
-      ${fromReceivables}
-      LEFT JOIN (SELECT receivable_id,sum(amount_cents) AS paid FROM live GROUP BY receivable_id) a
-        ON a.receivable_id=r.id
-      WHERE r.organization_id=$1 AND NOT EXISTS(SELECT 1 FROM city_crm.office_events ev WHERE ev.organization_id=r.organization_id AND ev.target=r.agreement_id AND ev.kind='archive' AND ev.state='hidden') AND ($2::uuid IS NULL OR r.client_id=$2)
-      GROUP BY r.currency
-    ),
-    receipt_totals AS (
-      SELECT p.currency,sum(p.amount_cents) AS collected,
-        sum(p.amount_cents-COALESCE(a.allocated,0)) AS credit
-      FROM city_crm.financial_payments p
-      LEFT JOIN (SELECT payment_id,sum(amount_cents) AS allocated FROM city_crm.financial_allocations
-        WHERE organization_id=$1 GROUP BY payment_id) a ON a.payment_id=p.id
-      WHERE p.organization_id=$1 AND ($2::uuid IS NULL OR p.client_id=$2)
-        AND p.reversed_payment_id IS NULL
-        AND NOT EXISTS (SELECT 1 FROM city_crm.financial_payments x
-          WHERE x.organization_id=p.organization_id AND x.reversed_payment_id=p.id)
-      GROUP BY p.currency
-    ),
-    totals AS (
-      SELECT currency,COALESCE(agreed,0)::text AS agreed_cents,COALESCE(paid,0)::text AS paid_cents,
-        COALESCE(open,0)::text AS open_cents,COALESCE(future,0)::text AS future_cents,
-        COALESCE(collected,0)::text AS collected_cents,COALESCE(credit,0)::text AS credit_cents
-      FROM contract_totals FULL OUTER JOIN receipt_totals USING (currency)
-    )
+    ${financialTotalsSql}
     SELECT
       (SELECT jsonb_build_object(
         'current',count(*) FILTER(WHERE NOT archived),

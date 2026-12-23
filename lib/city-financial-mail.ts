@@ -205,14 +205,19 @@ type SendResult = {ok:true;providerId:string} | {ok:false;retry:boolean;error:st
 type Claim = Extract<Delivery,{status:'send'}>;
 
 export async function sendFinancialEmail(org:string,claim:Pick<Claim,'jobId'|'envelope'|'kind'|'pdf'>,key:string,send=fetch):Promise<SendResult> {
+  return deliverFiles(org,claim.jobId,claim.envelope,claim.pdf.length ? [{
+        filename:claim.kind==='proforma'?'proforma.pdf':'collection-receipt.pdf',
+        content:claim.pdf
+      }] : [],key,send);
+}
+
+export async function deliverFiles(org:string,jobId:string,envelope:Envelope,
+  files:{filename:string;content:Buffer}[],key:string,send=fetch):Promise<SendResult> {
   try {
     const response = await send('https://api.resend.com/emails',{
       method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
-      headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':'city/'+org+'/'+claim.jobId},
-      body:JSON.stringify({...claim.envelope,attachments:claim.pdf.length ? [{
-        filename:claim.kind==='proforma'?'proforma.pdf':'collection-receipt.pdf',
-        content:claim.pdf.toString('base64')
-      }] : []})
+      headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':'city/'+org+'/'+jobId},
+      body:JSON.stringify({...envelope,attachments:files.map(f=>({filename:f.filename,content:f.content.toString('base64')}))})
     });
     if (!response.ok) return {ok:false,retry:response.status===429||response.status===409||response.status>=500,
       error:'provider_http_'+response.status};

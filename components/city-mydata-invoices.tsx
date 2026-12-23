@@ -1,4 +1,5 @@
 'use client';
+import {InvoiceActions,type InvoiceFile} from './city-customer-documents';
 import {useCityLive} from './city-live';
 import {recentTransmission,athensDay} from '@/lib/city-live-fields';
 import { fieldLabels, invoiceFields, syncRange, type FieldIssues } from '@/lib/mydata-diagnostics';
@@ -22,6 +23,7 @@ type ReadStatus = {
   complete: boolean; pages: number; skipped: number; error: string | null };
 const syncTime=(value:string)=>new Date(value).toLocaleString('el-GR',{timeZone:'Europe/Athens',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 type Preview = {
+  files:Record<string,InvoiceFile>;
   archive:{captured:string|null;next:string|null;notice:string};
   invoices: PeriodInvoice[];
   clients: BillingClient[];
@@ -38,7 +40,7 @@ const amount = new Intl.NumberFormat('el-GR',{style:'currency',currency:'EUR'});
 
 const presets = {
   recent:'Τελευταίες 30 ημέρες', month:'Τρέχων μήνας',
-  previous:'Προηγούμενος μήνας', year:'Φέτος', custom:'Άλλο διάστημα'
+  previous:'Προηγούμενος μήνας', year:'Φέτος', archive:'Όλο το αρχείο', custom:'Άλλο διάστημα'
 };
 type Period = keyof typeof presets;
 function presetRange(period: Exclude<Period,'custom'>) {
@@ -47,6 +49,7 @@ function presetRange(period: Exclude<Period,'custom'>) {
     .format(today);
   const date = new Date(day+'T00:00:00Z');
   const iso = (value:Date)=>value.toISOString().slice(0,10);
+  if (period==='archive') return {from:'0001-01-01',to:day};
   if (period==='month') return {from:day.slice(0,7)+'-01',to:day};
   if (period==='year') return {from:day.slice(0,4)+'-01-01',to:day};
   if (period==='previous') {
@@ -92,6 +95,7 @@ function InvoiceList({clientId}:{clientId:string}) {
   const [selection,setSelection] = useState<BillingClient|null>(null);
   const [open,setOpen] = useState(false);
   const [active,setActive] = useState(-1);
+  const [missingOnly,showMissing]=useState(false);
   const [page,setPage] = useState(0);
   const soft=useRef(false);
   // A reconnect broadcasts to every topic. Refresh the workspace once, keeping the selected tab.
@@ -132,8 +136,10 @@ function InvoiceList({clientId}:{clientId:string}) {
     [row.issuer_name,row.issuer_vat,row.mark].some(v=>v?.toLocaleUpperCase('el-GR').includes(search))).reverse()
     : data && !invalidLink && !(buyer && !data.issuer_vat) ? (buyer && data.issuer_vat
       ? selectIssuedInvoices(bySource.transmitted,data.issuer_vat,buyer) : bySource.transmitted).slice().reverse() : [];
-  const shownRows = filtering&&openOnly ? rows.filter(row=>isBillableInvoice(row)&&row.issue_date<=(data?.asOf??'')&&
-    mydataReceivableBalance(row,data?.receipts?.[row.mark],data?.asOf??'')!==BigInt(0)) : rows;
+  const needsPdf=(row:PeriodInvoice)=>!!data?.issuer_vat&&isIssuedBy(row,data.issuer_vat)&&!row.cancelled_by_mark&&!data.files?.[row.mark];
+  const visibleRows=!expenses&&missingOnly ? rows.filter(needsPdf):rows;
+  const shownRows = filtering&&openOnly ? visibleRows.filter(row=>isBillableInvoice(row)&&row.issue_date<=(data?.asOf??'')&&
+    mydataReceivableBalance(row,data?.receipts?.[row.mark],data?.asOf??'')!==BigInt(0)) : visibleRows;
   const visiblePage = Math.min(page,Math.max(0,Math.ceil(shownRows.length/rowsPerPage)-1));
   const clientsByVat = uniqueBillingClients(data?.clients??[]);
   const importBuyers=new Map(bySource.transmitted.flatMap(invoice=>{
@@ -401,19 +407,28 @@ function InvoiceList({clientId}:{clientId:string}) {
           <input type="checkbox" checked={openOnly} onChange={event=>{setOpenOnly(event.target.checked);setPage(0);}}/>
           Μόνο εκκρεμή και προς έλεγχο
         </label>}
+        {!expenses&&data.issuer_vat&&<button className="button button-outline cd-filter" aria-pressed={missingOnly}
+          onClick={()=>{showMissing(!missingOnly);setPage(0)}}>{missingOnly?'✓ ':''}Missing PDF · {rows.filter(needsPdf).length}</button>}
         <p role="status"><strong>{sourceLabels[view]}</strong> · {shownRows.length} {filtering?'παραστατικά προς τον επιλεγμένο λήπτη':'παραστατικά περιόδου'}</p>
         <div className="scroll-x" style={{marginTop:12}}>
           <table>
             <thead><tr><th>Ημερομηνία</th><th>Παραστατικό</th><th>Εκδότης</th><th>Λήπτης</th>{!expenses&&<th>Πελάτης CRM</th>}
-              <th>Καθαρή</th><th>ΦΠΑ</th><th>Σύνολο</th><th>ΜΑΡΚ</th>{filtering&&<th>Εισπράξεις</th>}</tr></thead>
+              <th>Καθαρή</th><th>ΦΠΑ</th><th>Σύνολο</th><th>ΜΑΡΚ</th>{filtering&&<th>Εισπράξεις</th>}{!expenses&&<th>Έγγραφο</th>}</tr></thead>
             <tbody>{shownRows.length ? shownRows.slice(visiblePage*rowsPerPage,(visiblePage+1)*rowsPerPage).map(item=>{
               const issued = Boolean(data.issuer_vat&&isIssuedBy(item,data.issuer_vat));
               const client = issued&&item.counterpart_country&&item.counterpart_vat
                 ? clientsByVat.get(billingVatKey(item.counterpart_country,item.counterpart_vat)) : undefined;
               const credit = related.credits.get(item.mark);
               const credits = data.receipts?.[item.mark]?.creditMarks ?? related.creditsByInvoice.get(item.mark)?.map(row=>row.mark) ?? [];
+              const available=!expenses&&issued&&!item.cancelled_by_mark;
+              const pdf=data.files?.[item.mark];
               return <tr key={item.mark}>
-              <td data-label="Ημερομηνία">{item.issue_date.split('-').reverse().join('/')} {!expenses&&issued&&recentTransmission(item,athensDay(new Date()))&&<b className="badge badge-red">NEW</b>}</td>
+              <td className="cd-date" data-label="Ημερομηνία">{item.issue_date.split('-').reverse().join('/')}
+                {available&&<span className="cd-flags">
+                  {recentTransmission(item,athensDay(new Date()))&&<b className="badge badge-red">NEW</b>}
+                  {!pdf&&<b className="badge">Missing PDF</b>}
+                </span>}
+              </td>
               <td data-label="Παραστατικό">{item.invoice_type} · {[item.series,item.serial].filter(Boolean).join(' / ')||'—'}
                 {['5.1','5.2'].includes(item.invoice_type)&&<small> · Πιστωτικό</small>}
                 {item.cancelled_by_mark&&<small> · Ακυρωμένο</small>}
@@ -437,7 +452,12 @@ function InvoiceList({clientId}:{clientId:string}) {
               {filtering&&<td data-label="Εισπράξεις">{data.receipts?.[item.mark] ?
                 <CityInvoiceReceipts mark={item.mark} receipts={data.receipts[item.mark]}
                   onSaved={applyReceipts}/> : '—'}</td>}
-            </tr>;}) : <tr><td colSpan={expenses?8:filtering?10:9}>{!data.sources[view].complete ? 'Η ανάκτηση δεν ολοκληρώθηκε.'
+              {available&&<td data-label="Ενέργειες">
+                <InvoiceActions key={item.mark+'-'+(pdf?.version||'')} mark={item.mark} day={item.issue_date} file={pdf} client={client}
+                  onFile={next=>setData(d=>d&&({...d,files:{...d.files,[item.mark]:next}}))}
+                  onEmail={address=>{if(address&&client)setData(d=>d&&({...d,clients:d.clients.map(c=>c.id===client.id?{...c,email:address}:c)}))}}/>
+              </td>}
+            </tr>;}) : <tr><td colSpan={expenses?8:filtering?11:10}>{!expenses&&missingOnly ? 'Δεν βρέθηκαν παραστατικά χωρίς PDF με αυτά τα κριτήρια.' : !data.sources[view].complete ? 'Η ανάκτηση δεν ολοκληρώθηκε.'
               : expenses ? search ? 'Δεν βρέθηκαν έξοδα με αυτά τα κριτήρια.' : 'Δεν υπάρχουν έξοδα για αυτό το διάστημα.'
               : invalidLink || (buyer&&!data.issuer_vat) ? '—' : filtering
               ? openOnly ? 'Δεν υπάρχουν εκκρεμή τιμολόγια ή τιμολόγια προς έλεγχο.'
