@@ -51,8 +51,8 @@ async function handle(req: NextRequest, write: boolean) {
  ) docs WHERE day::date BETWEEN (now() AT TIME ZONE 'Europe/Athens')::date-6 AND (now() AT TIME ZONE 'Europe/Athens')::date) AS invoices,
  (SELECT count(*)::int FROM city_crm.financial_bank_submissions WHERE organization_id=$1 AND state='pending') AS "bank-transfers",
  (SELECT count(*)::int FROM city_crm.proposals p WHERE organization_id=$1 AND state IN ('accepted','rejected') AND resolved_at>now()-interval '90 days' AND NOT EXISTS(SELECT 1 FROM city_crm.notice_reads WHERE organization_id=$1 AND recipient=$2 AND notice='proposal:'||p.id)) AS proposals,
- (${agreementCountSql}) AS projects`,
-              [org, user],
+ (${agreementCountSql}) AS projects, $3::int AS can_message`,
+              [org, user, admin ? 1 : 0],
             )
           ).rows[0],
         };

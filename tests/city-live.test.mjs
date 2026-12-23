@@ -10,7 +10,7 @@ import { pushMessage, subscription } from '../lib/city-push-fields.ts';
 import { renderPush, samplePush, scenarios, standardTemplate, templateIssue, templateKey } from '../lib/city-push-templates.ts';
 
 test('Every push scenario has an editable default and a matching sample', () => {
-  assert.equal(new Set(scenarios.map(s => s.key)).size, 14);
+  assert.equal(new Set(scenarios.map(s => s.key)).size, 15);
   for (const {key, kind, sample} of scenarios) {
     assert.equal(templateKey(kind, sample), key);
     const template = standardTemplate(key);
@@ -303,4 +303,27 @@ test('Athens calendar covers six Monday weeks and releases both booking actions 
     const starts=Date.parse(date+'T09:00Z');
     assert.equal(bookingUntil([{...visit,starts,unconfirmed:true,ends:null}],starts),Date.parse(date+'T'+midnight+'Z'));
   }
+});
+
+import {noteAction,nextCall} from '../lib/city-note-actions.ts';
+import {missedChannel,personalized,address} from '../lib/city-message-fields.ts';
+test('Contacted instructions require an exact suffix, emails and follow-ups get useful hints',()=>{
+ assert.equal(noteAction('κάλεσα --- NA ').command,'na');
+ for(const s of ['--- blank','--- bl για παράδειγμα','--- ni?','"--- bl"','--- black','x---bl','---bl!'])assert.equal(noteAction(s).command,undefined);
+ assert.ok(noteAction('Έστειλα email').emailed);
+ assert.equal(noteAction('δεν έστειλα email').emailed,false);
+ assert.equal(hint('Έστειλα email').label,'Follow-up email');
+ assert.equal(hint('Περιμένω το λογότυπο --- wfa').detail,'Περιμένω το λογότυπο');
+ assert.equal(hint('τιμές --- fu').label,'Follow-up');
+ assert.equal(hint('--- wff').label,'Αναμονή για follow-up');
+ assert.equal(hint('--- na',{callback:'2026-12-29T11:00'}).detail,'29/12/2026 · 11:00');
+ assert.equal(hint('--- na',{callback:null}).action,'notes');
+ assert.equal(hint('Έστειλα email · ΑΦΜ 123456789').action,'convert');
+ assert.equal(nextCall('2027-01-01'),'2027-01-04T10:00');
+ for(const p of ['6911111111','+30 691 111 1111','00306911111111'])assert.equal(missedChannel(p),'sms');
+ for(const p of ['6173201024','+16173201024','2100000000',null])assert.equal(missedChannel(p),'email');
+ assert.equal(address('email','a@example.test,b@example.test'),null);
+ const d={channel:'email',subject:'{company}',body:'{name} / {όνομα} / {phone}'};
+ const contact={name:'Niki',company:'Aster',phone:'69'};
+ assert.deepEqual(personalized(d,contact),{subject:'Aster',body:'Niki / Niki / 69',parts:0});
 });

@@ -3,6 +3,7 @@ import {useLiveVersion} from './city-live';
 
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
+import {DirectMessage} from './city-message-center';
 import { mobile } from '@/lib/city-bulker';
 import { CityFinancial } from './city-financial';
 import { CityProposals } from './city-proposals';
@@ -204,6 +205,7 @@ function PrintStatement({profile,data,statement}:{profile:ClientProfile;data:Cli
 const internalFinanceTabs:Tab[]=['proposals','projects','subscriptions','renewals','cityDocuments'];
 
 export function CityClientPage({id,initialView}:{id:string;initialView?:string}) {
+  const [channel,compose]=useState<'email'|'sms'>();
   const [profile,setProfile]=useState<ClientProfile|null>(null);
   const [data,setData]=useState<ClientStatement|null>(null);
   const [error,setError]=useState('');
@@ -255,11 +257,14 @@ export function CityClientPage({id,initialView}:{id:string;initialView?:string})
             {profile.client.vat_number&&<p>ΑΦΜ {profile.client.vat_country} {profile.client.vat_number}</p>}
           </div>
           {profile.financeAvailable&&<div className="city-client-actions">
+            {profile.client.phone&&mobile(profile.client.phone)&&<button className="button button-outline msg-launch" onClick={()=>compose('sms')}>SMS</button>}
+            {profile.client.email&&<button className="button button-outline msg-launch" onClick={()=>compose('email')}>Email</button>}
             <Link href={'/invoices?client='+encodeURIComponent(id)} className="button button-outline">Διαχείριση εισπράξεων</Link>
             <button type="button" className="button button-green" disabled={!eligibleToPrint}
               onClick={()=>window.print()}>Εκτύπωση καρτέλας / PDF</button>
           </div>}
         </header>
+        {channel&&<DirectMessage target={{id,source:'client',channel,name:profile.client.name,address:(channel==='sms'?profile.client.phone:profile.client.email)??''}} close={()=>compose(undefined)}/>}
         <section className="panel"><div className="panel-body">
           {(profile.financeAvailable||profile.agreementsAvailable)&&<div role="group" aria-label="Προβολή καρτέλας" className="city-client-actions city-tabs">
             {Object.entries(tabs).filter(([key])=>key==='details'||(internalFinanceTabs.includes(key as Tab)

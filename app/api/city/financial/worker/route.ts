@@ -1,3 +1,4 @@
+import {resumeMessages} from '@/lib/city-messages';
 import {activateLeadContacts,syncLeadCalendar} from '@/lib/city-lead-calendar';
 import {dispatchPush} from '@/lib/city-push';
 import {runSync} from '@/lib/city-mydata-sync';
@@ -47,6 +48,7 @@ export async function POST(req:NextRequest) {
         });
       } catch {console.warn('CITY_CONTACT_WORKER_UNAVAILABLE')}
       if(!state.paused&&!paused){
+        after(async()=>{try{await resumeMessages(actor,orgId)}catch{console.warn('CITY_MESSAGE_QUEUE_UNAVAILABLE')}});
         try{await dispatchPush(actor,orgId)}catch{console.warn('CITY_PUSH_WORKER_UNAVAILABLE')}
       }
       if(state.paused||(paused&&delivery?.mode!=='mailpit'))return json({paused:true});

@@ -83,3 +83,45 @@ html:has(dialog.msg-dialog[open]) {overflow:hidden}
  .city-ui .msg-dialog .msg-footer {display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.3fr);padding-bottom:max(16px,env(safe-area-inset-bottom))}
  .city-ui .msg-dialog .msg-footer .button {font-size:14px;padding-inline:6px;min-width:0;white-space:normal}
 }
+
+/* Direct and group messages */
+.city-ui .out-workspace {display:grid;grid-template-columns:minmax(0,1.65fr) minmax(290px,1fr);gap:20px;align-items:start}
+.city-ui .out-workspace .msg-box {grid-template-columns:minmax(0,1fr);min-width:0}
+.city-ui :is(.out-compose,.out-compose fieldset,.out-history,.out-review,.out-instructions) {display:grid;min-width:0;gap:15px;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}
+.city-ui .out-compose fieldset {border:0;margin:0;padding:0}
+.city-ui .out-compose label:not(.agenda-check),.city-ui .out-instructions label:not(.agenda-check) {display:grid;gap:7px;min-width:0;font-size:14px;font-weight:600}
+.city-ui :is(.out-compose,.out-instructions,.client-edit-form) :is(input:not([type=checkbox]),textarea,select) {border:1px solid var(--line);border-radius:11px;width:100%;max-width:100%;min-width:0;min-height:44px;background:var(--tint);padding:11px 12px;color:var(--text);font:inherit;font-weight:400}
+.city-ui :is(.out-compose,.out-instructions,.client-edit-form) textarea {resize:vertical;line-height:1.55}
+.city-ui .out-workspace small,.city-ui .out-compose small,.city-ui .out-instructions small,.city-ui .out-history small {font-size:13px;font-weight:450;line-height:1.5;color:var(--muted)}
+.city-ui .out-choice {display:flex;align-items:stretch;gap:3px;padding:4px;border-radius:13px;background:var(--soft)}
+.city-ui .out-choice button {flex:1;display:flex;gap:8px;align-items:center;justify-content:center;min-height:42px;padding:6px;border:0;border-radius:10px;font-size:14px;font-weight:600;color:var(--text);background:transparent}
+.city-ui .out-choice button[aria-pressed=true] {background:var(--surface);color:var(--brand);box-shadow:0 2px 6px #22254615}
+.city-ui .out-compose :is(.agenda-check,p),.city-ui .out-instructions :is(p,.agenda-check) {margin:0;font-size:14px;line-height:1.45;font-weight:500}
+.city-ui .out-review,.city-ui .out-instructions {border:1px solid var(--line);border-radius:15px;padding:14px;gap:12px;background:var(--tint)}
+.city-ui .out-review iframe {width:100%;height:min(430px,55dvh);border:1px solid var(--line);border-radius:12px;background:white}
+.city-ui .out-bubble {white-space:pre-wrap;background:var(--soft);border-radius:14px 14px 14px 3px;padding:14px}
+.city-ui .out-tokens,.city-ui .out-row {display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:wrap}
+.city-ui .out-tokens button {border-radius:9px;padding:8px 10px;background:var(--surface);border:1px solid var(--line);font-size:13px;line-height:1.3;color:var(--brand);min-height:36px}
+.city-ui .out-tokens button[data-danger=true] {color:var(--red,#be3344)}
+.city-ui .out-tokens button:is(:hover,[aria-pressed=true]) {border-color:currentColor;background:var(--soft)}
+.city-ui .out-tokens button[data-danger=true][aria-pressed=true] {background:#d3254020}
+.city-ui .out-row {justify-content:space-between}
+.city-ui .out-row h3 {margin:0;font-size:17px}
+.city-ui .out-history article {display:grid;gap:6px;border-top:1px solid var(--line);padding-top:15px;line-height:1.5;font-size:14px}
+.city-ui .out-history article button {justify-self:start}
+.city-ui .out-compose [role=alert],.city-ui .out-history [role=alert] {color:var(--red,#bb2839)}
+.city-ui .out-missed {margin:0 0 12px;width:100%}
+.city-ui .city-editor .identity-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.city-ui .city-editor .identity-fields label {display:grid;gap:6px;min-width:0}
+.city-ui .city-editor .identity-fields label:has(textarea) {grid-column:1/-1}
+.city-ui .client-edit-form>strong {overflow-wrap:anywhere;color:var(--brand)}
+@media(max-width:1050px){.city-ui .out-workspace {grid-template-columns:minmax(0,1fr)}}
+@media(max-width:680px){
+ .city-ui .city-editor .identity-fields {grid-template-columns:minmax(0,1fr)}
+ .city-ui .client-edit-form .out-row .button {width:100%}
+ .city-ui .client-edit-form .out-row {flex-direction:column-reverse}
+ .city-ui :is(.out-compose,.out-instructions,.client-edit-form) :is(input:not([type=checkbox]),textarea,select) {font-size:16px}
+ .city-ui .out-review {padding:10px}
+ .city-ui .out-tokens button {min-height:40px}
+}
+@media print {.out-workspace,.out-missed {display:none!important}}

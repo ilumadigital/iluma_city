@@ -1,9 +1,12 @@
 import { statementMoney } from './city-client-statement.ts';
 
 export type PushKind =
-  'lead' | 'orange' | 'red' | 'converted' | 'offer' | 'deposit' | 'payment' | 'receipt' | 'invoice' | 'test';
+  'lead' | 'callback' | 'orange' | 'red' | 'converted' | 'offer' | 'deposit' | 'payment' | 'receipt' | 'invoice' | 'test';
 
 export type PushFacts = {
+  leadId?:string;
+  callbackTime?:string;
+  callbackPhone?:string;
   leadName?: string | null;
   service?: string | null;
   followup?: boolean;
@@ -34,7 +37,7 @@ export function pushFields(facts: PushFacts) {
   const amount = facts.amountCents
     ? statementMoney(BigInt(facts.amountCents), facts.currency).replace(/[\u00a0\u202f]/g, ' ')
     : '';
-  return { όνομα: name, εταιρεία: company, υπηρεσία: service, έργο: project, ποσό: amount, προσφορά: label(facts.offerTitle) };
+  return { ώρα:label(facts.callbackTime), τηλέφωνο:label(facts.callbackPhone), όνομα: name, εταιρεία: company, υπηρεσία: service, έργο: project, ποσό: amount, προσφορά: label(facts.offerTitle) };
 }
 
 export function pushMessage(kind: PushKind, facts: PushFacts = {}, fields = pushFields(facts)) {
@@ -46,6 +49,8 @@ export function pushMessage(kind: PushKind, facts: PushFacts = {}, fields = push
     return { title, body, path };
   }
   switch (kind) {
+    case 'callback':
+      return message(join('Επανάκληση',name),join(fields.ώρα,'Κάλεσε τώρα από την καρτέλα του lead.'),facts.leadId?'/leads?focus='+facts.leadId:'/leads');
     case 'lead':
       if (facts.followup)
         return message(

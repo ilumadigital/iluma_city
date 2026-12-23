@@ -30,7 +30,7 @@ export function mobile(raw: string) {
 export const smsSender = 'ILUMA';
 
 const greekLetters = new Map(Array.from('ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ', (c, i) => [c, 'ABEZHIKMNOPTYX'[i]] as const));
-function compactGreek(text: string) {
+export function compactGreek(text: string) {
   return text.replace(/[Α-ωΆΈΉΊΌΎΏάέήίόύώϊϋΐΰ]+/gu, (word) =>
     Array.from(
       word.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase(),

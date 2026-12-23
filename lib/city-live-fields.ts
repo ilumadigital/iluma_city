@@ -1,6 +1,6 @@
 export const leadNames = {
   to_call: 'ΝΕΟ',
-  retry: 'Σε Κλήση',
+  retry: 'Contacted',
   qualified: 'Qualified',
   booked: 'Μελλοντικό',
   lost: 'Άκυρο',

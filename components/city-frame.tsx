@@ -10,7 +10,7 @@ import { CityMark,CitySymbol,type SymbolName } from './city-symbol';
 
 const groups={Overview:'Χώρος εργασίας',Sales:'Πελατολόγιο',Operations:'Οργάνωση',Finance:'Οικονομικά',System:'Σύστημα'};
 const labels:Partial<Record<ModuleSlug,string>>={home:'Επισκόπηση',clients:'Πελάτες',calendar:'Calendar',monthly:'Συνδρομές',renewals:'Ανανεώσεις',invoices:'Παραστατικά myDATA',projects:'Συμφωνίες',board:'Έργα · Board',remaining:'Υπόλοιπα',year:'Ετήσια εικόνα'};
-const icons:Record<ModuleSlug,SymbolName>={home:'layout-dashboard',clients:'users',leads:'contact-round',calendar:'calendar-days',monthly:'repeat',renewals:'refresh-cw',invoices:'receipt-text',proposals:'file-text',projects:'files',remaining:'wallet',year:'calendar-days','bank-transfers':'landmark',settings:'settings',board:'layout-dashboard',ideas:'file-text','vat-lookup':'search','to-do':'circle-check'};
+const icons:Record<ModuleSlug,SymbolName>={messages:'envelope',home:'layout-dashboard',clients:'users',leads:'contact-round',calendar:'calendar-days',monthly:'repeat',renewals:'refresh-cw',invoices:'receipt-text',proposals:'file-text',projects:'files',remaining:'wallet',year:'calendar-days','bank-transfers':'landmark',settings:'settings',board:'layout-dashboard',ideas:'file-text','vat-lookup':'search','to-do':'circle-check'};
 const navigation=modules.filter(m=>m.slug!=='board');
 const label=(m:typeof modules[number])=>labels[m.slug]||m.label;
 const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -73,7 +73,7 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
   <Link href="/home" className="identity" onClick={()=>menu.current?.close()}><CityMark/></Link>
   <div className="sidebar-nav">{Object.entries(groups).map(([group,title])=><nav key={group} aria-label={title}>
    <div className="nav-heading">{title}</div>
-   {navigation.filter(m=>m.group===group).map(m=>m.slug==='projects'&&badges.projects>0?
+   {navigation.filter(m=>m.group===group&&(m.slug!=='messages'||badges.can_message===1)).map(m=>m.slug==='projects'&&badges.projects>0?
      <div key={m.slug} className={'agreement-nav'+(active==='projects'?' selected':'')}>
        <Link className={'nav-link'+(active==='projects'?' selected':'')} aria-current={active==='projects'?'page':undefined}
          onClick={()=>menu.current?.close()} href="/projects"><CitySymbol name={icons.projects}/>{label(m)}</Link>

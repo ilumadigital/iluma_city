@@ -1,4 +1,8 @@
-import {wakeLeadContacts} from '@/lib/city-lead-followup';
+import {randomUUID} from 'node:crypto';
+import {after} from 'next/server';
+import {syncLeadCalendar} from '@/lib/city-lead-calendar';
+import {address} from '@/lib/city-message-fields';
+import {saveLeadContact,wakeLeadContacts} from '@/lib/city-lead-followup';
 import {leadPage} from '@/lib/city-lead-page';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
@@ -41,7 +45,7 @@ export async function GET(req: NextRequest) {
     if(!/^\d{1,6}$/.test(offset))return json({error:'Invalid offset'},400);
     const data = await withCityTenant(userId, req.headers.get('x-city-organization-id'), 'read', async (client, organizationId, role) => {
       if (['owner','admin','sales'].includes(role)) await wakeLeadContacts(client, organizationId);
-      return {...await leadPage(client,organizationId,query,status,Number(offset)),canReadCalendar:['owner','admin','sales'].includes(role)};
+      return {...await leadPage(client,organizationId,query,status,Number(offset)),canMessage:['owner','admin'].includes(role),canReadCalendar:['owner','admin','sales'].includes(role)};
     });
     return json(data);
   } catch (error) {
@@ -75,11 +79,13 @@ export async function POST(req: NextRequest) {
     const city = field(input.city, 120);
     const phone = field(input.phone, 60);
     const source = field(input.source, 120);
+    const email=field(input.email,254);
+    if(email&&!address('email',email))return json({error:'Μη έγκυρο email.'},400);
     const note = field(input.note, 3000);
     const result = await withCityTenant(userId, req.headers.get('x-city-organization-id'), 'write', async (client, organizationId) => {
       const inserted = await client.query(
-        'INSERT INTO city_crm.leads (organization_id,company_name,city,phone,source,idempotency_key) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (organization_id,idempotency_key) DO NOTHING RETURNING id,company_name,city,phone,source,status,created_at',
-        [organizationId, companyName, city, phone, source, key]
+        'INSERT INTO city_crm.leads (organization_id,company_name,city,phone,source,idempotency_key,email) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (organization_id,idempotency_key) DO NOTHING RETURNING id,company_name,city,phone,source,status,created_at',
+        [organizationId, companyName, city, phone, source, key,email]
       );
       if (inserted.rows.length) {
         const lead = inserted.rows[0];
@@ -88,10 +94,14 @@ export async function POST(req: NextRequest) {
           "INSERT INTO city_crm.activities (organization_id,lead_id,actor_user_id,kind,note,idempotency_key) VALUES ($1,$2,$3,'note',$4,$5)",
           [organizationId, lead.id, userId, 'Lead created', key]
         );
-        if(note)await client.query(
-          "INSERT INTO city_crm.activities (organization_id,lead_id,actor_user_id,kind,outcome,note,idempotency_key) VALUES ($1,$2,$3,'note','lead_note',$4,gen_random_uuid()::text)",
-          [organizationId,lead.id,userId,note]
-        );
+        if(note){
+          const action=await saveLeadContact(client,organizationId,userId,lead.id,randomUUID(),{action:'note',note,when:input.when});
+          {
+            const latest=await client.query('SELECT status,version,deleted_at FROM city_crm.leads WHERE id=$1 AND organization_id=$2',[lead.id,organizationId]);
+            Object.assign(lead,latest.rows[0]);
+          }
+          if(action.scheduled)return {created:true,lead,sync:organizationId};
+        }
         return { created: true, lead };
       }
       const existing = await client.query(
@@ -101,6 +111,7 @@ export async function POST(req: NextRequest) {
       if (!existing.rows.length) throw new Error('IDEMPOTENCY_CONFLICT');
       return { created: false, lead: existing.rows[0] };
     });
+    if(result.sync)after(async()=>{try{await syncLeadCalendar(userId,result.sync,result.lead.id)}catch{console.warn('CITY_CONTACT_CALENDAR_RETRY')}});
     return json(result.lead, result.created ? 201 : 200);
   } catch (error) {
     return handleError(error);

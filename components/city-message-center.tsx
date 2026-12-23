@@ -1,0 +1,397 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import { CityEditor } from './city-editor';
+import { CitySymbol } from './city-symbol';
+import {
+  type Channel,
+  type Draft,
+  type Person,
+  type Preview,
+  type Report,
+  missedText,
+} from '@/lib/city-message-fields';
+
+type Target = { source: Person['source']; id: string; name: string; channel: Channel; address: string };
+const endpoint = '/api/city/messages';
+const audiences = { clients: 'Πελάτες', leads: 'Leads', all: 'Όλοι', single: 'Ατομική' };
+const channels = { sms: 'SMS', email: 'Email' };
+async function request(data?: unknown, id?: string) {
+  const response = await fetch(endpoint + (id ? '?id=' + id : ''), {
+    cache: 'no-store',
+    ...(data
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }
+      : {}),
+  });
+  const value = await response.json();
+  if (!response.ok) throw Error(value.error || 'Δεν ήταν δυνατή η επικοινωνία με το CRM.');
+  return value;
+}
+function History({ id }: { id?: string }) {
+  const [rows, set] = useState<Report[]>([]);
+  const [error, fail] = useState('');
+  const [rev, update] = useState(0);
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function load() {
+      try {
+        const data = (await request(undefined, id)) as Report[];
+        if (!active) return;
+        set(data);
+        fail('');
+        if (data.some((r) => r.pending)) timer = setTimeout(load, 4000);
+      } catch (e) {
+        if (active) fail((e as Error).message);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [id, rev]);
+  async function stop(row: Report) {
+    if (!window.confirm('Να ακυρωθούν οι αποστολές που δεν έχουν ξεκινήσει;')) return;
+    try {
+      await request({ action: 'stop', id: row.id });
+      update((i) => i + 1);
+    } catch (e) {
+      fail((e as Error).message);
+    }
+  }
+  return (
+    <div className="out-history">
+      <div className="out-row">
+        <h3>{id ? 'Κατάσταση αποστολής' : 'Πρόσφατες αποστολές'}</h3>
+        <button type="button" className="button button-outline" onClick={() => update((i) => i + 1)}>
+          Ανανέωση
+        </button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {!rows.length && !error && <small>{id ? 'Ενημέρωση…' : 'Δεν υπάρχουν ακόμη αποστολές.'}</small>}
+      {rows.map((r) => (
+        <article key={r.id}>
+          <strong>
+            {channels[r.channel]} · {audiences[r.audience]} · {r.total}
+          </strong>
+          <small>{new Date(r.created_at).toLocaleString('el-GR', { timeZone: 'Europe/Athens' })}</small>
+          <div role="status">
+            Αποδεκτά από πάροχο <b>{r.accepted}</b>
+            {r.pending > 0 && ' · Σε αναμονή ' + r.pending}
+            {r.skipped > 0 && ' · Παραλείφθηκαν ' + r.skipped}
+            {r.failed > 0 && ' · Αποτυχίες ' + r.failed}
+            {r.unknown > 0 && ' · Αβέβαια ' + r.unknown}
+          </div>
+          {r.reason && <small>{r.reason}</small>}
+          {r.pending > 0 && (
+            <button type="button" className="button button-outline" onClick={() => void stop(r)}>
+              Διακοπή ουράς
+            </button>
+          )}
+        </article>
+      ))}
+    </div>
+  );
+}
+function Composer({
+  target,
+  onSent,
+  onBusy,
+}: {
+  target?: Target;
+  onBusy?: (busy: boolean) => void;
+  onSent?: (id: string) => void;
+}) {
+  const missed = target?.source === 'lead';
+  const channel = target?.channel ?? 'email';
+  const [draft, set] = useState<Draft>({
+    channel,
+    audience: target ? 'single' : 'clients',
+    id: target?.id,
+    source: target?.source,
+    address: target?.address,
+    subject: missed ? 'Επικοινωνία με την ILUMA Digital Agency' : '',
+    body: missed ? missedText[channel] : '',
+  });
+  const [preview, review] = useState<Preview>();
+  const [busy, lock] = useState(false);
+  const [approved, confirm] = useState(false);
+  const [error, fail] = useState('');
+  const [sent, done] = useState('');
+  const [sample, index] = useState(0);
+  const text = useRef<HTMLTextAreaElement>(null);
+  const key = useRef('');
+  const sms = draft.channel === 'sms';
+  const update = (patch: Partial<Draft>) => {
+    set((d) => ({ ...d, ...patch }));
+    review(undefined);
+    confirm(false);
+    fail('');
+    index(0);
+    key.current = '';
+  };
+  function insert(marker: string) {
+    const el = text.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    update({ body: el.value.slice(0, start) + marker + el.value.slice(el.selectionEnd) });
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + marker.length, start + marker.length);
+    });
+  }
+  async function inspect() {
+    if (busy) return;
+    lock(true);
+    onBusy?.(true);
+    fail('');
+    try {
+      review(await request({ action: 'preview', draft }));
+      key.current = crypto.randomUUID();
+      index(0);
+      confirm(false);
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      lock(false);
+      onBusy?.(false);
+    }
+  }
+  async function send() {
+    if (!approved || busy || !preview || preview.issue || !key.current) return;
+    lock(true);
+    onBusy?.(true);
+    fail('');
+    try {
+      const result = await request({
+        action: 'send',
+        id: key.current,
+        draft,
+        digest: preview.digest,
+        confirm: true,
+      });
+      done(result.id);
+      onSent?.(result.id);
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      lock(false);
+      onBusy?.(false);
+    }
+  }
+  if (sent)
+    return (
+      <div className="out-compose">
+        <History id={sent} />
+        {!target && (
+          <button
+            className="button button-outline"
+            onClick={() => {
+              done('');
+              update({ body: '', subject: '' });
+            }}
+          >
+            Νέο μήνυμα
+          </button>
+        )}
+      </div>
+    );
+  const example = preview?.sample[sample];
+  return (
+    <div className="out-compose">
+      <fieldset disabled={busy}>
+        {!target && (
+          <>
+            <div className="out-choice">
+              {(['email', 'sms'] as const).map((c) => (
+                <button
+                  type="button"
+                  key={c}
+                  aria-pressed={draft.channel === c}
+                  onClick={() => update({ channel: c })}
+                >
+                  <CitySymbol name={c === 'email' ? 'envelope' : 'chat'} />
+                  {channels[c]}
+                </button>
+              ))}
+            </div>
+            <label>Παραλήπτες</label>
+            <div className="out-choice">
+              {(['clients', 'leads', 'all'] as const).map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  aria-pressed={draft.audience === a}
+                  onClick={() => update({ audience: a })}
+                >
+                  {audiences[a]}
+                </button>
+              ))}
+            </div>
+            <small>
+              Εξαιρούνται διαγραμμένοι, αποκλεισμένοι και άκυρα leads. Κάθε διεύθυνση ή κινητό μετρά μία φορά.
+              Τα leads που έγιναν πελάτες περιλαμβάνονται στους πελάτες.
+            </small>
+          </>
+        )}
+        {target && (
+          <label>
+            {sms ? 'Κινητό' : 'Email παραλήπτη'}
+            <input
+              type={sms ? 'tel' : 'email'}
+              value={draft.address}
+              placeholder={sms ? '+30 69…' : 'name@example.gr'}
+              maxLength={sms ? 60 : 254}
+              onChange={(e) => update({ address: e.target.value })}
+            />
+            <small>Μπορείς να αλλάξεις τον παραλήπτη μόνο για αυτή την αποστολή.</small>
+          </label>
+        )}
+        {!sms && (
+          <label>
+            Θέμα email
+            <input
+              maxLength={160}
+              value={draft.subject}
+              onChange={(e) => update({ subject: e.target.value })}
+              placeholder="Το θέμα του μηνύματος"
+            />
+          </label>
+        )}
+        <label>
+          Μήνυμα
+          <textarea
+            ref={text}
+            value={draft.body}
+            maxLength={sms ? 800 : 4000}
+            rows={sms ? 5 : 7}
+            placeholder="Γεια σας {name}, …"
+            onChange={(e) => update({ body: e.target.value })}
+          />
+        </label>
+        <div className="out-tokens">
+          {['{name}', '{company}', '{phone}', '{email}'].map((m) => (
+            <button type="button" key={m} onClick={() => insert(m)}>
+              {m}
+            </button>
+          ))}
+        </div>
+        {sms ? (
+          <>
+            <small>Αποστολέας ILUMA · Bulker · {draft.body.length}/800 χαρακτήρες</small>
+            <label className="agenda-check">
+              <input
+                type="checkbox"
+                checked={!!draft.compact}
+                onChange={(e) => update({ compact: e.target.checked })}
+              />
+              Κεφαλαία χωρίς τόνους για λιγότερα SMS
+            </label>
+          </>
+        ) : (
+          <small>Πρότυπο ILUMA Digital Agency · Απαντήσεις στο sales@iluma.gr · **έντονα**</small>
+        )}
+        <button
+          type="button"
+          className="button button-outline"
+          onClick={() => void inspect()}
+          disabled={
+            !draft.body.trim() || (!sms && !draft.subject.trim()) || (!!target && !draft.address?.trim())
+          }
+        >
+          {busy ? 'Επεξεργασία…' : 'Προεπισκόπηση'}
+        </button>
+        {preview && (
+          <section className="out-review">
+            <strong>
+              {preview.count} {preview.count === 1 ? 'παραλήπτης' : 'παραλήπτες'}
+              {sms ? ' · ' + preview.parts + ' τμήματα SMS' : ''}
+            </strong>
+            {!target && (
+              <small>
+                Διπλότυπα {preview.duplicates} · Αποκλεισμένα {preview.blocked} · Χωρίς κατάλληλα στοιχεία{' '}
+                {preview.skipped}
+              </small>
+            )}
+            {preview.issue && <p role="alert">{preview.issue}</p>}
+            {example && (
+              <>
+                {preview.sample.length > 1 && (
+                  <label>
+                    Δείγμα παραληπτών
+                    <select value={sample} onChange={(e) => index(Number(e.target.value))}>
+                      {preview.sample.map((p, i) => (
+                        <option value={i} key={i}>
+                          {p.name} · {p.address}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <small>
+                  {example.address}
+                  {sms ? ' · ' + example.parts + ' SMS' : ''}
+                </small>
+                {!sms && <b>{example.subject}</b>}
+                {!sms && sample === 0 ? (
+                  <iframe title="Προεπισκόπηση email" sandbox="" srcDoc={preview.html} />
+                ) : (
+                  <p className="out-bubble">{example.body}</p>
+                )}
+                {!preview.issue && (
+                  <>
+                    <label className="agenda-check">
+                      <input type="checkbox" checked={approved} onChange={(e) => confirm(e.target.checked)} />
+                      {target
+                        ? 'Επιβεβαιώνω τον παραλήπτη και το μήνυμα.'
+                        : 'Έλεγξα το κοινό και έχω άδεια να επικοινωνήσω με τους παραλήπτες.'}
+                    </label>
+                    <button
+                      type="button"
+                      className="button button-green"
+                      disabled={!approved}
+                      onClick={() => void send()}
+                    >
+                      Αποστολή {channels[draft.channel]} · {preview.count}
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </section>
+        )}
+      </fieldset>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+export function DirectMessage({ target, close }: { target: Target; close: () => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <CityEditor title={channels[target.channel] + ' · ' + target.name} busy={busy} dismiss={close} error="">
+      <Composer target={target} onBusy={setBusy} />
+    </CityEditor>
+  );
+}
+export function MessageCenter() {
+  const [batch, track] = useState('');
+  return (
+    <div className="out-workspace">
+      <section className="msg-box">
+        <div className="msg-title">
+          <span>
+            <CitySymbol name="envelope" />
+          </span>
+          <div>
+            <h2>Νέα μαζική αποστολή</h2>
+            <small>Προσωπικό μήνυμα για κάθε παραλήπτη</small>
+          </div>
+        </div>
+        <Composer onSent={track} />
+      </section>
+      <section className="msg-box">
+        <History key={batch} />
+      </section>
+    </div>
+  );
+}

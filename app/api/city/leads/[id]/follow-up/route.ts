@@ -2,6 +2,7 @@ import { after, NextResponse, type NextRequest } from 'next/server';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { saveLeadContact } from '@/lib/city-lead-followup';
+import {finishRemovals} from '@/lib/city-agenda-remove';
 import { syncLeadCalendar } from '@/lib/city-lead-calendar';
 
 export const runtime = 'nodejs';
@@ -29,12 +30,12 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       req.headers.get('x-city-organization-id'),
       'write',
       async (db, org) => {
-        const { scheduled } = await saveLeadContact(db, org, actor, id, key, input);
+        const { scheduled,jobs,command } = await saveLeadContact(db, org, actor, id, key, input);
         const connected =
           scheduled &&
           !!(await db.query('SELECT 1 FROM city_crm.calendar_connection WHERE organization_id=$1', [org]))
             .rowCount;
-        return { org, scheduled, connected };
+        return { org, scheduled, connected,jobs,command };
       },
     );
     if (result.connected)
@@ -45,7 +46,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
           console.warn('CITY_CONTACT_CALENDAR_RETRY');
         }
       });
-    return json({ scheduled: result.scheduled, connected: result.connected });
+    const pending=!await finishRemovals(actor,result.org,result.jobs);
+    return json({ scheduled: result.scheduled, connected: result.connected,command:result.command,pending });
   } catch (error) {
     if (error instanceof CityAccessError) return json({ error: error.message }, error.status);
     if (error instanceof SyntaxError) return json({}, 400);

@@ -10,7 +10,7 @@ function encryptionKey(): Buffer {
     throw new Error('CITY_SETTINGS_KEY_MISSING');
   return Buffer.from(raw,'hex');
 }
-type IntegrationProvider = 'mydata' | 'gateway_staging' | 'gemi' | 'bulker' | 'calendar' | 'push';
+type IntegrationProvider = 'mydata' | 'gateway_staging' | 'gemi' | 'bulker' | 'calendar' | 'push' | 'message';
 
 function associatedData(organizationId: string, provider: IntegrationProvider): Buffer {
   if (!/^[0-9a-f]{8}-[0-9a-f-]{27,36}$/i.test(organizationId))
@@ -27,7 +27,7 @@ export function encryptIntegrationCredentials(organizationId:string, provider:In
   return ['v1',iv.toString('base64url'),tag.toString('base64url'),encrypted.toString('base64url')].join('.');
 }
 export function decryptIntegrationCredentials(organizationId:string, provider:IntegrationProvider, encrypted:string):Record<string,unknown> {
-  if (typeof encrypted!=='string' || encrypted.length>8192) throw new Error('INVALID_CIPHER');
+  if (typeof encrypted!=='string' || encrypted.length>(provider==='message'?48000:8192)) throw new Error('INVALID_CIPHER');
   const sections=encrypted.split('.');
   if (sections.length!==4 || sections[0]!=='v1' ||
       !/^[A-Za-z0-9_-]+$/.test(sections[1]) ||
