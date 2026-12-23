@@ -1,3 +1,6 @@
+export const gsmLimit = 160;
+const unicodeLimit = 70;
+export const smsBodyLimit = 800; // validation of the whole message, not a segment limit
 export function encoding(text: string) {
   const extended = '\f€^{}\\[]~|';
   const alphabet =
@@ -7,7 +10,8 @@ export function encoding(text: string) {
   const length = widths.reduce<number>((s, n) => s + n, 0);
   let parts = length ? 1 : 0,
     used = 0;
-  if (length > (unicode ? 70 : 160))
+  const limit = unicode ? unicodeLimit : gsmLimit;
+  if (length > limit)
     for (const n of widths) {
       if (used + n > (unicode ? 67 : 153)) {
         parts++;
@@ -15,8 +19,15 @@ export function encoding(text: string) {
       }
       used += n;
     }
-  return { coding: unicode ? '1' : '0', parts, length };
+  return { coding: unicode ? '1' : '0', parts, length, limit };
 }
+export function smsMeter(text: string) {
+  const { coding, length, limit, parts } = encoding(text);
+  const alphabet = coding === '0' ? 'GSM-7' : 'Unicode';
+  return alphabet + ' · ' + length + ' / ' + limit + ' για 1 SMS' +
+    (parts > 1 ? ' · ' + parts + ' SMS συνολικά' : '');
+}
+
 export function mobile(raw: string) {
   const value = raw.trim().replace(/[ ().-]/g, '');
   if (/^69\d{8}$/.test(value)) return '30' + value;
@@ -31,12 +42,16 @@ export const smsSender = 'ILUMA';
 
 const greekLetters = new Map(Array.from('ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ', (c, i) => [c, 'ABEZHIKMNOPTYX'[i]] as const));
 export function compactGreek(text: string) {
-  return text.replace(/[Α-ωΆΈΉΊΌΎΏάέήίόύώϊϋΐΰ]+/gu, (word) =>
-    Array.from(
-      word.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase(),
-      (c) => greekLetters.get(c) ?? c,
-    ).join(''),
-  );
+  // Preserve case-sensitive links, including Greek paths and campaign values.
+  return text.normalize('NFC').replace(/(?:https?:\/\/|(?:www\.)?iluma\.gr\/)[^\s<>"']+|[Α-ωΆΈΉΊΌΎΏάέήίόύώϊϋΐΰ]+|[\u00a0\u202f«»“”‘’–—]/giu, (word) => {
+    if (word.includes('/')) return word;
+    if (/^[\u00a0\u202f]$/.test(word)) return ' ';
+    if (/^[«»“”]$/.test(word)) return '"';
+    if (/^[‘’]$/.test(word)) return "'";
+    if (/^[–—]$/.test(word)) return '-';
+    return Array.from(word.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase(),
+      (c) => greekLetters.get(c) ?? c).join('');
+  });
 }
 
 export type SmsFields = {
@@ -59,17 +74,18 @@ export function smsMessage(body: string, short: string, original: string, includ
     return value || token;
   });
   let message = expanded.normalize('NFC').replace(/\r\n?/g, '\n').trim();
-  for (const token of ['{link}', original, short]) if (token) message = message.replaceAll(token, '');
+  const smsLink = short.replace(/^https:\/\/([^/]+\/(?:offer|p)\/)/, '$1');
+  for (const token of ['{link}', original, short, smsLink]) if (token) message = message.replaceAll(token, '');
   message = caps ? compactGreek(message.trim()) : message.trim();
   const invalid = /(?:https?:\/\/|www\.|\b[a-z0-9.-]+\.[a-z]{2,}\b)/i.test(message);
-  const suffix = includeLink && short ? (message ? '\n' : '') + short : '';
+  const suffix = includeLink && short ? (message ? '\n' : '') + smsLink : '';
   const text = message + suffix;
   const info = encoding(text);
   const simpler = info.parts > 1 && info.coding === '1' ? compactGreek(message) : message;
   const alternative = encoding(simpler + suffix);
   const problem = issue || (/[{}]/.test(message)?'Έλεγξε τις αγκύλες των μεταβλητών.':
-    Math.max(expanded.trim().length,body.trim().length) > 800
-      ? 'Το κείμενο ξεπερνά το όριο των 800 χαρακτήρων.'
+    text.length > smsBodyLimit
+      ? 'Το πλήρες μήνυμα ξεπερνά το όριο των ' + smsBodyLimit + ' χαρακτήρων.'
       : invalid
         ? 'Χρησιμοποίησε μόνο τον σύνδεσμο αυτής της εγγραφής.'
         : !message
@@ -81,7 +97,6 @@ export function smsMessage(body: string, short: string, original: string, includ
     text,
     problem,
     ...info,
-    limit: info.parts <= 1 ? (info.coding === '1' ? 70 : 160) : info.parts * (info.coding === '1' ? 67 : 153),
     suggestion: alternative.parts < info.parts ? { body: simpler, parts: alternative.parts } : null,
   };
 }

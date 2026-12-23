@@ -1,10 +1,11 @@
 import 'server-only';
+import { publicDestination } from './city-public-sms';
 import { createHash, createHmac } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { linkUrl, paymentPortalConfig, readPublicRequest, verifyPaymentLink } from './city-payment-links';
 import type {SmsFields} from './city-bulker';
 import {statementMoney} from './city-client-statement';
-import { activeOfferLink } from './city-proposals';
+import { activeOfferLink, proposalId } from './city-proposals';
 
 type Config = NonNullable<ReturnType<typeof paymentPortalConfig>>;
 type Kind = 'sms-offer' | 'sms-payment';
@@ -21,7 +22,9 @@ export function compact(c: Config, url: string) {
     .digest()
     .subarray(0, 16)
     .toString('base64url');
-  return { code, url: c.origin.origin + '/s/' + code, detail: fingerprint(code) };
+  const path = url.startsWith(c.origin.origin + '/offers/') ? '/offer/'
+    : url.startsWith(c.origin.origin + '/pay/') ? '/p/' : '/s/';
+  return { code, url: c.origin.origin + path + code, detail: fingerprint(code) };
 }
 
 async function currentPayment(db: PoolClient, c: Config, id: string, nonce: string) {
@@ -57,7 +60,43 @@ export async function validateSmsLink(db: PoolClient, org: string, kind: Kind, i
   return {...compact(c, original),fields};
 }
 
-export async function resolveSmsLink(db: PoolClient, c: Config, code: string) {
+// Also shorten an active CRM link pasted into a direct or bulk message.
+// Persist only a fingerprint and a reference. Re-check the original on every visit.
+export async function shortenFinancialLinks(db: PoolClient, c: Config, text: string, links: Map<string, string>) {
+  const pattern = /(?<![\w@./?=&%-])(?:https?:\/\/)?[\w.-]+(?::\d+)?\/(offers|pay)\/([a-zA-Z0-9._-]+)(?=$|[\s,;!?)>])/g;
+  let result = '', offset = 0;
+  for (const match of text.matchAll(pattern)) {
+    const raw = match[0].replace(/\.+$/, '');
+    const original = raw.startsWith('http') ? raw : 'https://' + raw;
+    if (!original.startsWith(c.origin.origin + '/')) continue;
+    const token = match[2].replace(/\.+$/, '');
+    const offer = match[1] === 'offers';
+    const id = offer ? proposalId(token, c) : verifyPaymentLink(token, c);
+    if (!id) continue;
+    const link = compact(c, original);
+    if (!links.has(link.detail)) {
+      if (offer) {
+        if (await activeOfferLink(db, id, c) !== original) continue;
+      } else {
+        const payment = await readPublicRequest(db, c.org, id);
+        if (!payment || BigInt(payment.paidCents) >= BigInt(payment.snapshot.amountCents) ||
+            linkUrl(id, c.org) !== original) continue;
+      }
+      links.set(link.detail, match[1] + ':' + id);
+    }
+    result += text.slice(offset, match.index) + link.url.replace(/^https:\/\//, '');
+    offset = match.index + raw.length;
+  }
+  return result + text.slice(offset);
+}
+
+export async function resolveSmsLink(db: PoolClient, c: Config, code: string, kind?: Kind) {
+  if (/^[A-Za-z0-9]{6}$/.test(code)) {
+    const row = (await db.query(
+      'SELECT url FROM city_crm.message_links WHERE organization_id=$1 AND token=$2 AND expires>now()', [c.org,code],
+    )).rows[0];
+    return row ? publicDestination(row.url) : null;
+  }
   const {
     rows: [event],
   } = await db.query<{ kind: Kind; target: string }>(
@@ -68,11 +107,22 @@ export async function resolveSmsLink(db: PoolClient, c: Config, code: string) {
     [c.org, fingerprint(code)],
   );
   if (!event) {
-    const row=(await db.query('SELECT url FROM city_crm.message_links WHERE organization_id=$1 AND token=$2 AND expires>now()',[c.org,code])).rows[0];
+    const row=(await db.query('SELECT url FROM city_crm.message_links WHERE organization_id=$1 AND token=$2 AND expires>now()',[c.org,kind ? fingerprint(code) : code])).rows[0];
+    if (kind) {
+      const offer = kind === 'sms-offer';
+      const [type, id] = String(row?.url ?? '').split(':');
+      if (type !== (offer ? 'offers' : 'pay') || !id) return null;
+      const original = offer ? await activeOfferLink(db, id, c) : linkUrl(id, c.org);
+      if (!original || compact(c, original).code !== code) return null;
+      if (offer) return original;
+      const payment = await readPublicRequest(db, c.org, id);
+      return payment && BigInt(payment.paidCents) < BigInt(payment.snapshot.amountCents) ? original : null;
+    }
     if (!row || compact(c,row.url).code!==code) return null;
     const url=new URL(row.url);
     return url.protocol==='https:' && ['iluma.gr','www.iluma.gr'].includes(url.host) && !url.username&&!url.password?url.href:null;
   }
+  if (kind && kind !== event.kind) return null;
   if (event.kind === 'sms-offer') {
     const url = await activeOfferLink(db, event.target, c);
     return url && compact(c, url).code === code ? url : null;

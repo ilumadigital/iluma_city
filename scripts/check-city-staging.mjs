@@ -175,7 +175,7 @@ async function smsPreview(kind,id,link){
   const result=await (await call('/api/city/office',{body:{action:'status',kind,id,link}})).json();
   assert.equal(result.enabled,false);
   assert.equal(new URL(result.short).origin,origin);
-  assert.match(new URL(result.short).pathname,/^\/s\/[\w-]{22}$/);
+  assert.match(new URL(result.short).pathname,kind==='offer'?/^\/offer\/[\w-]{22}$/:/^\/p\/[\w-]{22}$/);
   assert.ok(result.short.length<link.length);
   assert.equal((await fetch(result.short,{redirect:'manual'})).status,404);
 }

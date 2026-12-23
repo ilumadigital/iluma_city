@@ -4,7 +4,7 @@ import { useLiveVersion } from './city-live';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { validMailbox } from '@/lib/city-financial-fields';
-import { mobile, smsMessage, smsSender, type SmsFields } from '@/lib/city-bulker';
+import { mobile, smsMessage, smsSender, smsMeter, gsmLimit, type SmsFields } from '@/lib/city-bulker';
 import { statementMoney } from '@/lib/city-client-statement';
 import { stages } from '@/lib/city-work-fields';
 import { defaultMail, mailFor, mailPreviewHtml } from '@/lib/city-offer-options';
@@ -333,7 +333,7 @@ function SmsEditor({ id, link, phone, title, kind, close }: SmsProps & { close: 
   const [to, setTo] = useState(defaultNumber);
   const [body, setBody] = useState(kind === 'offer' ? 'Δείτε την προσφορά σας' : 'Πληρωμή μέσω ILUMA');
   const [include, addLink] = useState(true);
-  const [caps, setCaps] = useState(false);
+  const [caps, setCaps] = useState(true);
   const editor=useRef<HTMLTextAreaElement>(null);
   function insertToken(token:string) {
     const field=editor.current;
@@ -499,7 +499,7 @@ function SmsEditor({ id, link, phone, title, kind, close }: SmsProps & { close: 
                   <label>
                     Μήνυμα
                     <textarea
-                      ref={editor} rows={3} maxLength={800}
+                      ref={editor} rows={3} maxLength={4000}
                       value={body} onChange={(e) => setBody(e.target.value)}
                     />
                   </label>
@@ -533,32 +533,14 @@ function SmsEditor({ id, link, phone, title, kind, close }: SmsProps & { close: 
                 </div>
                 <div className="msg-bubble">{sms.text}</div>
                 <small>
-                  {sms.coding === '0' ? 'GSM-7' : 'Unicode'} · {sms.length} / {sms.limit}
+                  {smsMeter(sms.text)}
                 </small>
                 {sms.parts > 1 && <small>Το μήνυμα θα σταλεί ολόκληρο σε {sms.parts} SMS.</small>}
-                {!step && sms.suggestion && !sms.problem && (
-                  <button
-                    type="button"
-                    className="msg-suggest"
-                    onClick={() => {
-                      setCaps(true);
-                    }}
-                  >
-                    Μετατροπή σε κεφαλαία για {sms.suggestion.parts} SMS
-                  </button>
-                )}
               </div>
-              {!step && caps && (
-                <button
-                  type="button"
-                  className="msg-suggest"
-                  onClick={() => {
-                    setCaps(false);
-                  }}
-                >
-                  Επαναφορά αρχικού κειμένου
-                </button>
-              )}
+              {!step && <label className="agenda-check">
+                <input type="checkbox" checked={caps} onChange={e => setCaps(e.target.checked)}/>
+                Κεφαλαία χωρίς τόνους · έως {gsmLimit} θέσεις GSM-7 σε 1 SMS
+              </label>}
               {(sms.problem || !short) && (
                 <small role="alert">{sms.problem || 'Ο σύνδεσμος δεν είναι ενεργός.'}</small>
               )}

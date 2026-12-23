@@ -5,7 +5,7 @@ import { invitationFields, invitationServices, invitationUrl, type InvitationTra
 import { EntryDialog } from './city-entry-dialog';
 import '@/app/lead-invitation.css';
 
-export function LeadInvitation() {
+export function LeadInvitation({ canShorten }: { canShorten: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -15,23 +15,46 @@ export function LeadInvitation() {
         </svg>
         Πρόσκληση Lead
       </button>
-      {open && <InvitationDrawer close={() => setOpen(false)} />}
+      {open && <InvitationDrawer canShorten={canShorten} close={() => setOpen(false)} />}
     </>
   );
 }
 
-function InvitationDrawer({ close }: { close: () => void }) {
+function InvitationDrawer({ close, canShorten }: { close: () => void; canShorten: boolean }) {
   const [services, setServices] = useState<string[]>([]);
   const [tracking, setTracking] = useState<InvitationTracking>({ utm_campaign: 'iluma_leads' });
   const [notice, setNotice] = useState('');
   const preview = useRef<HTMLTextAreaElement>(null);
   const url = invitationUrl(services, tracking);
 
+  const [short, setShort] = useState('');
+  const [busy, setBusy] = useState(false);
+  const displayed = short || url;
+
+  async function shorten() {
+    if (!url || busy) return;
+    if (short) { setShort(''); setNotice(''); return; }
+    setBusy(true);
+    try {
+      const response = await fetch('/api/city/messages', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'shorten-invitation', url }),
+      });
+      const result = await response.json();
+      if (preview.current?.value !== url) return;
+      if (!response.ok || !result.url) throw new Error();
+      setShort(result.url);
+      setNotice('Ο σύντομος σύνδεσμος ισχύει για 90 ημέρες.');
+    } catch {
+      setNotice('Δεν έγινε συντόμευση. Μπορείς να αντιγράψεις το πλήρες link.');
+    } finally { setBusy(false); }
+  }
+
   async function copy() {
     if (!url) return;
     try {
-      await navigator.clipboard.writeText(url);
-      if (preview.current?.value === url) setNotice('Ο σύνδεσμος αντιγράφηκε.');
+      await navigator.clipboard.writeText(displayed);
+      if (preview.current?.value === displayed) setNotice('Ο σύνδεσμος αντιγράφηκε.');
     } catch {
       preview.current?.focus();
       preview.current?.select();
@@ -41,7 +64,7 @@ function InvitationDrawer({ close }: { close: () => void }) {
 
   return (
     <EntryDialog title="Πρόσκληση Lead" busy={false} close={close}>
-      <form className="lead-invitation" autoComplete="off" onChange={() => setNotice('')}
+      <form className="lead-invitation" autoComplete="off" onChange={() => { setNotice(''); setShort(''); }}
         onSubmit={event => { event.preventDefault(); void copy(); }}>
         <section>
           <h3>Επιλέξτε υπηρεσίες <span>{services.length}</span></h3>
@@ -87,14 +110,17 @@ function InvitationDrawer({ close }: { close: () => void }) {
         <div className="invite-result">
           <label>
             Σύνδεσμος πρόσκλησης
-            <textarea rows={3} ref={preview} readOnly value={url} dir="ltr" onFocus={e => e.target.select()}
+            <textarea rows={3} ref={preview} readOnly value={displayed} dir="ltr" onFocus={e => e.target.select()}
               placeholder="Επίλεξε υπηρεσία για να δημιουργηθεί το link προς το iluma.gr/contact/" />
           </label>
           {services.length > 1 && <p>Πριν στείλεις το link, έλεγξε στην προεπισκόπηση ότι εμφανίζονται και οι {services.length} επιλογές.</p>}
           <div className="entry-actions">
             <span role="status">{notice}</span>
-            {url && <a className="button button-outline" href={url} target="_blank" rel="noopener noreferrer">Προεπισκόπηση ↗</a>}
-            <button type="submit" className="button button-green" disabled={!url}>Αντιγραφή συνδέσμου</button>
+            {canShorten && url && <button type="button" className="button button-outline" disabled={busy} onClick={shorten}>
+              {busy ? 'Συντόμευση…' : short ? 'Πλήρες link' : 'Σύντομο link'}
+            </button>}
+            {url && <a className="button button-outline" href={displayed} target="_blank" rel="noopener noreferrer">Προεπισκόπηση ↗</a>}
+            <button type="submit" className="button button-green" disabled={!url || busy}>Αντιγραφή συνδέσμου</button>
           </div>
         </div>
       </form>

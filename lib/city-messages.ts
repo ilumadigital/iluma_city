@@ -10,8 +10,9 @@ import {
 } from './city-settings-crypto';
 import { financialDeliveryConfig, sendFinancialEmail } from './city-financial-mail';
 import { renderBrandedFinancialEmail } from './city-financial-email-template';
-import { encoding, bulker, parseBulker } from './city-bulker';
-import { compact } from './city-sms-links';
+import { encoding, smsBodyLimit, bulker, parseBulker } from './city-bulker';
+import { shortenFinancialLinks } from './city-sms-links';
+import { shortenPublicLinks, saveMessageLinks } from './city-public-sms';
 import { paymentPortalConfig } from './city-payment-links';
 import {
   type Channel,
@@ -49,7 +50,7 @@ function readDraft(raw: Draft) {
     typeof raw.body !== 'string' ||
     !raw.body.trim() ||
     raw.body.includes('\0') ||
-    raw.body.length > (raw.channel === 'sms' ? 800 : 4000)
+    raw.body.length > 4000
   )
     fail('Έλεγξε το κείμενο.');
   if (
@@ -168,24 +169,15 @@ export async function planMessages(db: PoolClient, org: string, raw: Draft) {
     }
     const value = personalized(draft, p);
     if (config?.org === org) {
-      value.body = value.body.replace(/https:\/\/(?:www\.)?iluma\.gr\/[^\s<>"']+/gi, (raw) => {
-        const url = raw.replace(/[),.!;]+$/, '');
-        try {
-          const link = compact(config, new URL(url).href);
-          if (link.url.length >= url.length) return raw;
-          links.set(link.code, new URL(url).href);
-          return link.url + raw.slice(url.length);
-        } catch {
-          return raw;
-        }
-      });
+      value.body = await shortenFinancialLinks(db, config, value.body, links);
+      value.body = await shortenPublicLinks(db, config, value.body, links);
       value.parts = encoding(value.body).parts;
     }
     if (!value.body || (channel === 'email' && !value.subject)) {
       skipped++;
       continue;
     }
-    if (value.body.length > (channel === 'sms' ? 800 : 4000) || value.subject.length > 200)
+    if (value.body.length > (channel === 'sms' ? smsBodyLimit : 4000) || value.subject.length > 200)
       fail('Το εξατομικευμένο κείμενο υπερβαίνει το όριο. Μείωσέ το και δοκίμασε ξανά.');
     parts += value.parts;
     recipients.set(to, {
@@ -253,12 +245,7 @@ export async function queueMessages(
     'INSERT INTO city_crm.message_batches(organization_id,id,channel,audience,digest) VALUES ($1,$2,$3,$4,$5)',
     [org, key, raw.channel, raw.audience, digest],
   );
-  for (const [code, url] of links)
-    await db.query(
-      `INSERT INTO city_crm.message_links(organization_id,token,url,expires)
- VALUES($1,$2,$3,now()+interval '90 days') ON CONFLICT(organization_id,token) DO UPDATE SET expires=excluded.expires`,
-      [org, code, url],
-    );
+  await saveMessageLinks(db, org, links);
   for (let i = 0; i < list.length; i += 250) {
     const values = list.slice(i, i + 250).map(({ source, target, address, subject, body, original }) => ({
       source,

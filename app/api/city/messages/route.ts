@@ -1,4 +1,6 @@
 import { after, NextResponse, type NextRequest } from 'next/server';
+import { planPublicLink, saveMessageLinks, publicDestination } from '@/lib/city-public-sms';
+import { paymentPortalConfig } from '@/lib/city-payment-links';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { withCityTenant, CityAccessError } from '@/lib/city-tenant';
 import { financialId, FinancialInputError } from '@/lib/city-financial-fields';
@@ -38,6 +40,19 @@ async function handle(req: NextRequest) {
     const raw = await req.text();
     if (Buffer.byteLength(raw) > 24000) return json({}, 413);
     const input = JSON.parse(raw);
+    if (input?.action === 'shorten-invitation') {
+      const url = typeof input.url === 'string' && input.url.length <= 8000 && publicDestination(input.url);
+      if (!url || !url.startsWith('https://iluma.gr/contact/?') || !new URL(url).searchParams.get('service'))
+        return json({ error: 'Χρειάζεται έγκυρος σύνδεσμος πρόσκλησης.' }, 400);
+      return json(await run(async (db, org) => {
+        const config = paymentPortalConfig();
+        if (!config || config.org !== org) throw new CityAccessError(409, 'Δεν έχει ρυθμιστεί η συντόμευση συνδέσμων.');
+        const links = new Map<string, string>();
+        const short = await planPublicLink(db, config, url, links);
+        await saveMessageLinks(db, org, links);
+        return { url: short.url };
+      }));
+    }
     if (input?.action === 'preview')
       return json(await run(async (db, org) => (await planMessages(db, org, input.draft)).preview));
     const key = financialId(input?.id);

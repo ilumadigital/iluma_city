@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CityEditor } from './city-editor';
 import { CitySymbol } from './city-symbol';
+import { compactGreek, gsmLimit, smsMeter } from '@/lib/city-bulker';
 import {
   type Channel,
   type Draft,
@@ -107,6 +108,7 @@ function Composer({
   const [draft, set] = useState<Draft>({
     channel,
     audience: target ? 'single' : 'clients',
+    compact: true,
     id: target?.id,
     source: target?.source,
     address: target?.address,
@@ -263,7 +265,7 @@ function Composer({
           <textarea
             ref={text}
             value={draft.body}
-            maxLength={sms ? 800 : 4000}
+            maxLength={4000}
             rows={sms ? 5 : 7}
             placeholder="Γεια σας {name}, …"
             onChange={(e) => update({ body: e.target.value })}
@@ -278,7 +280,12 @@ function Composer({
         </div>
         {sms ? (
           <>
-            <small>Αποστολέας ILUMA · Bulker · {draft.body.length}/800 χαρακτήρες</small>
+            <small>Αποστολέας ILUMA · Bulker · Έως {gsmLimit} θέσεις GSM-7 σε 1 SMS</small>
+            {!preview && <small aria-live="polite">
+              {/[{}]|https?:|iluma\.gr\//i.test(draft.body)
+                ? 'Η προεπισκόπηση υπολογίζει το τελικό μήκος με τα στοιχεία κάθε παραλήπτη και τα σύντομα link.'
+                : smsMeter(draft.compact ? compactGreek(draft.body.trim()) : draft.body.trim())}
+            </small>}
             <label className="agenda-check">
               <input
                 type="checkbox"
@@ -305,7 +312,7 @@ function Composer({
           <section className="out-review">
             <strong>
               {preview.count} {preview.count === 1 ? 'παραλήπτης' : 'παραλήπτες'}
-              {sms ? ' · ' + preview.parts + ' τμήματα SMS' : ''}
+              {sms ? ' · ' + preview.parts + ' SMS συνολικά' : ''}
             </strong>
             {!target && (
               <small>
@@ -336,7 +343,10 @@ function Composer({
                 {!sms ? (
                   <iframe title="Προεπισκόπηση email" sandbox="" srcDoc={preview.html?.[sample]} />
                 ) : (
-                  <p className="out-bubble">{example.body}</p>
+                  <>
+                    <p className="out-bubble">{example.body}</p>
+                    <small>{smsMeter(example.body)}</small>
+                  </>
                 )}
                 {!preview.issue && (
                   <>
