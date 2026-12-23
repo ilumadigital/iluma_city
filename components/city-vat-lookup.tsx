@@ -212,11 +212,12 @@ function ManualCreate({reply,onSaved}:{reply:Reply;onSaved:(client:ClientMatch)=
  </form>:<button className="button button-outline" type="button" onClick={()=>setOpen(true)}>Χειροκίνητη καταχώριση</button>;
 }
 // null = incomplete or rejected. undefined = no optional VAT supplied.
-export function AutomaticVat({required=false,disabled,change,onExisting}:{
+export function AutomaticVat({required=false,disabled,change,onExisting,initialVat=''}:{
+ initialVat?:string;
  onExisting?:(match:ExistingMatch|null)=>void;
  required?:boolean;disabled:boolean;change:(approval:Approval|null|undefined,details?:VatLookupResult)=>void
 }){
- const [vat,setVat]=useState(''),[country,setCountry]=useState('EL'),[provider,pick]=useState<'gemi'|'vies'>('gemi');
+ const [vat,setVat]=useState(initialVat),[country,setCountry]=useState('EL'),[provider,pick]=useState<'gemi'|'vies'>('gemi');
  const [reply,show]=useState<Reply>(),[message,notify]=useState(''),[attempt,retry]=useState(0);
  const [manual,setManual]=useState(false);
  const callback=useRef(change);

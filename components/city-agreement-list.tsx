@@ -106,6 +106,7 @@ export function AgreementFilters({
 
 export function AgreementHeading({
   agreement: a,
+  progress,
   amount,
   date,
   client,
@@ -113,6 +114,7 @@ export function AgreementHeading({
   edit,
 }: {
   agreement: FinancialAgreement;
+  progress?:{paid:string;balance:string};
   amount: string;
   date: string;
   client: boolean;
@@ -154,6 +156,10 @@ export function AgreementHeading({
           </span>
         </div>
       </div>
+      {progress&&<div className="agreement-received">
+        <div><span>Εισπράξεις</span><strong>{progress.paid}</strong></div>
+        <div><span>Υπόλοιπο</span><strong>{progress.balance}</strong></div>
+      </div>}
       {!a.archived && (draft || a.settlement) && (
         <div className="agreement-reason">
           <div>
@@ -185,20 +191,6 @@ export function AgreementHeading({
         <p className="agreement-request">Αίτημα διακανονισμού · {a.settlement}</p>
       )}
       <div className="agreement-links">
-        {!client && (
-          <Link
-            href={
-              '/clients/' +
-              a.client_id +
-              '?view=projects' +
-              (a.archived ? '&agreements=archive' : '') +
-              '#agreement-' +
-              a.id
-            }
-          >
-            Διαχείριση στην καρτέλα
-          </Link>
-        )}
         {a.source_offer && (
           <Link href={'/proposals#offer-' + a.source_offer}>
             <CitySymbol name="receipt-text" />

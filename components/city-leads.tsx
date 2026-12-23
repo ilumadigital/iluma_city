@@ -2,14 +2,17 @@
 import {LeadNotes,LeadNoteEditor,type LeadHistory} from './city-lead-notes';
 import {CityEditor} from './city-editor';
 
+import {LeadHeader,useLeadAgenda} from './city-lead-next';
+import {noteVat} from '@/lib/city-lead-next';
 import {LeadCsv} from './city-lead-csv';
 import Link from 'next/link';
-import {DeleteLead,LeadActionForm,LeadTimer,type LeadAction} from './city-lead-actions';
+import {DeleteLead,LeadActionForm,type LeadAction} from './city-lead-actions';
 import {leadNames as names} from '@/lib/city-live-fields';
 import {useCityLive} from './city-live';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
 type Lead = LeadHistory & {
+  call_started_at:string|null;has_meeting:boolean;
   last_contact:string|null;
   id: string; company_name: string; city: string | null;
   phone: string | null; source: string | null;
@@ -18,7 +21,7 @@ type Lead = LeadHistory & {
   client_id?:string|null;
   website_details?: Record<string,unknown> | null;
 };
-type Payload = { now:number; total:number;to_call:number;retry:number;booked:number; organization_id: string; more:boolean;leads: Lead[] };
+type Payload = { canReadCalendar:boolean;now:number; total:number;to_call:number;retry:number;booked:number; organization_id: string; more:boolean;leads: Lead[] };
 type FormState = { company_name: string; city: string; phone: string; source: string; note: string };
 const initial: FormState = { company_name: '', city: '', phone: '', source: 'manual', note: '' };
 const websiteLabels = {
@@ -46,6 +49,7 @@ export function CityLeads() {
   const request=useRef(0);
   useEffect(()=>{const find=new URLSearchParams(location.search).get('find');if(find){select('');filter(find)}},[]);
   const [items, setItems] = useState<Lead[]>([]);
+  const {agenda,offline}=useLeadAgenda(items,!!counts?.canReadCalendar);
   const [form, setForm] = useState<FormState>(initial);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -81,7 +85,7 @@ export function CityLeads() {
 
   useEffect(() => { const timer=setTimeout(()=>void load(),220);return ()=>clearTimeout(timer); }, [load]);
 
-  useCityLive("leads day",load);
+  useCityLive("leads day work settings",load);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!form.company_name.trim() || saving) return;
@@ -171,9 +175,14 @@ export function CityLeads() {
         {loading ? <p>Φόρτωση…</p> : <div className="scroll-x" style={{marginTop:18}}>
           <table className="lead-grid"><thead><tr><th>Επιχείρηση</th><th>Πόλη</th><th>Τηλέφωνο</th><th>Πηγή</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
           <tbody>{items.length ? items.map(lead => <tr key={lead.id}>
-            <td data-label="Επιχείρηση"><b>{lead.company_name}</b><small>{new Date(lead.created_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</small> {lead.last_contact&&<small>Τελευταία επικοινωνία · {new Date(lead.last_contact).toLocaleString('el-GR',{timeZone:'Europe/Athens'})}</small>}
-            {!lead.client_id&&(lead.status==='to_call'||lead.status==='retry')&&
-              <LeadTimer created={lead.timer_started_at||lead.created_at} offset={skew.current}/>}
+            <td data-label="Επιχείρηση">
+            <LeadHeader lead={lead} offset={skew.current} events={lead.has_meeting?agenda[lead.id]:undefined} offline={offline}
+              pending={!!counts?.canReadCalendar&&lead.has_meeting&&lead.status!=='lost'&&!offline&&!agenda[lead.id]}
+              act={({action})=>{
+                if(action==='notes'||action==='schedule')editNote({lead,schedule:action==='schedule'});
+                if(action==='meet'||action==='visit'||action==='convert')
+                  open({lead,action:action==='meet'?'Meet':action==='visit'?'Ραντεβού':'Μετατροπή σε πελάτη'});
+              }}/>
             {lead.website_details&&<WebsiteLeadDetails details={lead.website_details}/>}
             <LeadNotes lead={lead} edit={()=>editNote({lead,schedule:false})}/></td><td data-label="Πόλη">{lead.city||'—'}</td><td data-label="Τηλέφωνο">{lead.phone?<a href={'tel:'+lead.phone}>{lead.phone}</a>:'—'}</td>
             <td data-label="Πηγή">{lead.source||'—'}</td><td data-label="Κατάσταση">
@@ -201,6 +210,7 @@ export function CityLeads() {
       complete={msg=>{editNote(undefined);setSaved(msg);void load()}}/>}
     {deleting&&<DeleteLead lead={deleting} close={()=>confirmDelete(undefined)}
       complete={msg=>{confirmDelete(undefined);setSaved(msg);void load()}}/>}
-    {modal&&<LeadActionForm {...modal} close={()=>open(undefined)} complete={msg=>{open(undefined);setSaved(msg);void load()}}/>}
+    {modal&&<LeadActionForm {...modal} initialVat={modal.action==='Μετατροπή σε πελάτη'?noteVat(modal.lead.notes):undefined}
+      close={()=>{open(undefined);if(modal.action!=='Μετατροπή σε πελάτη')void load()}} complete={msg=>{open(undefined);setSaved(msg);void load()}}/>}
   </>;
 }
