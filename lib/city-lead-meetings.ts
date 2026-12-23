@@ -7,7 +7,7 @@ import type { LeadMeeting } from './city-lead-next';
 
 type Saved = { id: string; lead_id: string; original: string; due: string; notes: string; stage: string };
 type Connection = { encrypted: string; revision: string };
-type Google = {
+export type Google = {
   id?: string;
   status?: string;
   start?: { dateTime?: string; date?: string };
@@ -74,10 +74,10 @@ export function googleMeeting(event: Google, id: string): Update | null {
 
 type Entry = { until: number; value: Promise<Update | null | undefined> };
 const cache = new Map<string, Entry>();
-const fields =
+export const fields =
   'id,status,start,end,htmlLink,location,hangoutLink,conferenceData(entryPoints(entryPointType,uri))';
 
-export async function loadMeetings({ org, rows, connection }: Awaited<ReturnType<typeof savedMeetings>>) {
+export async function loadMeetings({ org, rows, connection }: Awaited<ReturnType<typeof savedMeetings>>, fresh=false) {
   const result: Record<string, LeadMeeting[]> = {};
   let access: ReturnType<typeof calendarAccess> | undefined;
   const deadline = Date.now() + 9000;
@@ -104,7 +104,7 @@ export async function loadMeetings({ org, rows, connection }: Awaited<ReturnType
   function lookup(id: string) {
     const key = [org, connection?.revision, id].join(':');
     const hit = cache.get(key);
-    if (hit && hit.until > Date.now()) return hit.value;
+    if (!fresh && hit && hit.until > Date.now()) return hit.value;
     const entry: Entry = { until: Date.now() + 90000, value: get(id).catch(() => undefined) };
     cache.set(key, entry);
     if (cache.size > 1024) cache.delete(cache.keys().next().value!);

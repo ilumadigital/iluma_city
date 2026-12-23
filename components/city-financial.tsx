@@ -260,7 +260,9 @@ export function CityFinancial({client}:{client?:Customer}) {
         setNotice('Το δοκιμαστικό email υποβλήθηκε προς αποστολή στο '+result.recipient+'.');
         return true;
       }
-      setNotice(action.action==='save'&&action.intent==='finalize'&&action.historical?
+      setNotice(Array.isArray(action.invoiceMarks)?
+        'Αποθηκεύτηκαν η συμφωνία και οι καταθέσεις χωρίς email. Αντιστοιχίσεις myDATA · '+action.invoiceMarks.filter(Boolean).length:
+        action.action==='save'&&action.intent==='finalize'&&action.historical?
         'Η παλιά συμφωνία εξοφλήθηκε. Οι καταθέσεις καταχωρίστηκαν χωρίς αποστολή email.':
         result.result?.depositPaymentId?'Η συμφωνία και η παλιά κατάθεση καταχωρίστηκαν χωρίς αποστολή email.':
         result.result?.oldDeposit?'Η παλιά κατάθεση καταχωρίστηκε χωρίς αποστολή email.':

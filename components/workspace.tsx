@@ -21,6 +21,7 @@ const CityClientPage = dynamic(() => import('@/components/city-client-page').the
 const CityMydataInvoices = dynamic(() => import('@/components/city-mydata-invoices').then(m => m.CityMydataInvoices), { loading: LoadingPanel });
 const CitySettings = dynamic(() => import('@/components/city-settings').then(m => m.CitySettings), { loading: LoadingPanel });
 const CityVatPage = dynamic(() => import('./city-vat-lookup').then(m => m.CityVatPage), { loading: LoadingPanel });
+const CityCalendar = dynamic(() => import('./city-calendar').then(m => m.CityCalendar), { loading: LoadingPanel });
 const CityWork = dynamic(() => import('./city-work').then(m => m.CityWork), { loading: LoadingPanel });
 
 const liveModules: ModuleSlug[]=['board','ideas','to-do','home','calendar','leads','vat-lookup','proposals','projects','bank-transfers','monthly','renewals','clients','invoices','settings','remaining','year'];
@@ -39,8 +40,8 @@ function WorkspaceContent({active,clientId,clientView}:{active:ModuleSlug;client
    {active==='bank-transfers'&&<Panel title="Έλεγχος τραπεζικών καταθέσεων"><CityBankSubmissions/></Panel>}
    {active==='invoices'&&<CityMydataInvoices/>}
    {active==='settings'&&<CitySettings/>}
-   {['board','ideas','to-do','calendar','home'].includes(active)&&<CityWork key={active} mode={active}/>}
-   {active==='calendar'&&<CityFinanceOverview calendarOnly/>}
+   {['board','ideas','to-do','home'].includes(active)&&<CityWork key={active} mode={active}/>}
+   {active==='calendar'&&<CityCalendar work={<CityWork mode="calendar"/>} finance={<CityFinanceOverview calendarOnly/>}/>}
    {(active==='monthly'||active==='renewals')&&<CitySubscriptions key={active} mode={active}/>}
    {(active==='year'||active==='remaining')&&<CityReport key={active} mode={active}/>}
  </CityFrame>;

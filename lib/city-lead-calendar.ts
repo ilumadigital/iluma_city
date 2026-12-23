@@ -1,5 +1,5 @@
 import 'server-only';
-import { book, cancelContact, contactEvent } from './city-calendar';
+import { book, contactEvent } from './city-calendar';
 import { decryptIntegrationCredentials } from './city-settings-crypto';
 import { withCityTenant } from './city-tenant';
 import { wakeLeadContacts } from './city-lead-followup';
@@ -17,13 +17,13 @@ export async function syncLeadCalendar(actor: string, org: string, lead?: string
           `
   WITH pending AS (
    SELECT id FROM city_crm.lead_followups
-   WHERE organization_id=$1 AND sync_after<=now() AND ($2::uuid IS NULL OR lead_id=$2)
+   WHERE organization_id=$1 AND cancelled_at IS NULL AND sync_after<=now() AND ($2::uuid IS NULL OR lead_id=$2)
    ORDER BY sync_after,id LIMIT 5 FOR UPDATE SKIP LOCKED
   )
   UPDATE city_crm.lead_followups f SET lease=gen_random_uuid(),attempts=attempts+1,sync_after=now()+interval '2 minutes'
   FROM pending p,city_crm.calendar_connection c
   WHERE f.organization_id=$1 AND f.id=p.id AND c.organization_id=f.organization_id
-  RETURNING f.id,f.lease,f.company_name,f.lead_id,f.contact_on::text,f.service,f.cancelled_at,c.encrypted
+  RETURNING f.id,f.lease,f.company_name,f.lead_id,f.contact_on::text,f.service,c.encrypted
  `,
           [org, lead ?? null],
         )
@@ -33,10 +33,9 @@ export async function syncLeadCalendar(actor: string, org: string, lead?: string
     jobs.map(async (job) => {
       const event = contactEvent(org, job);
       const credentials = decryptIntegrationCredentials(org, 'calendar', job.encrypted);
-      let url: string | null = null;
-      if (job.cancelled_at) await cancelContact(event, credentials);
-      else url = (await book(event, credentials)).url;
-      // A cancellation concurrent with insertion still needs a DELETE.
+      const url = (await book(event, credentials)).url;
+      // If the lead changed during creation, Calendar asks the user what to do.
+      // A change of status must never authorize deletion from Google.
       await withCityTenant(actor, org, 'write', (db) =>
         db.query(
           `
@@ -58,7 +57,7 @@ export async function activateLeadContacts(worker: string, org: string, sync: bo
       await db.query(
         `
      SELECT DISTINCT scheduled_by FROM city_crm.lead_followups WHERE organization_id=$1 AND
-       ((wake_at<=now() AND activated_at IS NULL AND cancelled_at IS NULL) OR ($2 AND sync_after<=now()))`,
+       ((wake_at<=now() AND activated_at IS NULL AND cancelled_at IS NULL) OR ($2 AND cancelled_at IS NULL AND sync_after<=now()))`,
         [org, sync],
       )
     ).rows;

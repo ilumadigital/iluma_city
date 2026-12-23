@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { bookingUntil } from '@/lib/city-agenda-fields';
 import { leadNext, meetingTime, type LeadMeeting, type NextAction } from '@/lib/city-lead-next';
 import { CitySymbol, type SymbolName } from './city-symbol';
 import { LeadTimer } from './city-lead-actions';
@@ -189,5 +190,51 @@ export function LeadHeader({
         {offline && lead.has_meeting && <span>Ο έλεγχος του Calendar δεν ολοκληρώθηκε.</span>}
       </div>
     </div>
+  );
+}
+
+export function BookLead({
+  action,
+  events,
+  offset,
+  disabled,
+  loading,
+  open,
+}: {
+  action: 'Meet' | 'Ραντεβού';
+  events?: LeadMeeting[];
+  offset: number;
+  disabled: boolean;
+  loading: boolean;
+  open: () => void;
+}) {
+  const [tick, advance] = useState(0);
+  const now = Date.now() + offset;
+  const until = bookingUntil(events ?? [], now);
+  const locked = until > now;
+  useEffect(() => {
+    if (!locked) return;
+    const timer = setTimeout(
+      () => advance((t) => t + 1),
+      Math.min(2147483647, Math.max(1, until - Date.now() - offset + 10)),
+    );
+    return () => clearTimeout(timer);
+  }, [tick, until, offset, locked]);
+  return (
+    <button
+      type="button"
+      disabled={disabled || loading || locked}
+      title={
+        locked
+          ? 'Νέα συνάντηση μετά τη λήξη · ' + meetingTime(until)
+          : loading
+            ? 'Έλεγχος Calendar…'
+            : undefined
+      }
+      className={'button ' + (action === 'Meet' ? 'button-green' : 'button-outline')}
+      onClick={open}
+    >
+      {action}
+    </button>
   );
 }

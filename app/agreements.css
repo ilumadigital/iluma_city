@@ -140,3 +140,9 @@
   .city-ui .agreement-grid>.city-financial-agreement {padding:14px}
   .city-ui .agreement-grid .city-financial-agreement>.city-client-actions {grid-template-columns:1fr}
 }
+
+.deal-form .deposit-match {border:1px solid var(--line);border-radius:16px;padding:14px;min-width:0;background:var(--field)}
+.deposit-match>div:first-child {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.deposit-match p {font-size:13px;color:var(--muted)}
+.deposit-match .deposit-row {display:grid;min-width:0;gap:6px;border-top:1px solid var(--line);padding-block:12px;overflow-wrap:anywhere}
+.deposit-match .deposit-row :is(label,select) {min-width:0;max-width:100%;white-space:normal}

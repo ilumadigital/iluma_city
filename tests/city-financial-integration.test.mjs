@@ -181,6 +181,7 @@ try {
       assert.deepEqual(await post(finalize,key),saved);
       const view=await readFinancialWorkspace(db,org,created,0);
       assert.equal(view.payments.length,3);
+      assert.equal((await db.query("SELECT target FROM city_crm.office_events WHERE organization_id=$1 AND kind='invoice' AND target=ANY($2::uuid[])",[org,view.payments.map(p=>p.id)])).rowCount,0);
       assert.deepEqual(view.receivables.map(r=>[r.last_received_on,r.paid_cents,r.request_id,r.due_on]),
         dates.map((day,i)=>[day,i===0?'120000':'90000',null,null]));
       assert.equal(view.totals[0].collected_cents,'300000');
@@ -679,6 +680,34 @@ try {
    assert.equal(initial.documents.length,3);
    assert.ok(initial.complete);
    assert.ok(!initial.due);
+   const {depositChoices}=await import('../lib/city-deposit-match.ts');
+   await run(async db=>{
+     await db.query('SAVEPOINT same_amount');
+     const choices=()=>depositChoices({db,user:admin,org,clientId:created});
+     assert.deepEqual((await choices()).options.map(o=>[o.mark,o.cents]),[['101','2500']]);
+     const matched={...form,clientId:created,intent:'finalize',historical:true,amount:'25',invoiceMarks:['101'],
+       installments:[{label:'Deposit',basis:'percent',value:'100',receivedOn:'2026-12-01'}]};
+     const submit=(payload,key=randomUUID())=>applyFinancialAction(db,org,admin,key,financialAction(payload));
+     await assert.rejects(submit({...matched,amount:'26'}),{status:409});
+     await assert.rejects(submit({...matched,invoiceMarks:['111']}),{status:409});
+     await assert.rejects(submit({...matched,invoiceMarks:['101','101']}),{status:409});
+     const key=randomUUID();
+     const saved=await submit(matched,key);
+     assert.deepEqual(await submit(matched,key),saved);
+     const links=await readInvoiceReceipts(db,org,['101']);
+     assert.equal(links.length,1);
+     assert.equal(links[0].cents,'2500');
+     assert.ok(links[0].financial_payment_id);
+     assert.equal((await choices()).options.length,0);
+     await assert.rejects(submit(matched),{status:409});
+     await db.query('ROLLBACK TO SAVEPOINT same_amount');
+     const prior=await submit({...form,clientId:created,intent:'finalize',priorDeposit:{amount:'25',receivedOn:'2026-12-01'},invoiceMarks:['101']});
+     assert.equal((await readInvoiceReceipts(db,org,['101']))[0].financial_payment_id,prior.depositPaymentId);
+     assert.equal((await db.query("SELECT 1 FROM city_crm.office_events WHERE organization_id=$1 AND kind='invoice' AND target=$2",[org,prior.depositPaymentId])).rowCount,0);
+     await db.query('ROLLBACK TO SAVEPOINT same_amount');
+   });
+   assert.equal(calls.length,2);
+   console.log('PASS matching historical payments from the local issuer ledger, atomic retry, no duplicate task or AADE request');
    assert.equal((await inContext(db=>db.query('SELECT * FROM city_crm.mydata_records'))).rowCount,0);
    await due();
    const limit=new MydataReadError('AADE_RATE_LIMITED',429);
@@ -1830,9 +1859,51 @@ try {
     assert.equal(updated.location,'Athens');
     assert.equal(googleMeeting({id,status:'cancelled'},id),null);
     assert.throws(()=>googleMeeting({id:'another'},id));
-    await work({...linked,version:2,archived:true});
+    const {readAgenda,renderAgenda}=await import('../lib/city-agenda.ts');
+    const {removeSlot}=await import('../lib/city-agenda-remove.ts');
+    const calendar=()=>inContext(db=>readAgenda(db,org,'sales','2099-01'),salesperson);
+    const month=await calendar();
+    const localGrid=await renderAgenda({...month,connection:undefined});
+    assert.ok(localGrid.slots.some(s=>s.id===linked.id&&s.day==='2099-01-21'&&s.time==='15:00'&&s.linked));
+    const remove={kind:'calendar',id:linked.id,version:2,reason:'demo',google:false};
+    await assert.rejects(inContext(db=>removeSlot(db,org,{...remove,version:1}),salesperson),{status:409});
+    assert.deepEqual(await inContext(db=>removeSlot(db,org,remove),salesperson),[]);
+    assert.equal((await calendar()).work.some(w=>w.id===linked.id),false);
+    assert.equal((await calendar()).pending.length,0);
+    const visitId=calendarItemId(appointmentId(org,lead.id,'visit',original));
+    await work({...linked,id:visitId});
+    const approved={...remove,id:visitId,version:1,google:true};
+    assert.deepEqual(await inContext(db=>removeSlot(db,org,approved),salesperson),[{kind:'calendar',target:visitId}]);
+    assert.ok((await calendar()).pending.some(row=>row.target===visitId));
     assert.equal((await page()).leads[0].has_meeting,false);
     console.log('PASS call start, meeting ownership, reschedule, cancellation, safe links and local fallback');
+    await inContext(async db=>{
+      await db.query('SAVEPOINT contact_test');
+      const id=randomUUID();
+      await db.query("UPDATE city_crm.leads SET status='booked' WHERE id=$1",[lead.id]);
+      await db.query(`INSERT INTO city_crm.lead_followups
+        (organization_id,id,lead_id,google_url,attempts,sync_after,service,company_name,contact_on,wake_at)
+        VALUES ($1,$2,$3,'https://calendar.google.com/example',1,NULL,'SEO','Example',current_date+10,now()+interval '9 days')`,[org,id,lead.id]);
+      await db.query('SAVEPOINT implicit_change');
+      await db.query("UPDATE city_crm.leads SET status='retry' WHERE id=$1",[lead.id]);
+      const review=()=>readAgenda(db,org,'sales','2099-01');
+      assert.ok((await review()).reviews.some(r=>r.id===id));
+      assert.deepEqual(await removeSlot(db,org,{action:'resolve',kind:'contact',id,google:false}),[]);
+      assert.equal((await review()).reviews.some(r=>r.id===id),false);
+      assert.equal((await review()).pending.some(r=>r.target===id),false);
+      await db.query('ROLLBACK TO SAVEPOINT implicit_change');
+      await db.query("UPDATE city_crm.leads SET status='retry' WHERE id=$1",[lead.id]);
+      assert.deepEqual(await removeSlot(db,org,{action:'resolve',kind:'contact',id,google:true}),[{kind:'contact',target:id}]);
+      assert.ok((await review()).pending.some(r=>r.target===id));
+      await db.query('ROLLBACK TO SAVEPOINT implicit_change');
+      assert.deepEqual(await removeSlot(db,org,{kind:'contact',id,reason:'demo',google:false}),[]);
+      const {rows:[cancelled]}=await db.query(`SELECT f.cancelled_at,f.sync_after,l.status FROM city_crm.lead_followups f
+        JOIN city_crm.leads l ON l.id=f.lead_id AND l.organization_id=f.organization_id WHERE f.id=$1`,[id]);
+      assert.ok(cancelled.cancelled_at);
+      assert.equal(cancelled.sync_after,null);
+      assert.equal(cancelled.status,'to_call');
+      await db.query('ROLLBACK TO SAVEPOINT contact_test');
+    },salesperson);
     const {rows:[day]}=await owner.query("SELECT ((now() AT TIME ZONE 'Europe/Athens')::date+1)::text AS tomorrow");
     await save({...plan,expected_status:'retry',on:day.tomorrow,version:(await page()).leads[0].version});
     assert.equal((await page()).to_call,1);

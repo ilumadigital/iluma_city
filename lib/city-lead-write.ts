@@ -1,4 +1,5 @@
 import 'server-only';
+import {removeLeadAgenda,finishRemovals} from './city-agenda-remove';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
@@ -86,7 +87,8 @@ export async function writeLead(
       phone: optionalText(data.phone, 60),
       source: optionalText(data.source, 120)
     } : null;
-    const payload = details ? { version, ...details } : { version };
+    const google=data.google===true;
+    const payload = details ? { version, ...details } : { version,google };
 
     const changed = await withCityTenant(
       userId, req.headers.get('x-city-organization-id'), 'write',
@@ -99,7 +101,7 @@ export async function writeLead(
         if (prior.rows.length) {
           const earlier = prior.rows[0];
           const p = earlier.request_payload as Record<string, unknown>;
-          const same = p.version === version && (action === 'delete' ||
+          const same = p.version === version && (action === 'delete' ? (p.google===true)===google :
             (p.company_name === details?.company_name && p.city === details?.city &&
              p.phone === details?.phone && p.source === details?.source));
           if (earlier.lead_id !== id || earlier.action !== action ||
@@ -123,6 +125,7 @@ export async function writeLead(
           throw new CityAccessError(400, 'Nothing changed');
         }
 
+        const jobs=details?[]:await removeLeadAgenda(client,organizationId,id,google);
         const updated = details
           ? await client.query(
               'UPDATE city_crm.leads SET company_name=$1,city=$2,phone=$3,source=$4,version=version+1,updated_at=now(),edited_at=now(),edited_by=$5 WHERE id=$6 AND organization_id=$7 AND version=$8 AND deleted_at IS NULL RETURNING id,company_name,city,phone,source,status,version,updated_at,deleted_at',
@@ -140,9 +143,13 @@ export async function writeLead(
           [organizationId,id,userId,action,JSON.stringify(payload),
            JSON.stringify(before),JSON.stringify(after),key]
         );
-        return { lead: after, replayed: false };
+        return { lead: after, replayed: false,org:organizationId,jobs };
       }
     );
+    if(changed.org && changed.jobs){
+      const pending=!await finishRemovals(userId,changed.org,changed.jobs);
+      return result({lead:changed.lead,replayed:false,pending});
+    }
     return result(changed);
   } catch (error) {
     return fail(error);

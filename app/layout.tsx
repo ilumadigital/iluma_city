@@ -6,6 +6,7 @@ import './city-utilities.css';
 import './corporate.css';
 import './workspace.css';
 import './agreements.css';
+import './agenda.css';
 import './messages.css';
 export const viewport:Viewport={themeColor:'#304fc8',width:'device-width',initialScale:1,viewportFit:'cover'};
 export const metadata: Metadata = {manifest:'/manifest.webmanifest',icons:{
