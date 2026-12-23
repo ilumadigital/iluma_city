@@ -101,7 +101,7 @@ jobs:
           scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
             db/migrations/0012_city_receipt_batches.sql \
             "root@$DEPLOY_HOST:/opt/iluma-city-private/0012_city_receipt_batches.sql"
-          for financial in 0013_city_financial_core.sql 0014_city_financial_documents.sql 0015_city_bank_transfers.sql 0016_city_invoice_reconciliation.sql 0017_city_website_leads.sql 0018_city_recurring_billing.sql 0019_city_gateway_settings.sql 0020_city_nexi_sandbox_receipts.sql 0021_city_nexi_sandbox_attempts.sql 0022_city_nexi_live_attempts.sql 0023_city_automation.sql 0024_city_costs.sql 0025_city_work.sql 0026_city_proposals.sql 0027_city_recoveries.sql 0028_city_work_order.sql 0029_city_project_agreements.sql 0030_city_team.sql 0031_city_mydata_sync.sql 0032_city_gemi.sql 0033_city_mydata_diagnostics.sql 0034_city_office.sql 0035_city_pending_installments.sql 0036_city_trade_name.sql 0037_city_live.sql 0038_city_manual_vat.sql 0039_city_lead_followups.sql 0040_city_record_deletions.sql 0041_city_agreement_vat_rate.sql 0042_city_task_deposit_deletions.sql 0043_city_push_templates.sql; do
+          for financial in 0013_city_financial_core.sql 0014_city_financial_documents.sql 0015_city_bank_transfers.sql 0016_city_invoice_reconciliation.sql 0017_city_website_leads.sql 0018_city_recurring_billing.sql 0019_city_gateway_settings.sql 0020_city_nexi_sandbox_receipts.sql 0021_city_nexi_sandbox_attempts.sql 0022_city_nexi_live_attempts.sql 0023_city_automation.sql 0024_city_costs.sql 0025_city_work.sql 0026_city_proposals.sql 0027_city_recoveries.sql 0028_city_work_order.sql 0029_city_project_agreements.sql 0030_city_team.sql 0031_city_mydata_sync.sql 0032_city_gemi.sql 0033_city_mydata_diagnostics.sql 0034_city_office.sql 0035_city_pending_installments.sql 0036_city_trade_name.sql 0037_city_live.sql 0038_city_manual_vat.sql 0039_city_lead_followups.sql 0040_city_record_deletions.sql 0041_city_agreement_vat_rate.sql 0042_city_task_deposit_deletions.sql 0043_city_push_templates.sql 0044_city_mydata_archive.sql; do
             scp -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
               "db/migrations/$financial" "root@$DEPLOY_HOST:/opt/iluma-city-private/$financial"
             ssh -i ~/.ssh/id_city -o BatchMode=yes -o StrictHostKeyChecking=yes \
@@ -513,7 +513,7 @@ jobs:
             0030_city_team:team_invitations \
             0031_city_mydata_sync:mydata_schedule \
             0032_city_gemi:gemi_rate_limit \
-            0033_city_mydata_diagnostics:sync_issue_columns 0034_city_office:office_events 0035_city_pending_installments:pending_edit_policy 0036_city_trade_name:trade_name 0037_city_live:push_delivery 0038_city_manual_vat:manual_vat 0039_city_lead_followups:lead_followups 0040_city_record_deletions:record_deletions 0041_city_agreement_vat_rate:agreement_rate 0042_city_task_deposit_deletions:todo_deletions 0043_city_push_templates:push_templates; do
+            0033_city_mydata_diagnostics:sync_issue_columns 0034_city_office:office_events 0035_city_pending_installments:pending_edit_policy 0036_city_trade_name:trade_name 0037_city_live:push_delivery 0038_city_manual_vat:manual_vat 0039_city_lead_followups:lead_followups 0040_city_record_deletions:record_deletions 0041_city_agreement_vat_rate:agreement_rate 0042_city_task_deposit_deletions:todo_deletions 0043_city_push_templates:push_templates 0044_city_mydata_archive:mydata_archive; do
             migration_file="/opt/iluma-city-private/${mapping%%:*}.sql"
             schema_marker="${mapping#*:}"
             test -s "$migration_file"
@@ -543,7 +543,7 @@ jobs:
             fi
           done
           financial_ok="$(docker exec "$db" psql -X -U city_user -d iluma_city -Atqc "
-            SELECT count(*)=46 AND bool_and(relrowsecurity AND relforcerowsecurity
+            SELECT count(*)=48 AND bool_and(relrowsecurity AND relforcerowsecurity
               AND has_table_privilege('city_crm_app',oid,'SELECT')
               AND NOT has_table_privilege('city_crm_app',oid,'DELETE'))
             FROM pg_class WHERE relnamespace='city_crm'::regnamespace AND relkind='r' AND relname IN (
@@ -551,7 +551,7 @@ jobs:
               'financial_allocations','financial_changes','financial_document_settings','financial_documents',
               'financial_public_links','financial_email_queue','financial_bank_accounts',
               'financial_bank_submissions','financial_bank_file_views','financial_invoice_allocations','website_lead_submissions',
-              'financial_subscriptions','financial_billing_cycles','nexi_sandbox_receipts','nexi_sandbox_attempts','nexi_live_attempts','automation_events','worker_ticks','financial_costs','work_items','work_history','work_profiles','proposals','collection_holds','meeting_cards','project_agreements','team_invitations','team_history','team_notices','notice_reads','mydata_schedule','mydata_snapshot','office_settings','office_events','push_devices','push_delivery','calendar_connection','recent_transmissions','lead_followups','record_deletions','todo_deletions','push_templates')")"
+              'financial_subscriptions','financial_billing_cycles','nexi_sandbox_receipts','nexi_sandbox_attempts','nexi_live_attempts','automation_events','worker_ticks','financial_costs','work_items','work_history','work_profiles','proposals','collection_holds','meeting_cards','project_agreements','team_invitations','team_history','team_notices','notice_reads','mydata_schedule','mydata_snapshot','office_settings','office_events','push_devices','push_delivery','calendar_connection','recent_transmissions','lead_followups','record_deletions','todo_deletions','push_templates','mydata_archive','mydata_records')")"
           [ "$financial_ok" = t ] || { echo 'STOP: financial DB security check failed'; exit 1; }
           # Persist one keypair across releases. Do not send private key material to Actions.
           if ! grep -q '^CITY_VAPID_' "$settings_env"; then

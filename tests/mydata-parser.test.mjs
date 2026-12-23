@@ -7,6 +7,7 @@ assert.equal(parsed.total_invoice_elements,1);
 assert.equal(parsed.skipped_invoice_elements,0);
 assert.deepEqual(parsed.invoices.map(x=>[x.mark,x.counterpart_name,x.gross]),[['123456789012345','Sample Co','124.00']]);
 assert.deepEqual(parsed.continuation,{nextPartitionKey:'p1',nextRowKey:'r1'});
+assert.throws(()=>parseMydataXml(sample.replace('<req:cancellationMark>2','<req:cancellationMark>bad')),/INVALID_MYDATA_CANCELLATION/);
 assert.deepEqual(parsed.cancellations,[{invoice_mark:'1',cancellation_mark:'2'}]);
 assert.throws(()=>parseMydataXml('<!DOCTYPE x><RequestedDoc/>'),/UNSAFE_XML_RESPONSE/);
 assert.throws(()=>parseMydataXml('<RequestedDoc>'),/INVALID_MYDATA_XML/);

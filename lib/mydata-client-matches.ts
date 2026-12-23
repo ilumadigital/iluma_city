@@ -79,6 +79,13 @@ export function calculateMydataCollectibles(rows: PeriodInvoice[], issuer: strin
   return amounts;
 }
 
+// JSONB checkpoints can return the same invoice with a different property order.
+function sameInvoice(a:MydataInvoice,b:MydataInvoice) {
+  const keys=Object.keys(a) as (keyof MydataInvoice)[];
+  return keys.length===Object.keys(b).length && keys.every(k=>a[k]===b[k] ||
+    (k==='related_marks' && JSON.stringify(a[k])===JSON.stringify(b[k])));
+}
+
 export async function collectMydataPages(first: MydataPage,
   next: (cursor: NonNullable<MydataPage['continuation']>) => Promise<MydataPage>,
   deadline: number, options?: { pageLimit: number; keepPartial: boolean }) {
@@ -108,7 +115,7 @@ export async function collectMydataPages(first: MydataPage,
     for (const invoice of page.invoices) {
       const prior = invoices.get(invoice.mark);
       if (!prior) invoices.set(invoice.mark, invoice);
-      else if (JSON.stringify(prior) !== JSON.stringify(invoice)) conflicting++;
+      else if (!sameInvoice(prior,invoice)) conflicting++;
       else { identical++; excludedMalformed++; }
       if (invoice.cancelled_by_mark) cancellations.set(invoice.mark, invoice.cancelled_by_mark);
     }
@@ -143,7 +150,7 @@ export function crossSourceConflicts(sent: MydataInvoice[], received: MydataInvo
   let conflicts = 0;
   for (const row of received) {
     const prior = byMark.get(row.mark);
-    if (prior && JSON.stringify(prior) !== JSON.stringify(row)) conflicts++;
+    if (prior && !sameInvoice(prior,row)) conflicts++;
   }
   return conflicts;
 }
@@ -289,7 +296,7 @@ export function customerVatOptions(clients: BillingClient[], input: string) {
 }
 
 export function matchMydataInvoices(
-  batch: MydataBatch, issuer: string, from: string, to: string,
+  batch: Pick<MydataBatch,'invoices'|'cancellations'>, issuer: string, from: string, to: string,
   clients: BillingClient[]
 ) {
   const byVat = uniqueBillingClients(clients);

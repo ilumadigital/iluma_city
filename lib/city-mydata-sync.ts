@@ -1,21 +1,10 @@
 import 'server-only';
 import type { PoolClient } from 'pg';
-import { recentTransmission } from './city-live-fields';
 import { randomUUID } from 'node:crypto';
 import { CityAccessError, withCityTenant } from './city-tenant';
 import { decryptMydataCredentials } from './city-settings-crypto';
-import { MydataReadError } from '@/lib/mydata-read-errors';
-import { fetchMydataPage } from './city-mydata';
-import {
-  collectMydataPages,
-  crossSourceConflicts,
-  mergeMydataPeriod,
-  billingVatKey,
-  uniqueBillingClients,
-  isIssuedBy,
-  type BillingClient,
-  type MydataSource,
-} from '@/lib/mydata-client-matches';
+import { localArchive, refreshArchive, type Issue } from './city-mydata-archive';
+import { uniqueBillingClients,billingVatKey,isIssuedBy,type BillingClient,type MydataSource } from '@/lib/mydata-client-matches';
 import type { MydataInvoice } from './mydata-parser';
 
 export const syncAvailable = () =>
@@ -116,104 +105,27 @@ export async function claimSync(db: PoolClient, org: string, actor: string) {
   };
 }
 type Job = NonNullable<Awaited<ReturnType<typeof claimSync>>>;
-type Issue = 'credentials' | 'cursor_repeat' | 'page_limit' | 'deadline' | 'page_error' |
-  'unreadable' | 'conflict' | 'document_limit' | 'access' | 'rate_limit' | 'upstream' |
-  'network' | 'response' | 'read_error';
 type Result =
   | { outcome: 'failed' | 'partial' | 'configuration'; issue: Issue; source?: MydataSource }
   | { outcome: 'complete'; documents: MydataInvoice[] };
 
-function readIssue(e: unknown): Issue {
-  if (!(e instanceof MydataReadError)) return 'read_error';
-  switch (e.code) {
-    case 'AADE_AUTH_REJECTED': return 'access';
-    case 'AADE_RATE_LIMITED': return 'rate_limit';
-    case 'AADE_TIMEOUT': return 'deadline';
-    case 'AADE_NETWORK_UNAVAILABLE': return 'network';
-    case 'AADE_SERVICE_UNAVAILABLE': return 'upstream';
-    default: return 'response';
-  }
-}
-export async function syncDownload(job: Job, read = fetchMydataPage, onSent?: (dates:string[])=>void): Promise<Result> {
-  let credentials: ReturnType<typeof decryptMydataCredentials>;
-  try {
-    credentials = decryptMydataCredentials(job.org, job.encrypted);
-  } catch {
-    return { outcome: 'configuration', issue: 'credentials' };
-  }
-  const issuer = credentials.issuerVat;
-  if (!issuer) return { outcome: 'configuration', issue: 'credentials' };
-  const deadline = Date.now() + 35_000;
-  async function batch(source: MydataSource) {
-    const args = {
-      organization: job.org,
-      mark: '0',
-      dateFrom: job.start.split('-').reverse().join('/'),
-      dateTo: job.finish.split('-').reverse().join('/'),
-      source,
-      deadline,
-    };
-    const page = await read(args, credentials);
-    let continuationError: Issue | undefined;
-    const records = await collectMydataPages(
-      page,
-      async (continuation) => {
-        try {
-          return await read({ ...args, continuation }, credentials);
-        } catch (e) {
-          continuationError = readIssue(e);
-          throw e;
-        }
-      },
-      deadline,
-      { pageLimit: 12, keepPartial: true },
-    );
-    return { ...records, continuationError };
-  }
-  const [sent, incoming] = await Promise.allSettled([batch('transmitted'), batch('received')]);
-  if (sent.status === 'rejected') return { outcome: 'failed', source: 'transmitted', issue: readIssue(sent.reason) };
-  // A failure in the received stream must not hide verified outgoing documents.
-  const sentBatch=sent.value;
-  if(onSent && sentBatch.complete && !sentBatch.conflicting && sentBatch.excludedMalformed===sentBatch.identical &&
-     !sentBatch.unreadableCredits && !sentBatch.unreadableInvoices){
-    onSent(mergeMydataPeriod({transmitted:sentBatch},job.start,job.finish)
-     .filter(d=>isIssuedBy(d,issuer)&&recentTransmission(d,job.finish)).map(d=>d.issue_date).sort());
-  }
-  if (incoming.status === 'rejected') return { outcome: 'failed', source: 'received', issue: readIssue(incoming.reason) };
-  const transmitted = sent.value, received = incoming.value;
-  for (const [source, b] of [['transmitted', transmitted], ['received', received]] as const) {
-    if (!b.complete)
-      return { outcome: 'partial', source, issue: b.continuationError ?? b.stop ?? 'page_error' };
-    if (b.conflicting) return { outcome: 'partial', source, issue: 'conflict' };
-    if (b.excludedMalformed !== b.identical || b.unreadableCredits || b.unreadableInvoices)
-      return { outcome: 'partial', source, issue: 'unreadable' };
-  }
-  if (crossSourceConflicts(transmitted.invoices, received.invoices))
-    return { outcome: 'partial', issue: 'conflict' };
-  const docs = mergeMydataPeriod({ transmitted, received }, job.start, job.finish).filter((d) =>
-    isIssuedBy(d, issuer),
-  );
-  if (docs.length > 5000) return { outcome: 'partial', issue: 'document_limit' };
-  return { outcome: 'complete', documents: docs };
-}
-
-export async function finishSync(db: PoolClient, job: Job, result: Result) {
+export async function finishSync(db: PoolClient, job: Job, result: Result, next?:Date, captured?:Date) {
   const updated = await db.query(
     `UPDATE city_crm.mydata_schedule SET lease=NULL,lease_until=NULL,outcome=$3,last_issue=$4,issue_source=$5,
- next_run=now()+CASE WHEN $3='complete' THEN interval '6 hours' ELSE interval '30 minutes' END
+ next_run=coalesce($6::timestamptz,now()+interval '30 minutes')
  WHERE organization_id=$1 AND lease=$2 AND enabled AND lease_until>now()`,
     [job.org, job.lease, result.outcome, result.outcome === 'complete' ? null : result.issue,
-      result.outcome === 'complete' ? null : result.source ?? null],
+      result.outcome === 'complete' ? null : result.source ?? null,next??null],
   );
   if (!updated.rowCount) return false;
   if (result.outcome === 'complete') {
     const inserted = await db.query(
-      `INSERT INTO city_crm.mydata_snapshot(organization_id,credentials_at,starts_on,ends_on,documents)
-  SELECT $1::uuid,updated_at,$3::date,$4::date,$5::jsonb FROM city_crm.integration_credentials WHERE organization_id=$1
+      `INSERT INTO city_crm.mydata_snapshot(organization_id,credentials_at,starts_on,ends_on,documents,captured_at)
+  SELECT $1::uuid,updated_at,$3::date,$4::date,$5::jsonb,coalesce($6::timestamptz,now()) FROM city_crm.integration_credentials WHERE organization_id=$1
   AND provider='mydata' AND updated_at=$2::timestamptz
-  ON CONFLICT(organization_id) DO UPDATE SET captured_at=now(),starts_on=excluded.starts_on,ends_on=excluded.ends_on,
+  ON CONFLICT(organization_id) DO UPDATE SET captured_at=excluded.captured_at,starts_on=excluded.starts_on,ends_on=excluded.ends_on,
   documents=excluded.documents,credentials_at=excluded.credentials_at`,
-      [job.org, job.revision, job.start, job.finish, JSON.stringify(result.documents)],
+      [job.org, job.revision, job.start, job.finish, JSON.stringify(result.documents),captured??null],
     );
     if (!inserted.rowCount)
       await db.query(
@@ -244,17 +156,23 @@ export async function runSync(worker: string, org: string) {
     role === 'finance' ? null : claimSync(db, id, actor),
   );
   if (!job) return;
-  const started=new Date();
-  let dates:string[]|undefined;
-  const result = await syncDownload(job,fetchMydataPage,values=>{dates=values});
-  await withCityTenant(actor, org, 'finance', async db=>{
-    const current=await finishSync(db,job,result);
-    if(!current||result.outcome==='complete'||!dates)return;
-    await db.query(`INSERT INTO city_crm.recent_transmissions(organization_id,credentials_at,captured_at,dates)
-       SELECT organization_id,updated_at,$3,$4 FROM city_crm.integration_credentials
-       WHERE organization_id=$1 AND provider='mydata' AND updated_at=$2::timestamptz
-       ON CONFLICT(organization_id) DO UPDATE SET credentials_at=excluded.credentials_at,
-       captured_at=excluded.captured_at,dates=excluded.dates WHERE recent_transmissions.captured_at<excluded.captured_at`,
-       [org,job.revision,started,JSON.stringify(dates)]);
+  let issuer:string|undefined;
+  try {issuer=decryptMydataCredentials(org,job.encrypted).issuerVat} catch { /* configuration below */ }
+  if(!issuer||!job.revision){
+    await withCityTenant(actor,org,'finance',db=>finishSync(db,job,{outcome:'configuration',issue:'credentials'}));
+    return;
+  }
+  await refreshArchive(job);
+  await withCityTenant(actor,org,'finance',async db=>{
+    const local=await localArchive(db,job,{from:job.start,to:job.finish});
+    if(local.running){
+      await db.query(`UPDATE city_crm.mydata_schedule SET lease=NULL,lease_until=NULL,
+        next_run=now()+interval '1 minute' WHERE organization_id=$1 AND lease=$2`,[org,job.lease]);
+      return;
+    }
+    const result:Result=local.issue||!local.complete
+      ? {outcome:'partial',issue:local.issue??'read_error',source:local.source}
+      : {outcome:'complete',documents:local.documents.filter(d=>isIssuedBy(d,issuer!))};
+    await finishSync(db,job,result,local.next??undefined,local.captured??undefined);
   });
 }

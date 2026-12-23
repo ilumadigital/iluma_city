@@ -20,6 +20,7 @@ export type MydataReadErrorCode =
 const publicXmlRoots = new Set(['RequestedDoc', 'ResponseDoc', 'string', 'html']);
 
 export class MydataReadError extends Error {
+  retryAfterMs?:number;
   readonly code: MydataReadErrorCode;
   readonly upstreamStatus: number | null;
   readonly aadeErrorCode: string | null;

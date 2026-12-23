@@ -4,7 +4,7 @@ import type { MydataCredentials } from '@/lib/city-settings-crypto';
 import { MydataReadError, categorizeHttpStatus } from '@/lib/mydata-read-errors';
 import { parseMydataResponse } from '@/lib/mydata-response-inspection';
 
-import { createMydataQueue } from '@/lib/mydata-read-queue';
+import { createMydataQueue, retryDelay } from '@/lib/mydata-read-queue';
 
 const shared = globalThis as typeof globalThis & { cityMydataQueue?: ReturnType<typeof createMydataQueue> };
 const enqueue = shared.cityMydataQueue ??= createMydataQueue();
@@ -79,9 +79,14 @@ async function requestPage(url:URL,user:string,key:string,deadline:number,onLimi
     total_invoice_elements:0,skipped_invoice_elements:0,unreadable_credit_elements:0,unreadable_invoice_elements:0
   };
   if (!response.ok) {
-    if (response.status === 429) onLimit(response.headers.get('Retry-After'));
+    const error=categorizeHttpStatus(response.status);
+    if (response.status === 429) {
+      const header=response.headers.get('Retry-After');
+      onLimit(header);
+      error.retryAfterMs=retryDelay(header,Date.now());
+    }
     void response.body?.cancel().catch(() => {});
-    throw categorizeHttpStatus(response.status);
+    throw error;
   }
   const mediaType = (response.headers.get('content-type') ?? '').split(';', 1)[0].trim().toLowerCase();
   const isXml = mediaType === 'application/xml' || mediaType === 'text/xml' || mediaType.endsWith('+xml');

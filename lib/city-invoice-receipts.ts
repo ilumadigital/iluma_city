@@ -6,7 +6,7 @@ import { CityAccessError } from './city-tenant';
 import { decryptMydataCredentials } from './city-settings-crypto';
 
 // grossCents is the collectible amount after confirmed credits.
-export type ReceiptClaim = { mark: string; clientId: string; country: string; vat: string; issuer: string; grossCents: string };
+export type ReceiptClaim = { archiveAt?:string|null; mark: string; clientId: string; country: string; vat: string; issuer: string; grossCents: string };
 
 function signature(org: string, user: string, body: string) {
   const key = process.env.BETTER_AUTH_SECRET;
@@ -66,6 +66,17 @@ export async function assertReceiptIdentity(db: PoolClient, org: string, claim: 
   );
   if (!current || decryptMydataCredentials(org,current.encrypted_payload).issuerVat!==claim.issuer)
     throw new CityAccessError(409,'Άλλαξε το ΑΦΜ εκδότη. Ανανέωσε τα παραστατικά.');
+  // A new local publication may have introduced a cancellation or a credit since preview.
+  // A failed refresh (including HTTP 429) leaves the published generation unchanged.
+  if(claim.archiveAt!==undefined){
+    const {rows:[version]}=await db.query<{captured_at:Date|null}>(`
+      SELECT a.captured_at FROM city_crm.mydata_archive a
+      JOIN city_crm.integration_credentials c ON c.organization_id=a.organization_id
+        AND c.provider='mydata' AND c.updated_at=a.credentials_at
+      WHERE a.organization_id=$1 FOR SHARE OF a`,[org]);
+    if((version?.captured_at?.toISOString()??null)!==claim.archiveAt)
+      throw new CityAccessError(409,'Τα παραστατικά ενημερώθηκαν. Έλεγξε ξανά το υπόλοιπο πριν την αντιστοίχιση.');
+  }
   const customer=await db.query(
     'SELECT 1 FROM city_crm.client_billing_profiles b JOIN city_crm.clients c ON ' +
     'c.organization_id=b.organization_id AND c.id=b.client_id WHERE b.organization_id=$1 AND ' +
