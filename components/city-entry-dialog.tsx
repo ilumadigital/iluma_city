@@ -3,15 +3,15 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 
 export function EntryDialog({
   title,
-  steps,
-  step,
+  steps = [],
+  step = 0,
   busy,
   close,
   children,
 }: {
   title: string;
-  steps: string[];
-  step: number;
+  steps?: string[];
+  step?: number;
   busy: boolean;
   close: () => void;
   children: ReactNode;
@@ -54,23 +54,21 @@ export function EntryDialog({
     >
       <div className="entry-heading">
         <div>
-          <small>
-            Βήμα {step + 1} από {steps.length}
-          </small>
+          {steps.length > 0 && <small>Βήμα {step + 1} από {steps.length}</small>}
           <h2 id={id}>{title}</h2>
         </div>
         <button type="button" disabled={busy} onClick={close} aria-label="Κλείσιμο">
           ×
         </button>
       </div>
-      <ol className="entry-steps">
+      {steps.length > 0 && <ol className="entry-steps">
         {steps.map((label, i) => (
           <li key={label} aria-current={i === step ? 'step' : undefined} data-reached={i <= step}>
             <span>{i < step ? '✓' : i + 1}</span> {label}
           </li>
         ))}
-      </ol>
-      <div className="entry-body" ref={body} tabIndex={-1} aria-label={steps[step]} role="group">
+      </ol>}
+      <div className="entry-body" ref={body} tabIndex={-1} aria-label={steps[step] ?? title} role="group">
         {children}
       </div>
     </dialog>
