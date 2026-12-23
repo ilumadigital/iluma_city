@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { bookingUntil } from '@/lib/city-agenda-fields';
 import { leadNext, meetingTime, type LeadMeeting, type NextAction } from '@/lib/city-lead-next';
 import { CitySymbol, type SymbolName } from './city-symbol';
+import { leadCall } from '@/lib/city-lead-contact';
 import { LeadTimer } from './city-lead-actions';
 
 type Lead = Parameters<typeof leadNext>[0] & {
@@ -141,7 +142,9 @@ export function LeadHeader({
     pending && !suggestion.vat && !lead.client_id
       ? { label: 'Έλεγχος Calendar…', action: 'none' }
       : suggestion;
-  const href = next.action === 'call' && lead.phone ? 'tel:' + lead.phone.replace(/[^\d+]/g, '') : null;
+  const href = next.action === 'call' && lead.phone
+    ? lead.status === 'retry' ? leadCall(lead.phone)?.href : 'tel:' + lead.phone.replace(/[^\d+]/g, '')
+    : null;
   const label = (
     <>
       {next.label}
@@ -169,7 +172,7 @@ export function LeadHeader({
         </div>
         {(next.action !== 'calendar' || (meeting?.unconfirmed && meeting.starts <= now)) &&
           (href ? (
-            <a className="lead-suggestion" href={href}>
+            <a className="lead-suggestion" href={href} target={href.startsWith('https:') ? '_blank' : undefined} rel="noopener noreferrer">
               {label}
               <CitySymbol name="arrow-up-right" size={16} />
             </a>

@@ -9,6 +9,8 @@ import {CityEditor} from './city-editor';
 
 import {LeadHeader,useLeadAgenda,BookLead} from './city-lead-next';
 import {noteVat} from '@/lib/city-lead-next';
+import {LeadContact} from './city-lead-contact';
+import {leadCall} from '@/lib/city-lead-contact';
 import {LeadInvitation} from './city-lead-invitation';
 import {LeadCsv} from './city-lead-csv';
 import Link from 'next/link';
@@ -47,6 +49,13 @@ function WebsiteLeadDetails({details}:{details:Record<string,unknown>}) {
       </div>:null;
     })}</dl>
   </details>;
+}
+
+function LeadPhone({lead}:{lead:Lead}) {
+  if (!lead.phone) return <>—</>;
+  const call = lead.status === 'retry' ? leadCall(lead.phone) : {kind:'tel', href:'tel:'+lead.phone};
+  return call ? <a href={call.href} target={call.kind==='whatsapp'?'_blank':undefined}
+    rel="noopener noreferrer">{lead.phone}</a> : <>{lead.phone}</>;
 }
 
 export function CityLeads() {
@@ -200,7 +209,7 @@ export function CityLeads() {
                   open({lead,action:action==='meet'?'Meet':action==='visit'?'Ραντεβού':'Μετατροπή σε πελάτη'});
               }}/>
             {lead.website_details&&<WebsiteLeadDetails details={lead.website_details}/>}
-            <LeadNotes lead={lead} edit={()=>editNote({lead,schedule:false})}/></td><td data-label="Πόλη">{lead.city||'—'}</td><td data-label="Τηλέφωνο">{lead.phone?<a href={'tel:'+lead.phone}>{lead.phone}</a>:'—'}</td>
+            <LeadNotes lead={lead} edit={()=>editNote({lead,schedule:false})}/></td><td data-label="Πόλη">{lead.city||'—'}</td><td data-label="Τηλέφωνο"><LeadPhone lead={lead}/></td>
             <td data-label="Πηγή">{lead.source||'—'}</td><td data-label="Κατάσταση">
               <div className="lead-stages" role="group" aria-label={'Κατάσταση για '+lead.company_name}>
                 {(Object.keys(names) as Lead['status'][]).map(stage=>
@@ -209,6 +218,7 @@ export function CityLeads() {
               </div>
             </td>
             <td data-label="Ενέργειες">
+              {lead.status==='retry'&&!lead.client_id&&<LeadContact lead={lead} canMessage={!!counts?.canMessage}/>}
               {counts?.canMessage&&lead.status==='retry'&&lead.callback&&noteAction(lead.notes[0]?.text??'').command==='na'&&
                <button type="button" className="button button-outline msg-launch out-missed" onClick={()=>compose(lead)}>
                <CitySymbol name={missedChannel(lead.phone)==='sms'?'chat':'envelope'}/>{missedChannel(lead.phone)==='sms'?'SMS':'Email'} · Αναπάντητη κλήση</button>}
