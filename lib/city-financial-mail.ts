@@ -127,7 +127,11 @@ export async function claimFinancialEmail(db:PoolClient,org:string,from:string,t
       LEFT JOIN city_crm.financial_billing_cycles y ON y.organization_id=r.organization_id AND y.agreement_id=r.agreement_id
       LEFT JOIN city_crm.financial_subscriptions s ON s.organization_id=y.organization_id AND s.id=y.subscription_id
       WHERE doc.organization_id=$1 AND doc.id=$2
-    `,[org,doc.id]);
+        AND (NOT $3::boolean OR (
+          EXISTS (SELECT 1 FROM city_crm.clients c WHERE c.organization_id=r.organization_id AND c.id=r.client_id AND c.deleted_at IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM city_crm.office_events e WHERE e.organization_id=r.organization_id AND e.kind='archive' AND e.target=r.agreement_id AND e.state='hidden')
+          AND NOT EXISTS (SELECT 1 FROM city_crm.collection_holds h WHERE h.organization_id=r.organization_id AND h.request_id=rq.id AND h.restored_at IS NULL)))
+    `,[org,doc.id,job.schedule_key.startsWith('manual:')]);
     if (!state||BigInt(state.remaining)<=BigInt(0)||state.expired||state.cancelled||state.late) {
       const reason=state?.expired?'link_inactive':state?.cancelled?'service_cancelled':state?.late?'old_cycle':'request_closed';
       await db.query("UPDATE city_crm.financial_email_queue SET finished_as='suppressed',last_error=$3 WHERE organization_id=$1 AND id=$2",

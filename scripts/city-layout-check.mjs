@@ -27,10 +27,10 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
    calls.get(reply.id)?.(reply);
   }
  });
- function send(method,params={}){
+ function send(method,params={},timeoutMs=15000){
   return new Promise((resolve,reject)=>{
    const id=++serial;
-   const timer=setTimeout(()=>reject(Error(method+' timeout')),15000);
+   const timer=setTimeout(()=>reject(Error(method+' timeout')),timeoutMs);
    calls.set(id,reply=>{
     clearTimeout(timer);calls.delete(id);
     if(reply.error)reject(Error(method+' failed'));else resolve(reply.result);
@@ -44,7 +44,8 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
   return value.result.value;
  }
  try{
-  const {targetId}=await send('Target.createTarget',{url:'about:blank'});
+  // The first command includes cold Chrome startup on the shared runner.
+  const {targetId}=await send('Target.createTarget',{url:'about:blank'},60000);
   sessionId=(await send('Target.attachToTarget',{targetId,flatten:true})).sessionId;
   await send('Network.setCookies',{cookies:[...cookies].filter(([,v])=>v).map(([name,value])=>({name,value,url:origin,path:'/'}))});
   const pages=[

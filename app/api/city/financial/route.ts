@@ -5,7 +5,8 @@ import { financialAction } from '@/lib/city-financial-actions';
 import { agreementViews, type AgreementView } from '@/lib/city-financial-types';
 import { applyFinancialAction, previewAgreementProforma, readFinancialWorkspace } from '@/lib/city-financial-db';
 import { pdfResponse, renderFinancialPdf } from '@/lib/city-financial-documents';
-import { previewFinancialEmail, sendTestPaymentLink, testPaymentLinkConfig } from '@/lib/city-financial-mail';
+import { controlState } from '@/lib/city-automation';
+import { financialDeliveryConfig, previewFinancialEmail, sendTestPaymentLink, testPaymentLinkConfig } from '@/lib/city-financial-mail';
 import { readProformaRequest } from '@/lib/city-payment-links';
 import { agreementInput, financialId, FinancialInputError } from '@/lib/city-financial-fields';
 import { getVerifiedCityUserId } from '@/lib/city-session';
@@ -129,7 +130,14 @@ export async function POST(req: NextRequest) {
     }
     const action = financialAction(payload);
     const result = await withCityTenant(user,req.headers.get('x-city-organization-id'),'finance',
-      (db,org) => applyFinancialAction(db,org,user,key,action));
+      async (db,org) => {
+        if (action.action==='email_installment') {
+          const config=financialDeliveryConfig();
+          if (!config || config.mode==='test' || process.env.CITY_FINANCIAL_AUTOMATIONS_PAUSED==='true' || (await controlState(db,org)).paused)
+            throw new CityAccessError(409,'Η αποστολή email είναι ανενεργή ή σε παύση.');
+        }
+        return applyFinancialAction(db,org,user,key,action);
+      });
     return json({result});
   } catch (error) {
     return failure(error);

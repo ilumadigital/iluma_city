@@ -1,6 +1,6 @@
 import 'server-only';
 import type { PoolClient } from 'pg';
-import { contactSql, workSql, reviewWhere, type Contact, type Work } from './city-agenda';
+import { contactSql, workSql, workIncludingArchive, reviewWhere, type Contact, type Work } from './city-agenda';
 import { calendarAccess, contactEvent } from './city-calendar';
 import { linkedEvent } from './city-lead-meetings';
 import { decryptIntegrationCredentials } from './city-settings-crypto';
@@ -36,7 +36,7 @@ async function removeWork(db: PoolClient, org: string, w: Work, reason: string, 
   if (google && !event) throw stale();
   const update = await db.query(
     `UPDATE city_crm.work_items SET archived=true,stage='Ακυρώθηκε',version=version+1,changed_at=clock_timestamp()
- WHERE organization_id=$1 AND id=$2 AND version=$3 AND NOT archived AND kind='calendar'`,
+ WHERE organization_id=$1 AND id=$2 AND version=$3 AND kind='calendar'`,
     [org, w.id, w.version],
   );
   if (!update.rowCount) throw stale();
@@ -118,7 +118,7 @@ export async function removeSlot(
     return google && prior.rows[0].google_id && !prior.rows[0].confirmed_at ? [{ kind, target: id }] : [];
   if (kind === 'calendar') {
     const [w] = (
-      await db.query<Work>(workSql + " AND w.kind='calendar' AND w.id=$2 FOR UPDATE OF w", [org, id])
+      await db.query<Work>(workIncludingArchive + " AND w.kind='calendar' AND w.id=$2 FOR UPDATE OF w", [org, id])
     ).rows;
     if (!w || w.version !== financialVersion(input.version)) throw stale();
     return removeWork(db, org, w, reason, google);

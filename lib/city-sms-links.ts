@@ -2,6 +2,8 @@ import 'server-only';
 import { createHash, createHmac } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { linkUrl, paymentPortalConfig, readPublicRequest, verifyPaymentLink } from './city-payment-links';
+import type {SmsFields} from './city-bulker';
+import {statementMoney} from './city-client-statement';
 import { activeOfferLink } from './city-proposals';
 
 type Config = NonNullable<ReturnType<typeof paymentPortalConfig>>;
@@ -32,13 +34,27 @@ export async function validateSmsLink(db: PoolClient, org: string, kind: Kind, i
   const c = paymentPortalConfig();
   if (!c || c.org !== org || typeof input !== 'string' || input.length > 512) return null;
   const nonce = kind === 'sms-payment' ? verifyPaymentLink(input.split('/').pop() || '', c) : null;
-  const original =
-    kind === 'sms-offer'
-      ? await activeOfferLink(db, id, c)
-      : nonce
-        ? await currentPayment(db, c, id, nonce)
-        : null;
-  return original && input === original ? compact(c, original) : null;
+  const payment=nonce ? await readPublicRequest(db,org,nonce) : null;
+  if (kind==='sms-payment' && (!payment || payment.requestId!==id ||
+      BigInt(payment.paidCents)>=BigInt(payment.snapshot.amountCents))) return null;
+  const original = nonce ? linkUrl(nonce,org) : await activeOfferLink(db,id,c);
+  if (!original || original!==input) return null;
+  const {rows:[row]} = await db.query(payment ?
+    `SELECT name,trade_name,phone FROM city_crm.clients WHERE organization_id=$1 AND id=$2 AND deleted_at IS NULL` :
+    `SELECT c.name,c.trade_name,c.phone,p.amount_cents::text,p.title,p.expires_on::text
+      FROM city_crm.proposals p JOIN city_crm.clients c ON c.organization_id=p.organization_id AND c.id=p.client_id
+      WHERE p.organization_id=$1 AND p.id=$2 AND c.deleted_at IS NULL AND p.state='open'`,
+    [org,payment?.clientId??id]);
+  if(!row)return null;
+  const fields:SmsFields={
+    name:row.name,company:row.trade_name||row.name,phone:row.phone||'',
+    title:payment?payment.snapshot.projectTitle:row.title,
+    installment:payment?.snapshot.itemLabel||'',
+    amount:(payment?statementMoney(BigInt(payment.snapshot.amountCents)-BigInt(payment.paidCents),payment.snapshot.currency)
+      :statementMoney(BigInt(row.amount_cents))).replace(/[\u00a0\u202f]/g,' '),
+    due:((payment?payment.snapshot.dueOn:row.expires_on)||'').split('-').reverse().join('/'),
+  };
+  return {...compact(c, original),fields};
 }
 
 export async function resolveSmsLink(db: PoolClient, c: Config, code: string) {

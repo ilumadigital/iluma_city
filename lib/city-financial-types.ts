@@ -34,6 +34,7 @@ export type FinancialAgreement = {
 };
 
 export type FinancialReceivable = {
+  last_email_id?:string|null;
   issued_on?:string;movements?:string;
   held:boolean;
   id: string;

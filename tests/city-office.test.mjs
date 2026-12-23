@@ -134,6 +134,18 @@ test('Ένα σύντομο link, προαιρετικά κεφαλαία και
   assert.equal(smsMessage('Έτοιμο 🌍',short,original).text,'Έτοιμο 🌍\n'+short);
 });
 
+test('SMS variables use current values before counting and keep a single link',()=>{
+  const fields={name:'Niki',company:'ILUMA',phone:'69',title:'Project',amount:'1.860,00 €',due:'31/12/2026',installment:'Balance'};
+  const link='https://city.example/s/abc';
+  const rendered=smsMessage('{name} {company} {τίτλος} {δόση} {ποσό} {λήξη} {τηλέφωνο} {link}',link,'',true,fields);
+  assert.equal(rendered.problem,'');
+  assert.equal(rendered.text,'Niki ILUMA Project Balance 1.860,00 € 31/12/2026 69\n'+link);
+  assert.equal(rendered.parts,encoding(rendered.text).parts);
+  assert.ok(smsMessage('Paid {invalid}',link,'',true,fields).problem);
+  assert.ok(smsMessage('{λήξη}',link,'',true,{...fields,due:''}).problem);
+  assert.equal(smsMessage('{πελάτης}',link,'',false,fields).text,'Niki');
+});
+
 test('Bulker αναγνωρίζει σφάλματα προφίλ και κλειδιού χωρίς να διαρρέει την απάντηση ή να ανοίγει νέα αποστολή', () => {
   const pid = parseBalance('ERROR: pid is invalid.;0');
   assert.equal(pid.balance, null);

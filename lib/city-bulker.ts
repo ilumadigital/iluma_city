@@ -39,19 +39,36 @@ export function compactGreek(text: string) {
   );
 }
 
+export type SmsFields = {
+  name: string; company: string; phone: string; title: string; amount: string; due: string; installment: string;
+};
+export const smsTokens = {
+  name:'name', company:'company', phone:'phone', όνομα:'name', εταιρεία:'company', πελάτης:'name',
+  τηλέφωνο:'phone', τίτλος:'title', ποσό:'amount', λήξη:'due', δόση:'installment',
+  title:'title', amount:'amount', due:'due', installment:'installment',
+} as const;
+
 // Both the preview and the server count the exact final payload, including the link.
-export function smsMessage(body: string, short: string, original: string, includeLink = true) {
-  let message = body.normalize('NFC').replace(/\r\n?/g, '\n').trim();
+export function smsMessage(body: string, short: string, original: string, includeLink = true, fields?: SmsFields, caps=false) {
+  let issue = '';
+  const expanded=body.replace(/\{([^{}]*)\}/gu, (token, key: string) => {
+    const name=key.toLowerCase();
+    if(name==='link')return '{link}';
+    const value=Object.hasOwn(smsTokens,name) ? fields?.[smsTokens[name as keyof typeof smsTokens]] : null;
+    if(!value)issue='Έλεγξε τη μεταβλητή '+token+' ή συμπλήρωσε τα στοιχεία της καρτέλας.';
+    return value || token;
+  });
+  let message = expanded.normalize('NFC').replace(/\r\n?/g, '\n').trim();
   for (const token of ['{link}', original, short]) if (token) message = message.replaceAll(token, '');
-  message = message.trim();
+  message = caps ? compactGreek(message.trim()) : message.trim();
   const invalid = /(?:https?:\/\/|www\.|\b[a-z0-9.-]+\.[a-z]{2,}\b)/i.test(message);
   const suffix = includeLink && short ? (message ? '\n' : '') + short : '';
   const text = message + suffix;
   const info = encoding(text);
   const simpler = info.parts > 1 && info.coding === '1' ? compactGreek(message) : message;
   const alternative = encoding(simpler + suffix);
-  const problem =
-    body.trim().length > 800
+  const problem = issue || (/[{}]/.test(message)?'Έλεγξε τις αγκύλες των μεταβλητών.':
+    Math.max(expanded.trim().length,body.trim().length) > 800
       ? 'Το κείμενο ξεπερνά το όριο των 800 χαρακτήρων.'
       : invalid
         ? 'Χρησιμοποίησε μόνο τον σύνδεσμο αυτής της εγγραφής.'
@@ -59,7 +76,7 @@ export function smsMessage(body: string, short: string, original: string, includ
           ? 'Γράψε ένα μήνυμα.'
           : includeLink && !short
             ? 'Δεν βρέθηκε ενεργός σύνδεσμος.'
-            : '';
+            : '');
   return {
     text,
     problem,

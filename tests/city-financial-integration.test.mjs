@@ -280,6 +280,47 @@ try {
   process.env.CITY_PAYMENT_LINK_KEY='c'.repeat(64);
   process.env.CITY_PAYMENT_PORTAL_ORIGIN='https://payments.example.test';
   const config=paymentPortalConfig();
+  await inContext(async db=>{
+    await db.query('SAVEPOINT manual_installment');
+    const post=(input,key=randomUUID())=>applyFinancialAction(db,org,user,key,financialAction({clientId:created,...input}));
+    const saved=await post({...form,amount:'2480',intent:'finalize',priorDeposit:{amount:'620',receivedOn:'2025-01-01'},
+      installments:[{label:'Deposit',basis:'percent',value:'25'},{label:'Balance',basis:'percent',value:'75',dueOn:'2026-12-31'}]});
+    const rows=async()=> (await readFinancialWorkspace(db,org,created,0)).receivables.filter(r=>r.agreement_id===saved.id);
+    const [paid,open]=await rows();
+    await post({action:'activate',receivableId:open.id,noEmail:true});
+    const current=(await rows())[1];
+    assert.equal(current.email_status,null);
+    assert.ok(current.payment_url);
+    const {validateSmsLink}=await import('../lib/city-sms-links.ts');
+    const link=await validateSmsLink(db,org,'sms-payment',current.request_id,current.payment_url);
+    assert.equal(link.fields.amount,'1.860,00 €');
+    assert.equal(link.fields.installment,'Balance');
+    assert.equal(link.fields.due,'31/12/2026');
+    const send={action:'email_installment',receivableId:current.id,documentId:current.document_id,
+      previous:null,remaining:'186000',deliveryEmail:'once@example.test'};
+    await assert.rejects(post({...send,receivableId:paid.id,documentId:paid.document_id}),{status:409});
+    await assert.rejects(post({...send,remaining:'1'}),{status:409});
+    const key=randomUUID();
+    const res=await post(send,key);
+    assert.deepEqual(await post(send,key),res);
+    assert.equal(res.documentId,current.document_id);
+    assert.equal(res.requestId,current.request_id);
+    await assert.rejects(post(send),{status:409});
+    await assert.rejects(post({...send,previous:res.emailId}),{status:409});
+    assert.equal((await rows())[1].email_status,'queued');
+    const job=await claimFinancialEmail(db,org,'finance@example.test',undefined,res.emailId);
+    assert.equal(job.status,'send');
+    assert.deepEqual(job.envelope.to,['once@example.test']);
+    assert.ok(job.envelope.text.includes(current.payment_url));
+    assert.ok(job.pdf.length>0);
+    await finishFinancialEmail(db,org,job,{ok:true,providerId:'offline'});
+    assert.equal((await rows())[1].email_status,'sent');
+    const retry=await post({...send,previous:res.emailId});
+    await post({action:'collect',receivableId:current.id,amount:'1860',method:'cash',currency:'EUR',receivedOn:'2025-01-03'});
+    assert.equal((await claimFinancialEmail(db,org,'finance@example.test',undefined,retry.emailId)).status,'skipped');
+    await db.query('ROLLBACK TO SAVEPOINT manual_installment');
+  });
+  console.log('PASS unpaid active installment email, link, SMS fields, idempotency, PDF, suppression after payment');
   const linkData=(await workspace()).receivables[0];
   const token=linkData.payment_url.split('/').pop();
   const nonce=verifyPaymentLink(token,config);
@@ -1920,6 +1961,25 @@ try {
     const month=await calendar();
     const localGrid=await renderAgenda({...month,connection:undefined});
     assert.ok(localGrid.slots.some(s=>s.id===linked.id&&s.day==='2099-01-21'&&s.time==='15:00'&&s.linked));
+    await inContext(async db=>{
+      await db.query('SAVEPOINT orphan');
+      const list=async archived=>(await listWork(db,org,salesperson,'sales','calendar',archived)).items.find(w=>w.id===linked.id);
+      for(const archived of [false,true]){
+        await db.query('SAVEPOINT variant');
+        if(archived)await saveWork(db,org,{...linked,version:2,archived:true});
+        await db.query('UPDATE city_crm.leads SET deleted_at=now(),deleted_by=$3 WHERE organization_id=$1 AND id=$2',[org,lead.id,salesperson]);
+        const orphan=await list(archived);
+        assert.equal(orphan.company_name,null);
+        assert.equal(orphan.calendarLinked,true);
+        const item={kind:'calendar',id:linked.id,version:orphan.version,reason:'demo',google:archived};
+        assert.deepEqual(await removeSlot(db,org,item),archived?[{kind:'calendar',target:item.id}]:[]);
+        assert.equal(await list(true),undefined);
+        assert.equal(await list(false),undefined);
+        await db.query('ROLLBACK TO SAVEPOINT variant');
+      }
+      await db.query('ROLLBACK TO SAVEPOINT orphan');
+    },salesperson);
+    console.log('PASS Calendar management removes active and archived orphan meetings with explicit Google opt-in');
     const remove={kind:'calendar',id:linked.id,version:2,reason:'demo',google:false};
     await assert.rejects(inContext(db=>removeSlot(db,org,{...remove,version:1}),salesperson),{status:409});
     assert.deepEqual(await inContext(db=>removeSlot(db,org,remove),salesperson),[]);

@@ -46,6 +46,13 @@ export function financialAction(value: unknown) {
           amountCents:String(financialAmount(row?.amount,'Ποσό')),dueOn:financialDate(row?.dueOn,'Λήξη'),
           description:financialText(row?.description,1000,'Περιγραφή')}))};
     }
+    case 'email_installment':
+      return {
+        action: raw.action, clientId, receivableId: financialId(raw.receivableId),
+        documentId: financialId(raw.documentId), previous: raw.previous === null ? null : financialId(raw.previous),
+        remaining: financialText(raw.remaining, 24, 'Υπόλοιπο', true),
+        deliveryEmail: financialEmail(raw.deliveryEmail, true)!,
+      };
     case 'activate':
       return { action: raw.action, clientId,...destination(),...(raw.noEmail===true?{noEmail:true}:{}), receivableId: financialId(raw.receivableId) };
     case 'change_link': {
