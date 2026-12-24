@@ -1,5 +1,6 @@
 import 'server-only';
 import type {PoolClient} from 'pg';
+import { paymentMarks } from './city-financial-db';
 import type {CityMovement} from './city-client-statement';
 
 export async function clientTimeline(db:PoolClient,org:string,client:string){
@@ -8,9 +9,7 @@ export async function clientTimeline(db:PoolClient,org:string,client:string){
  CASE WHEN p.reversed_payment_id IS NULL THEN 'payment' ELSE 'reversal' END AS category,
  (CASE WHEN p.reversed_payment_id IS NULL THEN p.amount_cents ELSE -p.amount_cents END)::text AS cents,
  p.currency,COALESCE(d.number,original.number,'—') AS label,
- COALESCE((SELECT string_agg(i.invoice_mark,', ' ORDER BY i.invoice_mark)
-  FROM city_crm.financial_invoice_allocations i
-  WHERE i.organization_id=p.organization_id AND i.payment_id=p.id AND i.voided_at IS NULL),'') AS mark,
+ array_to_string(${paymentMarks},', ') AS mark,
  NULL::text AS due, NULL::text AS remaining
  FROM city_crm.financial_payments p
  LEFT JOIN city_crm.financial_documents d ON d.organization_id=p.organization_id AND d.payment_id=p.id

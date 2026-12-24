@@ -24,6 +24,22 @@ export const liveAllocations = `
       WHERE x.organization_id=a.organization_id AND x.reversed_payment_id=a.payment_id
     )`;
 
+// The references are independent of monetary aggregation. One payment may cover
+// multiple installments, and one installment may reference several invoices.
+export const installmentMarks = `ARRAY(
+  SELECT DISTINCT i.invoice_mark FROM live x
+  JOIN city_crm.financial_invoice_allocations i
+    ON i.organization_id=x.organization_id AND i.payment_id=x.payment_id AND i.voided_at IS NULL
+  WHERE x.organization_id=r.organization_id AND x.receivable_id=r.id AND i.client_id=r.client_id
+  ORDER BY i.invoice_mark)`;
+export const paymentMarks = `ARRAY(
+  SELECT DISTINCT i.invoice_mark FROM city_crm.financial_invoice_allocations i
+  WHERE i.organization_id=p.organization_id AND i.payment_id=p.id AND i.client_id=p.client_id
+    AND i.voided_at IS NULL AND p.reversed_payment_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM city_crm.financial_payments x
+      WHERE x.organization_id=p.organization_id AND x.reversed_payment_id=p.id)
+  ORDER BY i.invoice_mark)`;
+
 const agreementFields = `
   a.id,a.contract_url,a.client_id,c.name AS client_name,a.title,a.category,a.description,a.offer_reference,
   a.agreed_on::text,a.starts_on::text,a.ends_on::text,a.notes,a.recipient_email,
@@ -143,7 +159,7 @@ export async function readFinancialWorkspace(db: PoolClient, org: string, client
       JOIN city_crm.clients c ON c.organization_id=a.organization_id AND c.id=a.client_id
     ),
     installments AS (
-      SELECT ${receivableFields},
+      SELECT ${receivableFields},${installmentMarks} AS invoice_marks,
       (SELECT max(pay.received_on)::text FROM live l JOIN city_crm.financial_payments pay
         ON pay.organization_id=l.organization_id AND pay.id=l.payment_id WHERE l.receivable_id=r.id) AS last_received_on,
       (SELECT string_agg(info,' · ') FROM (
@@ -154,7 +170,7 @@ export async function readFinancialWorkspace(db: PoolClient, org: string, client
       WHERE r.organization_id=$1
     ),
     payments AS (
-      SELECT ${paymentFields},p.created_at FROM city_crm.financial_payments p
+      SELECT ${paymentFields},${paymentMarks} AS invoice_marks,p.created_at FROM city_crm.financial_payments p
       WHERE p.organization_id=$1 AND p.client_id=$2 AND NOT EXISTS (
         SELECT 1 FROM city_crm.record_deletions d WHERE d.organization_id=p.organization_id
           AND d.kind='payment' AND d.target=coalesce(p.reversed_payment_id,p.id))

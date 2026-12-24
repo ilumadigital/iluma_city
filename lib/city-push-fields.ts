@@ -1,9 +1,14 @@
 import { statementMoney } from './city-client-statement.ts';
 
 export type PushKind =
-  'lead' | 'callback' | 'orange' | 'red' | 'converted' | 'offer' | 'deposit' | 'payment' | 'receipt' | 'invoice' | 'test';
+  'lead' | 'callback' | 'orange' | 'red' | 'converted' | 'offer' | 'deposit' | 'payment' | 'receipt' | 'invoice' | 'income' | 'agenda' | 'event' | 'test';
 
 export type PushFacts = {
+  eventTitle?: string;
+  eventTime?: string;
+  eventCount?: string;
+  invoiceNumber?: string;
+  invoiceMark?: string;
   leadId?:string;
   callbackTime?:string;
   callbackPhone?:string;
@@ -37,7 +42,9 @@ export function pushFields(facts: PushFacts) {
   const amount = facts.amountCents
     ? statementMoney(BigInt(facts.amountCents), facts.currency).replace(/[\u00a0\u202f]/g, ' ')
     : '';
-  return { ώρα:label(facts.callbackTime), τηλέφωνο:label(facts.callbackPhone), όνομα: name, εταιρεία: company, υπηρεσία: service, έργο: project, ποσό: amount, προσφορά: label(facts.offerTitle) };
+  return { συμβάν: label(facts.eventTitle), πλήθος: label(facts.eventCount),
+    παραστατικό: label(facts.invoiceNumber), ΜΑΡΚ: label(facts.invoiceMark),
+    ώρα: label(facts.eventTime ?? facts.callbackTime), τηλέφωνο:label(facts.callbackPhone), όνομα: name, εταιρεία: company, υπηρεσία: service, έργο: project, ποσό: amount, προσφορά: label(facts.offerTitle) };
 }
 
 export function pushMessage(kind: PushKind, facts: PushFacts = {}, fields = pushFields(facts)) {
@@ -49,6 +56,13 @@ export function pushMessage(kind: PushKind, facts: PushFacts = {}, fields = push
     return { title, body, path };
   }
   switch (kind) {
+    case 'agenda':
+      return message('Το πρόγραμμά σου σήμερα', 'Συμβάντα στο ημερολόγιο · ' + fields.πλήθος, '/calendar');
+    case 'event':
+      return message(join('Σε 30 λεπτά', fields.ώρα), fields.συμβάν || 'Άνοιξε το ημερολόγιο.', '/calendar');
+    case 'income':
+      return message(join('Νέο τιμολόγιο εσόδων', fields.παραστατικό),
+        join(company, amount) || 'Άνοιξε τα παραστατικά myDATA.', '/invoices');
     case 'callback':
       return message(join('Επανάκληση',name),join(fields.ώρα,'Κάλεσε τώρα από την καρτέλα του lead.'),facts.leadId?'/leads?focus='+facts.leadId:'/leads');
     case 'lead':

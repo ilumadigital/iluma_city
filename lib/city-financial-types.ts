@@ -34,6 +34,7 @@ export type FinancialAgreement = {
 };
 
 export type FinancialReceivable = {
+  invoice_marks?: string[];
   last_email_id?:string|null;
   issued_on?:string;movements?:string;
   held:boolean;
@@ -57,6 +58,7 @@ export type FinancialReceivable = {
 };
 
 export type FinancialPayment = {
+  invoice_marks?: string[];
   nexi: boolean;
   id: string;
   currency: FinancialCurrency;

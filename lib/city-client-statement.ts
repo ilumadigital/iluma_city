@@ -4,7 +4,9 @@ import { calculateMydataCollectibles, isBillableInvoice, relateMydataCredits, su
 
 export type StatementReceipt = InvoiceReceipt & {invoice_mark:string};
 export type CityMovement={id:string;date:string;kind:'city';category:'payment'|'request'|'planned'|'reversal';cents:string;currency:string;label:string;mark:string;due:string|null;remaining:string|null};
+export type ClientInvoiceFiles = Record<string,{filename:string;version:string;day:string}>;
 export type ClientStatement = {
+  files?:ClientInvoiceFiles;
   city?:CityMovement[];
   invoices:PeriodInvoice[];
   receipts:StatementReceipt[];

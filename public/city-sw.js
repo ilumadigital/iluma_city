@@ -25,6 +25,7 @@ self.addEventListener('notificationclick', (event) => {
       '/bank-transfers',
       '/projects',
       '/invoices',
+      '/calendar',
       '/to-do',
       '/settings?push=1',
       '/proposals',

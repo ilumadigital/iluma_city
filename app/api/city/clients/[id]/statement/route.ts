@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { after, NextResponse } from 'next/server';
+import { invoiceFiles } from '@/lib/city-invoice-files';
 import {clientTimeline} from '@/lib/city-financial-timeline';
 import { readClientReceipts } from '@/lib/city-invoice-receipts';
 import { readArchive,archiveInfo } from '@/lib/city-mydata-archive';
@@ -58,9 +59,10 @@ export async function GET(req:NextRequest,context:{params:Promise<{id:string}>})
     const local=await readArchive({org,actor:userId,encrypted,revision},
       {from:'0001-01-01',to:data.asOf,vat:vat_number},after);
     const invoices=selectIssuedInvoices(local.documents,issuer,{vat_country,vat_number});
+    const files=await withCityTenant(userId,org,'read',(db,id)=>invoiceFiles(db,id,issuer,invoices));
     const {notice,captured}=archiveInfo(local);
     const updated=captured?' Τελευταία ενημέρωση '+captured.toLocaleString('el-GR',{timeZone:'Europe/Athens'})+'.':'';
-    return json({...data,invoices,issuerVat:issuer,complete:local.complete,notice:notice?notice+updated:null});
+    return json({...data,invoices,files,issuerVat:issuer,complete:local.complete,notice:notice?notice+updated:null});
   } catch(error) {
     if (error instanceof CityAccessError) return json({error:error.message},error.status);
     return json({error:'Η ανάκτηση της καρτέλας απέτυχε.'},503);

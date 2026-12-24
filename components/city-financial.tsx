@@ -1,4 +1,6 @@
 'use client';
+import {InvoiceMarks} from './city-customer-documents';
+import type {ClientInvoiceFiles} from '@/lib/city-client-statement';
 import {CityEditor} from './city-editor';
 import {DeleteRecord} from './city-delete-record';
 import {useSearchParams} from 'next/navigation';
@@ -167,7 +169,7 @@ function PendingEditor({agreement,rows,focus,save,busy,close}:{
   </form>
 }
 
-export function CityFinancial({client}:{client?:Customer}) {
+export function CityFinancial({client,files}:{client?:Customer;files?:ClientInvoiceFiles}) {
   const [editing,editPending]=useState('');
   const params=useSearchParams();
   const raw=params?.get('agreements') as AgreementView;
@@ -391,7 +393,8 @@ export function CityFinancial({client}:{client?:Customer}) {
         {agreement.finalized_at&&!agreement.settlement?<div className="scroll-x"><table>
           <thead><tr><th>Δόση</th><th>{dateHeading}</th><th>Ποσό</th><th>Υπόλοιπο</th><th>Κατάσταση</th><th>Ενέργειες</th></tr></thead>
           <tbody>{data.receivables.filter(row=>row.agreement_id===agreement.id).map(row=><tr key={row.id}>
-            <td data-label="Δόση"><b>{row.label}</b>{row.movements&&<small>{row.movements}</small>}{row.milestone&&<small>{row.milestone}</small>}</td>
+            <td data-label="Δόση"><b>{row.label}</b>{row.movements&&<small>{row.movements}</small>}
+              {!!row.invoice_marks?.length&&<small>Παραστατικό · ΜΑΡΚ <InvoiceMarks marks={row.invoice_marks} files={files}/></small>}{row.milestone&&<small>{row.milestone}</small>}</td>
             <td data-label={dateHeading}>{dateLabel(historical?row.last_received_on??null:row.due_on)}{row.issued_on&&<small>Έναρξη {dateLabel(row.issued_on)}</small>}{row.activate_on&&!row.request_id&&<small>Παλαιά ημερομηνία · χειροκίνητα {dateLabel(row.activate_on)}</small>}</td>
             <td data-label="Ποσό">{euro(row.amount_cents,agreement.currency)}</td><td data-label="Υπόλοιπο">{euro(String(remaining(row)),agreement.currency)}</td>
             <td data-label="Κατάσταση">{row.held?'Επισφαλές · εκτός πρόβλεψης':historical&&remaining(row)>BigInt(0)?'Εκκρεμεί είσπραξη':agreementStatus(row)}{row.email_status&&<small>{emailStatus[row.email_status]}</small>}</td>
@@ -439,11 +442,12 @@ export function CityFinancial({client}:{client?:Customer}) {
       </>}
       {client&&data.payments.length>0&&<>
         <h3>Πρόσφατες εισπράξεις συμφωνιών και προκαταβολές</h3>
-        <div className="scroll-x"><table><thead><tr><th>Ημερομηνία</th><th>Τρόπος</th><th>Ποσό</th><th>Ακατανέμητο</th><th>Ενέργειες</th></tr></thead>
+        <div className="scroll-x"><table><thead><tr><th>Ημερομηνία</th><th>Τρόπος</th><th>Ποσό</th><th>Ακατανέμητο</th><th>Παραστατικό</th><th>Ενέργειες</th></tr></thead>
           <tbody>{data.payments.map(payment=><tr key={payment.id}>
             <td data-label="Ημερομηνία">{dateLabel(payment.received_on)}</td><td data-label="Τρόπος">{payment.nexi?'Nexi':methods[payment.method]}{payment.reference&&<small>{payment.reference}</small>}</td>
             <td data-label="Ποσό">{payment.reversed_payment_id?'−':''}{euro(payment.amount_cents,payment.currency)}</td>
             <td data-label="Ακατανέμητο">{payment.reversed||payment.reversed_payment_id?'Αντιλογισμός':euro(String(credit(payment)),payment.currency)}</td>
+            <td data-label="Παραστατικό"><InvoiceMarks marks={payment.invoice_marks} files={files}/></td>
             <td data-label="Ενέργειες"><ActionBar>
               {payment.document_id&&<a className="button button-outline" href={'/api/city/financial/documents/'+payment.document_id}>Απόδειξη PDF</a>}
               {payment.email_status&&<small>{emailStatus[payment.email_status]}</small>}

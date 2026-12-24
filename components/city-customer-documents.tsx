@@ -2,10 +2,21 @@
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {CityEditor} from './city-editor';
-import {heading,contacts,columns,summaryLabels,figures,future,values,bankLine,dateLabel,money,type StatementView} from '@/lib/city-statement-view';
+import {heading,contacts,columns,summaryLabels,figures,future,movementCells,receiptCells,directHeading,directColumns,bankLine,dateLabel,money,type StatementView} from '@/lib/city-statement-view';
+
+import type {ClientInvoiceFiles} from '@/lib/city-client-statement';
 
 const api='/api/city/financial/customer-documents?';
 export type InvoiceFile={filename:string;version:string};
+export function InvoiceMarks({marks,files}:{marks?:string[];files?:ClientInvoiceFiles}){
+ if(!marks?.length)return <>—</>;
+ return <span className="cd-marks">{marks.map(mark=>{
+   const file=files?.[mark];
+   return file?<a key={mark} download title={file.filename}
+     href={api+new URLSearchParams({mark,day:file.day,revision:file.version})}>{mark} · PDF</a>
+     :<span key={mark}>{mark}</span>;
+ })}</span>;
+}
 async function request(url:string,options:RequestInit={}){
  const response=await fetch(url,{cache:'no-store',...options});
  const result=await response.json().catch(()=>null);
@@ -97,13 +108,21 @@ function Sheet({view:v}:{view:StatementView}){
     <h3>Κινήσεις</h3>
     <div className="cd-moves" role="table" aria-label="Κινήσεις">
      <div role="row">{columns.map(c=><strong role="columnheader" key={c}>{c}</strong>)}</div>
-     {rows.map((r,i)=><div role="row" key={i}>{[dateLabel(r.day),r.description,...values(r).map(n=>money(n,t.currency))].map((x,j)=>
+     {rows.map((r,i)=><div role="row" key={i}>{movementCells(r).map((x,j)=>
        <span key={j} role="cell" data-title={columns[j]}>{x}</span>)}</div>)}
     </div>
     {!rows.length&&<p>Δεν υπάρχουν κινήσεις.</p>}
     {!!banks.length&&<h3>Τραπεζικοί λογαριασμοί · {t.currency}</h3>}
     {banks.map((b,i)=><p key={i}>{bankLine(b)}</p>)}
    </section>)}
+   {!!v.direct.length&&<section>
+     <h3>{directHeading}</h3>
+     <div className="cd-moves cd-direct" role="table" aria-label={directHeading}>
+       <div role="row">{directColumns.map(c=><strong role="columnheader" key={c}>{c}</strong>)}</div>
+       {v.direct.map((r,i)=><div role="row" key={i}>{receiptCells(r).map((x,j)=>
+         <span key={j} role="cell" data-title={directColumns[j]}>{x}</span>)}</div>)}
+     </div>
+   </section>}
  </article>;
 }
 export function StatementButton({id}:{id:string}){

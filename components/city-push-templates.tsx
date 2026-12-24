@@ -147,6 +147,9 @@ export function PushTemplates({ onDirty }: { onDirty: (dirty: boolean) => void }
           <span />{value.enabled ? 'Ενεργή' : 'Ανενεργή'}
         </button>}
       </div>
+      {key==='agenda'&&<p>Στις 10:00 ώρα Αθήνας, μόνο αν υπάρχουν συμβάντα για σήμερα. Περιλαμβάνονται και τα ολοήμερα.</p>}
+      {key==='event'&&<p>Για κάθε συμβάν με ώρα έναρξης. Η επανάκληση στην ώρα της παραμένει ξεχωριστή ειδοποίηση.</p>}
+      {key==='income'&&<p>Μόνο για Owner και Admin, όταν ο συγχρονισμός myDATA εντοπίσει νέο τιμολόγιο εσόδων. Η πρώτη εισαγωγή ιστορικού δεν στέλνει ειδοποιήσεις.</p>}
       <div className="push-columns">
         <div className="push-copy">
           <label>Τίτλος <small aria-hidden="true">{value.title.length}/{limits.title}</small>

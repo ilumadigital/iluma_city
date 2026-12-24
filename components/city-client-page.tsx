@@ -10,7 +10,7 @@ import { CityProposals } from './city-proposals';
 import { CitySubscriptions } from './city-subscriptions';
 import { CityClientFinancialHistory } from './city-client-financial-history';
 import { CityRegistryDetails } from './city-vat-lookup';
-import {StatementButton} from './city-customer-documents';
+import {StatementButton,InvoiceMarks} from './city-customer-documents';
 import { buildClientStatement, statementAmount, statementMoney, statementPageSize,
   type ClientStatement } from '@/lib/city-client-statement';
 import { isBillableInvoice } from '@/lib/mydata-client-matches';
@@ -138,7 +138,7 @@ function Summary({statement}:{statement:Statement}) {
   </>;
 }
 
-function Documents({rows}:{rows:Statement['documents']}) {
+function Documents({rows,files}:{rows:Statement['documents'];files:ClientStatement['files']}) {
   return <table className="mobile-rows">
     <thead><tr><th>Έκδοση</th><th>Παραστατικό</th><th>ΜΑΡΚ</th><th>Καθαρή</th><th>ΦΠΑ</th><th>Σύνολο</th>
       <th>Συμψηφισμός</th><th>Εισπράξεις</th><th>Υπόλοιπο</th></tr></thead>
@@ -149,7 +149,7 @@ function Documents({rows}:{rows:Statement['documents']}) {
           {isCredit(invoice.invoice_type)&&<small>Πιστωτικό</small>}
           {invoice.cancelled_by_mark&&<small>Ακυρωμένο</small>}
           {row.review&&<small>Προς έλεγχο</small>}
-        </td><td data-label="ΜΑΡΚ">{row.mark}</td>
+        </td><td data-label="ΜΑΡΚ"><InvoiceMarks marks={[row.mark]} files={files}/></td>
         <td data-label="Καθαρή">{statementMoney(statementAmount(invoice.net))}</td>
         <td data-label="ΦΠΑ">{statementMoney(statementAmount(invoice.vat))}</td>
         <td data-label="Σύνολο"><strong>{statementMoney(statementAmount(invoice.gross))}</strong></td>
@@ -161,26 +161,26 @@ function Documents({rows}:{rows:Statement['documents']}) {
   </table>;
 }
 
-function Movements({rows}:{rows:Statement['movements']}) {
+function Movements({rows,files}:{rows:Statement['movements'];files?:ClientStatement['files']}) {
   return <table className="mobile-rows">
     <thead><tr><th>Ημερομηνία</th><th>Κίνηση</th><th>Παραστατικό</th><th>ΜΑΡΚ</th><th>Ποσό</th><th>Κατάσταση</th></tr></thead>
     <tbody>{rows.map(row=>{
       if(row.kind==='city')return <tr key={row.category+row.id}>
         <td data-label="Ημερομηνία">{greekDate(row.date)}</td>
         <td data-label="Κίνηση">{{payment:'Είσπραξη CITY',reversal:'Αντιλογισμός',request:'Αίτημα',planned:'Προγραμματισμένη δόση'}[row.category]}</td>
-        <td data-label="Παραστατικό">{row.label}</td><td data-label="ΜΑΡΚ">{row.mark||'—'}</td>
+        <td data-label="Παραστατικό">{row.label}</td><td data-label="ΜΑΡΚ"><InvoiceMarks marks={row.mark?row.mark.split(', '):[]} files={files}/></td>
         <td data-label="Ποσό">{statementMoney(BigInt(row.cents),row.currency)}</td>
         <td data-label="Κατάσταση">{row.remaining!==null?(row.remaining==='0'?'Εξοφλήθηκε':'Υπόλοιπο '+statementMoney(BigInt(row.remaining),row.currency))+(row.due?' · Λήξη '+greekDate(row.due):''):'Καταχωρίστηκε'}</td>
       </tr>;
       if (row.kind==='receipt') return <tr key={'receipt-'+row.id}>
         <td data-label="Ημερομηνία">{greekDate(row.date)}</td><td data-label="Κίνηση">{row.batch_id?'Κοινή είσπραξη':'Είσπραξη'}</td><td data-label="Παραστατικό">{row.label??'—'}</td>
-        <td data-label="ΜΑΡΚ">{row.mark}</td><td data-label="Ποσό">{statementMoney(BigInt(row.cents))}</td>
+        <td data-label="ΜΑΡΚ"><InvoiceMarks marks={[row.mark]} files={files}/></td><td data-label="Ποσό">{statementMoney(BigInt(row.cents))}</td>
         <td data-label="Κατάσταση">{row.voided?'Ακυρωμένη':row.future?'Μελλοντική ημερομηνία':!row.label?'Προς έλεγχο':'Καταχωρισμένη'}</td>
       </tr>;
       const {invoice}=row;
       return <tr key={'document-'+row.mark}>
         <td data-label="Ημερομηνία">{greekDate(row.date)}</td><td data-label="Κίνηση">{isCredit(invoice.invoice_type)?'Πιστωτικό':isBillableInvoice(invoice)?'Τιμολόγιο':'Παραστατικό'}</td>
-        <td data-label="Παραστατικό">{row.label}</td><td data-label="ΜΑΡΚ">{row.mark}</td><td data-label="Ποσό">{statementMoney(statementAmount(invoice.gross))}</td>
+        <td data-label="Παραστατικό">{row.label}</td><td data-label="ΜΑΡΚ"><InvoiceMarks marks={[row.mark]} files={files}/></td><td data-label="Ποσό">{statementMoney(statementAmount(invoice.gross))}</td>
         <td data-label="Κατάσταση">{invoice.cancelled_by_mark?'Ακυρωμένο':row.review?'Προς έλεγχο':'Εκδόθηκε'}</td>
       </tr>;
     })}</tbody>
@@ -275,7 +275,7 @@ export function CityClientPage({id,initialView}:{id:string;initialView?:string})
           {tab==='proposals'&&profile.agreementsAvailable
             ?<CityProposals client={{id,name:profile.client.name,email:profile.client.email}}/>
             :tab==='projects'&&profile.agreementsAvailable
-            ?<CityFinancial client={{id,name:profile.client.name,email:profile.client.email}}/>
+            ?<CityFinancial files={data?.files} client={{id,name:profile.client.name,email:profile.client.email}}/>
             :(tab==='subscriptions'||tab==='renewals')&&profile.agreementsAvailable
               ?<CitySubscriptions key={tab} mode={tab==='subscriptions'?'monthly':'renewals'}
                 client={{id,name:profile.client.name,email:profile.client.email}}/>
@@ -292,8 +292,8 @@ export function CityClientPage({id,initialView}:{id:string;initialView?:string})
               <Summary statement={statement}/>
               {tab==='movements'&&<p>Τα σύνολα αφορούν τιμολόγια. Οι εισπράξεις CITY εμφανίζονται μία φορά με τα συνδεδεμένα ΜΑΡΚ. Μην αθροίζεις αιτήματα και τιμολόγια.</p>}
               <div className="scroll-x">
-                {rows.length>0&&(financeTab==='documents'?<Documents rows={statement.documents.slice(0,limit)}/>:
-                  <Movements rows={statement[financeTab].slice(0,limit)}/>)}
+                {rows.length>0&&(financeTab==='documents'?<Documents files={data?.files} rows={statement.documents.slice(0,limit)}/>:
+                  <Movements files={data?.files} rows={statement[financeTab].slice(0,limit)}/>)}
               </div>
               {!rows.length&&(data?.complete||financeTab==='receipts')&&<p role="status">
                 {financeTab==='documents'?'Δεν βρέθηκαν εκδοθέντα παραστατικά.':'Δεν υπάρχουν καταχωρισμένες κινήσεις για την προβολή.'}
