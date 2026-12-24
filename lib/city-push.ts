@@ -7,6 +7,7 @@ import { subscription, type PushKind } from './city-push-fields';
 import { readPushTemplates } from './city-push-template-db';
 import { renderPush, templateKey } from './city-push-templates';
 import { readAgenda, renderAgenda } from './city-agenda';
+import { calendarCancellations } from './city-calendar-cancellations';
 import { agendaPushes } from './city-agenda-push';
 import { athensDay } from './city-live-fields';
 import { incomeSource, isLeadEvent, pushFacts, type EventKind } from './city-push-events';
@@ -110,7 +111,7 @@ async function recipientAgenda(recipient: string, org: string) {
   const source = await withCityTenant(recipient, org, 'read', (db, id, role) =>
     readAgenda(db, id, role, today.slice(0, 7), today));
   // Google lookups run after the transaction closes, with the same cache and scope as Calendar.
-  const { slots } = await renderAgenda(source);
+  const { slots } = await renderAgenda(source, calendarCancellations(recipient, org));
   return agendaPushes(slots, Date.now());
 }
 

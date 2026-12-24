@@ -66,22 +66,43 @@ export async function reserveBooking(
     );
     if (!held.rowCount) throw busy();
   }
-  const event = appointment({ ...input, lead: leadId, client: target.client ? clientId : null }, org, name);
+  const eventFor = (attempt: number) =>
+    appointment({ ...input, lead: leadId, client: target.client ? clientId : null }, org, name, attempt);
+  const event = eventFor(0);
   const id = calendarItemId(event.id);
-  if (
-    (
-      await db.query(
-        "SELECT 1 FROM city_crm.calendar_removals WHERE organization_id=$1 AND kind='calendar' AND target=$2",
-        [org, id],
-      )
-    ).rowCount
-  )
-    throw new CityAccessError(409, 'Αυτή η ώρα έχει ήδη διαγραφεί. Επίλεξε άλλη ώρα.');
   const key = clientId || target.id;
   const snapshots = await savedMeetings(db, org, [key], clientId ? 'client' : 'lead');
   if (!snapshots.connection)
     throw new CityAccessError(409, 'Σύνδεσε το sales@iluma.gr στις Ρυθμίσεις → Διασυνδέσεις.');
-  return { leadId, clientId, event, id, key, snapshots };
+  return { leadId, clientId, event, id, key, snapshots, eventFor };
+}
+
+type Reservation = Awaited<ReturnType<typeof reserveBooking>>;
+
+// Google retains the IDs of deleted events. Advance only through cancellations
+// confirmed by Google, never on a timeout or during an ordinary request retry.
+export async function bookingSlot(db: PoolClient, org: string, reservation: Reservation) {
+  const { eventFor, snapshots } = reservation;
+  for (let attempt = 0; ; attempt++) {
+    const event = attempt ? eventFor(attempt) : reservation.event;
+    const id = calendarItemId(event.id);
+    const {
+      rows: [state],
+    } = await db.query(
+      `SELECT
+         EXISTS (SELECT 1 FROM city_crm.calendar_removals
+           WHERE organization_id=$1 AND kind='calendar' AND target=$2) AS removed,
+         EXISTS (SELECT 1 FROM city_crm.work_items w
+           JOIN city_crm.work_history h ON (h.organization_id,h.item_id,h.version)=(w.organization_id,w.id,w.version)
+           WHERE w.organization_id=$1 AND w.id=$2 AND w.kind='calendar' AND w.stage='Ακυρώθηκε'
+             AND w.archived AND h.snapshot->>'cancelled_by'='google') AS cancelled
+       FROM city_crm.calendar_connection WHERE organization_id=$1 AND updated_at::text=$3`,
+      [org, id, snapshots.connection.revision],
+    );
+    if (!state) throw new CityAccessError(409, 'Η σύνδεση του Calendar άλλαξε. Δοκίμασε ξανά.');
+    if (state.removed) throw new CityAccessError(409, 'Αυτή η ώρα έχει ήδη διαγραφεί. Επίλεξε άλλη ώρα.');
+    if (!state.cancelled) return { event, id, attempt };
+  }
 }
 
 export async function releaseBooking(

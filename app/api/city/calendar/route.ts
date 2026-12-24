@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { reserveBooking, releaseBooking } from '@/lib/city-bookings';
+import { bookingSlot, reserveBooking, releaseBooking } from '@/lib/city-bookings';
+import { calendarCancellations } from '@/lib/city-calendar-cancellations';
 import { loadMeetings } from '@/lib/city-lead-meetings';
 import { bookingUntil } from '@/lib/city-agenda-fields';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
@@ -138,12 +139,15 @@ async function handle(req: NextRequest) {
     const reservation = await withCityTenant(actor, org, 'write', (db, org) =>
       reserveBooking(db, org, input, lease),
     );
-    const { event, id, snapshots, key, leadId, clientId } = reservation;
+    const { snapshots, key, leadId, clientId } = reservation;
     try {
-      const current = await loadMeetings(snapshots, true);
+      const current = await loadMeetings(snapshots, true, calendarCancellations(actor, org));
       const now = Date.now();
       if (bookingUntil(current[key] ?? [], now) > now)
         throw new CityAccessError(409, 'Υπάρχει ήδη προγραμματισμένο Meet ή ραντεβού. Έλεγξε το Calendar.');
+      const { event, id, attempt } = await withCityTenant(actor, org, 'write', (db) =>
+        bookingSlot(db, org, reservation),
+      );
       const result = await book(event, decrypt(org, 'calendar', snapshots.connection.encrypted));
       try {
         await withCityTenant(actor, org, 'write', async (db, org) => {
@@ -168,7 +172,7 @@ async function handle(req: NextRequest) {
             client_id: clientId,
             due_at: input.when,
             notes: [result.meet || input.location, result.url].filter(Boolean).join('\n'),
-          });
+          }, attempt);
         });
         return json(result);
       } catch {

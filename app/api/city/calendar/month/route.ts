@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { CityAccessError, withCityTenant } from '@/lib/city-tenant';
 import { FinancialInputError } from '@/lib/city-financial-fields';
+import { calendarCancellations } from '@/lib/city-calendar-cancellations';
 import { readAgenda, renderAgenda } from '@/lib/city-agenda';
 import { removeSlot, finishRemovals } from '@/lib/city-agenda-remove';
 export const runtime = 'nodejs';
@@ -19,7 +20,7 @@ async function handle(request: NextRequest) {
       const data = await withCityTenant(actor, org, 'read', (db, id, role) =>
         readAgenda(db, id, role, request.nextUrl.searchParams.get('month') ?? ''),
       );
-      return json(await renderAgenda(data));
+      return json(await renderAgenda(data, calendarCancellations(actor, data.org)));
     }
     if (request.headers.get('origin') !== process.env.BETTER_AUTH_URL) return json({}, 403);
     if (

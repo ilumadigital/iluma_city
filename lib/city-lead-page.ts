@@ -21,7 +21,8 @@ export async function leadPage(db: PoolClient, org: string, query: string, statu
    WHERE a.organization_id=$1 AND a.lead_id=p.id AND a.kind='status_change'
      AND a.outcome='retry' AND a.deleted_at IS NULL
  ),p.timer_started_at,p.created_at) END AS call_started_at,
- EXISTS(SELECT 1 FROM city_crm.work_items w WHERE w.organization_id=$1 AND w.lead_id=p.id
+ EXISTS(SELECT 1 FROM city_crm.work_items w WHERE w.organization_id=$1
+   AND (w.lead_id=p.id OR (p.client_id IS NOT NULL AND w.client_id=p.client_id))
    AND w.kind='calendar' AND NOT w.archived AND w.stage NOT IN ('Ακυρώθηκε','Χάθηκε')) AS has_meeting,
  (SELECT coalesce(json_agg(json_build_object('text',a.note,'at',a.occurred_at,'author',wp.display_name) ORDER BY a.occurred_at DESC,a.id),'[]')
     FROM city_crm.activities a LEFT JOIN city_crm.work_profiles wp
