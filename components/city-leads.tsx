@@ -229,7 +229,7 @@ export function CityLeads() {
                  <button key={action} type="button" disabled={changing!==null} className="button button-outline" onClick={()=>open({action,lead})}>{action}</button>:
                  <BookLead key={action} action={action} offset={skew.current} events={lead.has_meeting?agenda[lead.id]:undefined}
                   disabled={changing!==null||!counts?.canReadCalendar||lead.status==='lost'}
-                  loading={lead.has_meeting&&!agenda[lead.id]} open={()=>open({action,lead})}/>)}
+                  loading={lead.has_meeting&&!offline&&!agenda[lead.id]} open={()=>open({action,lead})}/>)}
                <button type="button" className="button button-red" disabled={changing!==null}
                  aria-label={'Διαγραφή lead · '+lead.company_name} onClick={()=>confirmDelete(lead)}>Διαγραφή</button>
               </div>

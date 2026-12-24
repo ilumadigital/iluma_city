@@ -1,5 +1,6 @@
 import {resumeMessages} from '@/lib/city-messages';
 import {activateLeadContacts,syncLeadCalendar} from '@/lib/city-lead-calendar';
+import {syncCalendarBookings} from '@/lib/city-calendar-sync';
 import {dispatchPush} from '@/lib/city-push';
 import {runSync} from '@/lib/city-mydata-sync';
 import { controlState } from '@/lib/city-automation';
@@ -49,7 +50,10 @@ export async function POST(req:NextRequest) {
       } catch {console.warn('CITY_CONTACT_WORKER_UNAVAILABLE')}
       if(!state.paused&&!paused){
         after(async()=>{try{await resumeMessages(actor,orgId)}catch{console.warn('CITY_MESSAGE_QUEUE_UNAVAILABLE')}});
-        after(async()=>{try{await dispatchPush(actor,orgId,'calendar')}catch{console.warn('CITY_AGENDA_PUSH_UNAVAILABLE')}});
+        after(async()=>{
+          try{await syncCalendarBookings(actor,orgId)}catch{console.warn('CITY_CALENDAR_CHECK_UNAVAILABLE')}
+          try{await dispatchPush(actor,orgId,'calendar')}catch{console.warn('CITY_AGENDA_PUSH_UNAVAILABLE')}
+        });
         try{await dispatchPush(actor,orgId)}catch{console.warn('CITY_PUSH_WORKER_UNAVAILABLE')}
       }
       if(state.paused||(paused&&delivery?.mode!=='mailpit'))return json({paused:true});

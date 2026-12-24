@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { bookingUntil } from '@/lib/city-agenda-fields';
 import { leadNext, meetingTime, type LeadMeeting, type NextAction } from '@/lib/city-lead-next';
@@ -23,39 +23,76 @@ export function useLeadAgenda(leads: Lead[], enabled: boolean) {
 
 export function useContactAgenda(ids: string, source:'lead'|'client', enabled: boolean, revision: unknown) {
   const [agenda, setAgenda] = useState<Agenda>({});
+  const checked = useRef('');
   const [offline, setOffline] = useState(false);
   useEffect(() => {
     if (!enabled || !ids.length) {
+      checked.current = '';
       setAgenda({});
       setOffline(false);
       return;
     }
+    const requestKey = source + ':' + ids;
     const abort = new AbortController();
-    async function read() {
-      if (document.hidden) return;
+    let pending = false;
+    let refreshAgain = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let focusTimer: ReturnType<typeof setTimeout>;
+    async function read(fresh = false) {
+      if (document.hidden || abort.signal.aborted) return;
+      if (pending) {
+        refreshAgain ||= fresh;
+        return;
+      }
+      clearTimeout(timer);
+      pending = true;
+      let delay = 30000;
       try {
-        const response = await fetch('/api/city/leads/appointments?source=' + source + '&ids=' + ids, {
+        const query = new URLSearchParams({ source, ids });
+        if (fresh) query.set('fresh', '1');
+        const response = await fetch('/api/city/leads/appointments?' + query, {
           cache: 'no-store',
           signal: abort.signal,
           credentials: 'same-origin',
         });
         if (!response.ok) throw Error();
-        const result = await response.json();
+        const result: Agenda = await response.json();
         if (!abort.signal.aborted) {
+          if (fresh && !refreshAgain) checked.current = requestKey;
           setAgenda(Object.fromEntries(ids.split(',').map((id) => [id, result[id] ?? []])));
           setOffline(false);
+          const now = Date.now();
+          if (!Object.values(result).some(events => bookingUntil(events, now) > now)) delay = 120000;
         }
       } catch {
+        if (!abort.signal.aborted) setOffline(true);
+      } finally {
+        pending = false;
         if (!abort.signal.aborted) {
-          setAgenda({});
-          setOffline(true);
+          const force = refreshAgain;
+          refreshAgain = false;
+          timer = setTimeout(() => void read(force), force ? 0 : delay);
         }
       }
     }
-    void read();
-    const interval = setInterval(read, 120000);
+    // Calendar commonly opens in a different tab or app. Coalesce focus and
+    // visibility notifications, and never let a slow earlier request win.
+    function resume() {
+      if (document.hidden) return;
+      checked.current = '';
+      clearTimeout(focusTimer);
+      focusTimer = setTimeout(() => void read(true), 120);
+    }
+    void read(checked.current !== requestKey);
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('focus', resume);
+    window.addEventListener('online', resume);
     return () => {
-      clearInterval(interval);
+      clearTimeout(timer);
+      clearTimeout(focusTimer);
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('focus', resume);
+      window.removeEventListener('online', resume);
       abort.abort();
     };
   }, [ids, source, enabled, revision]);

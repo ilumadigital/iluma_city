@@ -30,13 +30,13 @@ export async function listWork(
   coalesce((SELECT call_target FROM city_crm.work_profiles WHERE organization_id=$1 AND user_id=$2),0) AS target`,
     [org, actor],
   );
-  const { rows: items } = await db.query<WorkItem & { original: string }>(
-    `SELECT w.*, CASE WHEN w.kind='calendar' AND (w.lead_id IS NOT NULL OR w.client_id IS NOT NULL) THEN
-  coalesce((SELECT left(h.snapshot->>'due_at',16) FROM city_crm.work_history h
-    WHERE h.organization_id=w.organization_id AND h.item_id=w.id AND h.version=1),
-    to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI')) END AS original,EXISTS(SELECT 1 FROM city_crm.project_agreements j JOIN city_crm.proposals p ON p.organization_id=j.organization_id AND p.agreement_id=j.agreement_id WHERE j.organization_id=w.organization_id AND j.card_id=w.id AND j.released_at IS NULL AND p.state='accepted') AS accepted,to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI') AS due_at,
+  const { rows: items } = await db.query<WorkItem & { original: string; calendar_attempt: string | null }>(
+    `SELECT w.*, h.snapshot->>'calendar_attempt' AS calendar_attempt,
+    CASE WHEN w.kind='calendar' AND (w.lead_id IS NOT NULL OR w.client_id IS NOT NULL) THEN
+      coalesce(left(h.snapshot->>'due_at',16),to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI')) END AS original,EXISTS(SELECT 1 FROM city_crm.project_agreements j JOIN city_crm.proposals p ON p.organization_id=j.organization_id AND p.agreement_id=j.agreement_id WHERE j.organization_id=w.organization_id AND j.card_id=w.id AND j.released_at IS NULL AND p.state='accepted') AS accepted,to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI') AS due_at,
   c.name AS client_name,l.company_name,l.phone,mc.card_id,b.title AS card_title,b.archived AS card_archived,b.stage AS card_stage
   FROM city_crm.work_items w
+  LEFT JOIN city_crm.work_history h ON w.kind='calendar' AND h.organization_id=w.organization_id AND h.item_id=w.id AND h.version=1
   LEFT JOIN city_crm.meeting_cards mc ON mc.organization_id=w.organization_id AND mc.meeting_id=w.id
   LEFT JOIN city_crm.work_items b ON b.organization_id=w.organization_id AND b.id=mc.card_id
   LEFT JOIN city_crm.clients c ON c.organization_id=w.organization_id AND c.id=w.client_id AND c.deleted_at IS NULL
@@ -57,9 +57,9 @@ export async function listWork(
     for (const line of await projectLines(db, org, [...grouped.keys()]))
       grouped.get(line.card_id)?.push(line);
   }
-  return { items:items.map(({original,...item})=>({
+  return { items:items.map(({original,calendar_attempt,...item})=>({
     ...item, calendarLinked: !!(original && linkedEvent(org,{
-      ...item, lead_id:item.lead_id, original, due:item.due_at??''
+      ...item, calendar_attempt, original, due:item.due_at??''
     }))
   })), profiles, ...stats, actor, canRemoveCalendar:['owner','admin','sales'].includes(role), editable: role !== 'viewer' };
 }
@@ -87,7 +87,7 @@ export async function deleteTodo(db: PoolClient, org: string, raw: Record<string
   return {deleted:true};
 }
 
-export async function saveWork(db: PoolClient, org: string, raw: Record<string, unknown>) {
+export async function saveWork(db: PoolClient, org: string, raw: Record<string, unknown>, calendarAttempt = 0) {
   const id = financialId(raw.id);
   if (
     typeof raw.kind !== 'string' ||
@@ -165,8 +165,11 @@ export async function saveWork(db: PoolClient, org: string, raw: Record<string, 
     throw new CityAccessError(409, 'Η εγγραφή έχει αλλάξει. Κάνε ανανέωση πριν συνεχίσεις.');
   await db.query(
     `INSERT INTO city_crm.work_history(organization_id,item_id,version,snapshot)
- SELECT organization_id,id,version,to_jsonb(w) FROM city_crm.work_items w WHERE organization_id=$1 AND id=$2`,
-    [org, id],
+ SELECT organization_id,id,version,to_jsonb(w) ||
+    CASE WHEN version=1 AND kind='calendar' AND $3::int>0 THEN jsonb_build_object('calendar_attempt',$3::int)
+    ELSE '{}'::jsonb END
+ FROM city_crm.work_items w WHERE organization_id=$1 AND id=$2`,
+    [org, id, calendarAttempt],
   );
   return { id, version: result.rows[0].version };
 }

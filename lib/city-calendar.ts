@@ -24,15 +24,18 @@ export async function exchange(values: Record<string, string>) {
   return data;
 }
 
-export function appointmentId(org:string, target:string, kind:string, when:string) {
-  return createHash('sha256').update([org,target,kind,when].join(':')).digest('hex');
+export function appointmentId(org:string, target:string, kind:string, when:string, attempt = 0) {
+  // Preserve all existing IDs. Only a confirmed cancellation starts a new attempt.
+  const key = [org, target, kind, when];
+  if (attempt) key.push(String(attempt));
+  return createHash('sha256').update(key.join(':')).digest('hex');
 }
 
 export function calendarItemId(eventId:string) {
   return eventId.slice(0,8)+'-'+eventId.slice(8,12)+'-4'+eventId.slice(13,16)+'-8'+eventId.slice(17,20)+'-'+eventId.slice(20,32);
 }
 
-export function appointment(input: Record<string, unknown>, org: string, company: string) {
+export function appointment(input: Record<string, unknown>, org: string, company: string, attempt = 0) {
   const { lead, client, kind, when, guest, location } = input;
   const minutes = Number(input.minutes);
   const zone = 'Europe/Athens';
@@ -51,7 +54,7 @@ export function appointment(input: Record<string, unknown>, org: string, company
     (kind === 'visit' && (typeof location !== 'string' || !location.trim() || location.length > 240))
   )
     throw new CityAccessError(400, 'Έλεγξε ημερομηνία, ώρα Αθήνας, διάρκεια και στοιχεία πρόσκλησης.');
-  const id = appointmentId(org,client ? 'client:' + client : String(lead),kind,String(when));
+  const id = appointmentId(org,client ? 'client:' + client : String(lead),kind,String(when),attempt);
   return {
     id,
     summary: (kind === 'meet' ? 'Meet' : 'Ραντεβού') + ' · ' + company,
@@ -160,6 +163,8 @@ export async function book(event: CalendarEvent, credentials: Record<string, unk
     const next = await call(base + '/' + event.id);
     if (next.ok) data = await next.json();
   }
+  if (data.status === 'cancelled')
+    throw new CityAccessError(409, 'Το συμβάν ακυρώθηκε στο Google Calendar. Έλεγξε ξανά την κράτηση.');
   if (data.id !== event.id || !/^https:\/\/(calendar|www)\.google\.com\//.test(data.htmlLink)) throw Error();
   if ('conferenceData' in event && data.conferenceData?.createRequest?.status?.statusCode === 'failure')
     throw new CityAccessError(

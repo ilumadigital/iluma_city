@@ -2125,6 +2125,124 @@ try {
       await db.query('ROLLBACK TO SAVEPOINT client_demo');
     },admin);
     console.log('PASS Client-only appointments, calendar links, opt-in and shared booking protection with converted leads');
+    const {recordCancellations}=await import('../lib/city-calendar-cancellations.ts');
+    const {upcomingBookings}=await import('../lib/city-calendar-sync.ts');
+    const {bookingUntil}=await import('../lib/city-agenda-fields.ts');
+    const {book}=await import('../lib/city-calendar.ts');
+    const {bookingSlot}=await import('../lib/city-bookings.ts');
+    await inContext(async db=>{
+      await db.query('SAVEPOINT google_sync');
+      const encrypted=encryptIntegrationCredentials(org,'calendar',{refresh_token:'fixture'});
+      await db.query(`INSERT INTO city_crm.calendar_connection(organization_id,encrypted) VALUES($1,$2)
+        ON CONFLICT(organization_id) DO UPDATE SET encrypted=EXCLUDED.encrypted`,[org,encrypted]);
+      await db.query("SELECT set_config('app.city_user_id',$1,true)",[salesperson]);
+      const beforeFetch=globalThis.fetch;
+      let reply='active',calendarReadable=true,listed=[],listRequested=false;
+      const changes=[],inserted=[];
+      const persist=async(items,revision)=>changes.push(await recordCancellations(db,org,items,revision));
+      const stamp=Date.parse('2099-01-01T10:00:00Z');
+      globalThis.fetch=async (url,options)=>{
+        const u=new URL(url);
+        if(u.hostname==='oauth2.googleapis.com')return Response.json({access_token:'fixture'});
+        assert.equal(u.hostname,'www.googleapis.com');
+        if(options.method==='POST'){
+          const event=JSON.parse(options.body);
+          inserted.push(event.id);
+          return Response.json({id:event.id,htmlLink:'https://calendar.google.com/fixture',status:'confirmed'});
+        }
+        assert.equal(options.method??'GET','GET');
+        if(u.pathname.endsWith('/events')){
+          if(!calendarReadable)return new Response(null,{status:403});
+          if(u.searchParams.get('fields')==='kind')return Response.json({kind:'calendar#events'});
+          listRequested=u.searchParams.get('showDeleted')==='true';
+          return Response.json({items:listed});
+        }
+        const remoteId=u.pathname.split('/').pop();
+        if(typeof reply==='number')return new Response(null,{status:reply});
+        if(reply==='timeout')throw Error('offline');
+        if(reply==='mismatch')return Response.json({id:'another',status:'cancelled'});
+        if(reply==='cancelled')return Response.json({id:remoteId,status:'cancelled'});
+        return Response.json({id:remoteId,status:'confirmed',start:{dateTime:'2099-01-25T10:00:00+02:00'},
+          end:{dateTime:'2099-01-25T10:30:00+02:00'}});
+      };
+      try {
+        for(const target of [{lead:lead.id,kind:'meet',when:original},{client:created,kind:'visit',when:'2099-01-24T11:15'}]){
+          const source=target.client?'client':'lead',key=target.client??target.lead;
+          const input={...target,minutes:30,location:'Athens'}, lease=randomUUID();
+          const hold=await reserveBooking(db,org,input,lease);
+          const base=await bookingSlot(db,org,hold);
+          assert.equal(base.attempt,0);
+          const workRow={...linked,lead_id:target.lead??null,client_id:target.client??null,id:base.id,due_at:target.when};
+          if(target.client)await saveWork(db,org,workRow);
+          const snapshot=()=>savedMeetings(db,org,[key],source);
+          const snap=await snapshot(),row=snap.rows.find(r=>r.id===base.id);
+          assert.ok(row);
+          const fetchOne=()=>loadMeetings({...snap,rows:[row]},true,persist);
+          reply='active';
+          assert.equal((await fetchOne())[key][0].starts,Date.parse('2099-01-25T08:00:00Z'));
+          const count=changes.length;
+          for(reply of [403,429,503,'timeout','mismatch',404,410]){
+            calendarReadable=false;
+            const pending=(await fetchOne())[key];
+            assert.ok(pending[0].unconfirmed);
+            assert.ok(bookingUntil(pending,stamp)>stamp);
+            assert.equal(changes.length,count);
+          }
+          calendarReadable=true;
+          assert.equal(await recordCancellations(db,org,[{id:row.id,version:row.version+1}],snap.connection.revision),0);
+          assert.equal(await recordCancellations(db,org,[row],'stale-connection'),0);
+          reply='cancelled';
+          const available=await fetchOne();
+          assert.equal(bookingUntil(available[key]??[],stamp),stamp);
+          assert.equal(changes.at(-1),1);
+          assert.equal(await recordCancellations(db,org,[row],snap.connection.revision),0);
+          assert.equal((await snapshot()).rows.some(r=>r.id===base.id),false);
+          const archive=await listWork(db,org,salesperson,'sales','calendar',true);
+          assert.equal(archive.items.find(r=>r.id===base.id).stage,'Ακυρώθηκε');
+          assert.equal((await db.query('SELECT 1 FROM city_crm.calendar_removals WHERE organization_id=$1 AND target=$2',[org,base.id])).rowCount,0);
+          const retry=await bookingSlot(db,org,hold);
+          assert.equal(retry.attempt,1);
+          assert.notEqual(retry.id,base.id);
+          assert.deepEqual(await bookingSlot(db,org,hold),retry);
+          if(target.lead)assert.equal(retry.event.conferenceData.createRequest.requestId,retry.event.id);
+          const result=await book(retry.event,{refresh_token:'fixture'});
+          assert.equal(result.url,'https://calendar.google.com/fixture');
+          assert.equal(inserted.at(-1),retry.event.id);
+          await saveWork(db,org,{...workRow,id:retry.id},retry.attempt);
+          const after=await snapshot();
+          assert.equal(linkedEvent(org,after.rows.find(r=>r.id===retry.id)).id,retry.event.id);
+          const worklist=await listWork(db,org,salesperson,'sales','calendar',false);
+          assert.equal(worklist.items.find(r=>r.id===retry.id).calendarLinked,true);
+          assert.ok((await upcomingBookings(db,org)).rows.some(r=>r.id===retry.id));
+          if(target.client){
+            await db.query('UPDATE city_crm.leads SET client_id=$1 WHERE id=$2',[created,lead.id]);
+            const cross=await savedMeetings(db,org,[lead.id],'lead');
+            assert.ok(cross.rows.some(r=>r.id===retry.id));
+            listed=[{id:retry.event.id,status:'cancelled'}];
+            const grid=await renderAgenda(await readAgenda(db,org,'sales','2099-01'),persist);
+            assert.ok(listRequested);
+            assert.equal(grid.slots.some(s=>s.id===retry.id),false);
+            assert.equal((await snapshot()).rows.some(r=>r.id===retry.id),false);
+          }else{
+            // A moved event won't appear in the old month. Absence isn't cancellation.
+            await renderAgenda(await readAgenda(db,org,'sales','2099-01'),persist);
+            assert.ok((await snapshot()).rows.some(r=>r.id===retry.id));
+            reply=404;
+            await loadMeetings(after,true,persist);
+            assert.equal((await snapshot()).rows.some(r=>r.id===retry.id),false);
+          }
+          assert.equal((await bookingSlot(db,org,hold)).attempt,2);
+          await releaseBooking(db,org,hold,lease);
+        }
+        assert.equal(inserted.length,2);
+        await db.query("SELECT set_config('app.city_user_id',$1,true)",[user]);
+        assert.equal(await upcomingBookings(db,org),undefined);
+      }finally{
+        globalThis.fetch=beforeFetch;
+        await db.query('ROLLBACK TO SAVEPOINT google_sync');
+      }
+    },admin);
+    console.log('PASS Google cancellations, connection failures, moved events, cross-contact sync, same-time rebooking and retries');
     const calendar=()=>inContext(db=>readAgenda(db,org,'sales','2099-01'),salesperson);
     const month=await calendar();
     const localGrid=await renderAgenda({...month,connection:undefined});

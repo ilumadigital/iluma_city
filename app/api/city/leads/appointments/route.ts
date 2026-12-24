@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getVerifiedCityUserId } from '@/lib/city-session';
 import { withCityTenant, CityAccessError } from '@/lib/city-tenant';
+import { calendarCancellations } from '@/lib/city-calendar-cancellations';
 import { savedMeetings, loadMeetings } from '@/lib/city-lead-meetings';
 
 export const runtime = 'nodejs';
@@ -21,7 +22,8 @@ export async function GET(req: NextRequest) {
     const data = await withCityTenant(user, req.headers.get('x-city-organization-id'), 'write', (db, org) =>
       savedMeetings(db, org, ids, source),
     );
-    return json(await loadMeetings(data));
+    const fresh = req.nextUrl.searchParams.get('fresh') === '1';
+    return json(await loadMeetings(data, fresh, calendarCancellations(user, data.org)));
   } catch (e) {
     return json({}, e instanceof CityAccessError ? e.status : 503);
   }

@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
 import type { PoolClient } from 'pg';
 import { CityAccessError } from './city-tenant';
 import { calendarAccess, contactEvent } from './city-calendar';
+import type { OnCancellation } from './city-calendar-cancellations';
 import { linkedEvent, googleMeeting, fields, type Google } from './city-lead-meetings';
 import { decryptIntegrationCredentials } from './city-settings-crypto';
 import { monthGrid, shift, type Slot, type Pending, type Review, type Agenda } from './city-agenda-fields';
@@ -17,6 +18,7 @@ export type Work = {
   client_id: string | null;
   due: string;
   original: string;
+  calendar_attempt: string | null;
   notes: string;
 };
 export type Contact = {
@@ -32,7 +34,7 @@ export type Contact = {
   activated_at: Date | null;
 };
 const zone = 'Europe/Athens';
-export const workIncludingArchive = `SELECT w.id,w.version,w.kind,w.title,w.stage,w.lead_id,w.client_id,w.notes,
+export const workIncludingArchive = `SELECT w.id,w.version,w.kind,w.title,w.stage,w.lead_id,w.client_id,w.notes,h.snapshot->>'calendar_attempt' AS calendar_attempt,
  to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI') AS due,
  coalesce(left(h.snapshot->>'due_at',16),to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI')) AS original
  FROM city_crm.work_items w LEFT JOIN city_crm.work_history h
@@ -98,7 +100,7 @@ export async function readAgenda(db: PoolClient, org: string, role: string, mont
 }
 type Source = Awaited<ReturnType<typeof readAgenda>>;
 type Remote = NonNullable<ReturnType<typeof googleMeeting>> & { allDay: boolean; title?: string };
-const cache = new Map<string, { until: number; events: Promise<Map<string, Remote>> }>();
+const cache = new Map<string, { until: number; events: Promise<Map<string, Remote | null>> }>();
 async function lookup(data: Source, ids: Set<string>) {
   const { org, start, end, connection } = data;
   if (!connection) throw Error();
@@ -109,11 +111,12 @@ async function lookup(data: Source, ids: Set<string>) {
     timeMin: DateTime.fromISO(start, { zone }).toISO()!,
     timeMax: DateTime.fromISO(end, { zone }).toISO()!,
     singleEvents: 'true',
+    showDeleted: 'true',
     timeZone: zone,
     maxResults: '1000',
     fields: 'nextPageToken,items(summary,' + fields + ')',
   });
-  const events = new Map<string, Remote>();
+  const events = new Map<string, Remote | null>();
   const signal = AbortSignal.timeout(9000);
   for (let page = 0; page < 20; page++) {
     const r = await fetch(base + '?' + query, { headers, signal, redirect: 'error', cache: 'no-store' });
@@ -122,8 +125,7 @@ async function lookup(data: Source, ids: Set<string>) {
     for (const event of body.items ?? []) {
       if (!event.id || !ids.has(event.id)) continue;
       const item = googleMeeting(event, event.id);
-      if (item)
-        events.set(event.id, { ...item, allDay: !!event.start?.date, title: event.summary?.slice(0, 240) });
+      events.set(event.id, item && { ...item, allDay: !!event.start?.date, title: event.summary?.slice(0, 240) });
     }
     if (!body.nextPageToken) return events;
     query.set('pageToken', body.nextPageToken);
@@ -140,7 +142,7 @@ function monthEvents(data: Source, ids: Set<string>) {
   if (cache.size > 24) cache.delete(cache.keys().next().value!);
   return events;
 }
-export async function renderAgenda(data: Source): Promise<Agenda> {
+export async function renderAgenda(data: Source, onCancelled?: OnCancellation): Promise<Agenda> {
   const { org, work, contacts, start, end, editable, pending } = data;
   const items: { slot: Slot; remote?: string }[] = [];
   for (const w of work) {
@@ -196,9 +198,14 @@ export async function renderAgenda(data: Source): Promise<Agenda> {
   const ids = new Set(items.flatMap((i) => (i.remote ? [i.remote] : [])));
   const events = ids.size ? await monthEvents(data, ids).catch(() => null) : new Map<string, Remote>();
   const slots: Slot[] = [];
+  const cancelled: { id: string; version: number }[] = [];
   for (const { slot, remote } of items) {
     if (remote && events) {
       const hit = events.get(remote);
+      // An absent event can simply have moved out of this window. Only an
+      // explicit cancelled status for the linked ID updates the CRM.
+      if (hit === null && slot.kind === 'calendar' && slot.stage === 'Ραντεβού')
+        cancelled.push({id:slot.id,version:slot.version});
       if (!hit) continue;
       const a = DateTime.fromMillis(hit.starts, { zone }),
         b = DateTime.fromMillis(hit.ends!, { zone });
@@ -216,6 +223,8 @@ export async function renderAgenda(data: Source): Promise<Agenda> {
     }
     if (slot.day < end && slot.through >= start) slots.push(slot);
   }
+  if (cancelled.length && data.connection && onCancelled)
+    await onCancelled(cancelled, data.connection.revision);
   slots.sort(
     (a, b) =>
       a.day.localeCompare(b.day) || a.time.localeCompare(b.time) || a.title.localeCompare(b.title, 'el'),
