@@ -31,7 +31,7 @@ export async function listWork(
     [org, actor],
   );
   const { rows: items } = await db.query<WorkItem & { original: string }>(
-    `SELECT w.*, CASE WHEN w.kind='calendar' AND w.lead_id IS NOT NULL THEN
+    `SELECT w.*, CASE WHEN w.kind='calendar' AND (w.lead_id IS NOT NULL OR w.client_id IS NOT NULL) THEN
   coalesce((SELECT left(h.snapshot->>'due_at',16) FROM city_crm.work_history h
     WHERE h.organization_id=w.organization_id AND h.item_id=w.id AND h.version=1),
     to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI')) END AS original,EXISTS(SELECT 1 FROM city_crm.project_agreements j JOIN city_crm.proposals p ON p.organization_id=j.organization_id AND p.agreement_id=j.agreement_id WHERE j.organization_id=w.organization_id AND j.card_id=w.id AND j.released_at IS NULL AND p.state='accepted') AS accepted,to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI') AS due_at,
@@ -58,7 +58,7 @@ export async function listWork(
       grouped.get(line.card_id)?.push(line);
   }
   return { items:items.map(({original,...item})=>({
-    ...item, calendarLinked: !!(item.lead_id && original && linkedEvent(org,{
+    ...item, calendarLinked: !!(original && linkedEvent(org,{
       ...item, lead_id:item.lead_id, original, due:item.due_at??''
     }))
   })), profiles, ...stats, actor, canRemoveCalendar:['owner','admin','sales'].includes(role), editable: role !== 'viewer' };

@@ -32,7 +32,7 @@ async function storeRemoval(
 }
 
 async function removeWork(db: PoolClient, org: string, w: Work, reason: string, google: boolean) {
-  const event = w.lead_id ? linkedEvent(org, w) : null;
+  const event = linkedEvent(org, w);
   if (google && !event) throw stale();
   const update = await db.query(
     `UPDATE city_crm.work_items SET archived=true,stage='Ακυρώθηκε',version=version+1,changed_at=clock_timestamp()

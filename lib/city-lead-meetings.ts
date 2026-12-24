@@ -5,7 +5,7 @@ import { appointmentId, calendarAccess, calendarItemId } from './city-calendar';
 import { decryptIntegrationCredentials } from './city-settings-crypto';
 import type { LeadMeeting } from './city-lead-next';
 
-type Saved = { id: string; lead_id: string; original: string; due: string; notes: string; stage: string };
+type Saved = { id: string; lead_id: string | null; client_id: string | null; original: string; due: string; notes: string; stage: string };
 type Connection = { encrypted: string; revision: string };
 export type Google = {
   id?: string;
@@ -23,7 +23,7 @@ const meetUrl = (url?: string) => (url && /^https:\/\/meet\.google\.com\//.test(
 const calendarUrl = (url?: string) =>
   url && /^https:\/\/(?:calendar|www)\.google\.com\//.test(url) ? url : null;
 
-export async function savedMeetings(db: PoolClient, org: string, ids: string[]) {
+export async function savedMeetings(db: PoolClient, org: string, ids: string[], source: 'client' | 'lead' = 'lead') {
   const {
     rows: [connection],
   } = await db.query<Connection>(
@@ -31,14 +31,16 @@ export async function savedMeetings(db: PoolClient, org: string, ids: string[]) 
     [org],
   );
   // The original local time forms part of the Google id, even after a reschedule.
-  const { rows } = await db.query<Saved>(
+  const { rows } = await db.query<Saved & { target: string }>(
     `
-    SELECT w.id,w.lead_id,w.stage,w.notes,to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI') AS due,
+    SELECT w.id,w.lead_id,w.client_id,
+      ${source === 'client' ? 'c.id' : 'l.id'} AS target,w.stage,w.notes,to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI') AS due,
       coalesce(left(h.snapshot->>'due_at',16),to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI')) AS original
     FROM city_crm.work_items w
-    JOIN city_crm.leads l ON l.organization_id=w.organization_id AND l.id=w.lead_id AND l.deleted_at IS NULL
+    LEFT JOIN city_crm.leads l ON l.organization_id=w.organization_id AND l.id=w.lead_id AND l.deleted_at IS NULL
+    LEFT JOIN city_crm.clients c ON c.organization_id=w.organization_id AND c.id=coalesce(w.client_id,l.client_id) AND c.deleted_at IS NULL
     LEFT JOIN city_crm.work_history h ON h.organization_id=w.organization_id AND h.item_id=w.id AND h.version=1
-    WHERE w.organization_id=$1 AND w.kind='calendar' AND w.lead_id=ANY($2::uuid[]) AND NOT w.archived
+    WHERE w.organization_id=$1 AND w.kind='calendar' AND ${source === 'client' ? 'c.id' : 'l.id'}=ANY($2::uuid[]) AND NOT w.archived
       AND w.due_at IS NOT NULL AND w.stage NOT IN ('Ακυρώθηκε','Χάθηκε')
     ORDER BY abs(extract(epoch FROM w.due_at-(now() AT TIME ZONE 'Europe/Athens'))),w.id`,
     [org, ids],
@@ -46,10 +48,12 @@ export async function savedMeetings(db: PoolClient, org: string, ids: string[]) 
   return { org, rows, connection };
 }
 
-// Only access events created for this exact tenant/lead. No matching by display name or arbitrary event links.
+// Only access events created for this exact tenant and original contact. No matching by display name or arbitrary event links.
 export function linkedEvent(org: string, row: Saved) {
+  const target = row.lead_id || (row.client_id ? 'client:' + row.client_id : null);
+  if (!target) return null;
   for (const kind of ['meet', 'visit'] as const) {
-    const id = appointmentId(org, row.lead_id, kind, row.original);
+    const id = appointmentId(org, target, kind, row.original);
     if (calendarItemId(id) === row.id) return { kind, id };
   }
   return null;
@@ -133,7 +137,7 @@ export async function loadMeetings({ org, rows, connection }: Awaited<ReturnType
       };
       const data = update ?? fallback;
       if (!Number.isFinite(data.starts)) continue;
-      (result[row.lead_id] ??= []).push({ ...data, kind: event.kind, stage: row.stage });
+      (result[row.target] ??= []).push({ ...data, kind: event.kind, stage: row.stage });
     }
   }
   await Promise.all(Array.from({ length: Math.min(rows.length, 4) }, worker));

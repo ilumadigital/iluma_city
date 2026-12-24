@@ -13,7 +13,8 @@ export type Work = {
   kind: 'calendar' | 'to-do';
   title: string;
   stage: string;
-  lead_id: string;
+  lead_id: string | null;
+  client_id: string | null;
   due: string;
   original: string;
   notes: string;
@@ -31,7 +32,7 @@ export type Contact = {
   activated_at: Date | null;
 };
 const zone = 'Europe/Athens';
-export const workIncludingArchive = `SELECT w.id,w.version,w.kind,w.title,w.stage,w.lead_id,w.notes,
+export const workIncludingArchive = `SELECT w.id,w.version,w.kind,w.title,w.stage,w.lead_id,w.client_id,w.notes,
  to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI') AS due,
  coalesce(left(h.snapshot->>'due_at',16),to_char(w.due_at,'YYYY-MM-DD"T"HH24:MI')) AS original
  FROM city_crm.work_items w LEFT JOIN city_crm.work_history h
@@ -64,7 +65,7 @@ export async function readAgenda(db: PoolClient, org: string, role: string, mont
     await db.query<Work>(
       workSql +
         ` AND w.due_at IS NOT NULL AND w.stage NOT IN ('Ακυρώθηκε','Χάθηκε')
- AND ((w.due_at>=$2 AND w.due_at<$3) OR (w.kind='calendar' AND w.lead_id IS NOT NULL AND $4))
+ AND ((w.due_at>=$2 AND w.due_at<$3) OR (w.kind='calendar' AND (w.lead_id IS NOT NULL OR w.client_id IS NOT NULL) AND $4))
  ORDER BY w.id`,
       [org, start, end, !!connection],
     )
@@ -143,7 +144,7 @@ export async function renderAgenda(data: Source): Promise<Agenda> {
   const { org, work, contacts, start, end, editable, pending } = data;
   const items: { slot: Slot; remote?: string }[] = [];
   for (const w of work) {
-    const event = w.kind === 'calendar' && w.lead_id ? linkedEvent(org, w) : null;
+    const event = w.kind === 'calendar' ? linkedEvent(org, w) : null;
     const lines = w.notes.split('\n'),
       url = lines.at(-1) ?? '';
     const day = w.due.slice(0, 10);

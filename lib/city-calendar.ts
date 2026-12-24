@@ -24,8 +24,8 @@ export async function exchange(values: Record<string, string>) {
   return data;
 }
 
-export function appointmentId(org:string, lead:string, kind:string, when:string) {
-  return createHash('sha256').update([org,lead,kind,when].join(':')).digest('hex');
+export function appointmentId(org:string, target:string, kind:string, when:string) {
+  return createHash('sha256').update([org,target,kind,when].join(':')).digest('hex');
 }
 
 export function calendarItemId(eventId:string) {
@@ -33,7 +33,7 @@ export function calendarItemId(eventId:string) {
 }
 
 export function appointment(input: Record<string, unknown>, org: string, company: string) {
-  const { lead, kind, when, guest, location } = input;
+  const { lead, client, kind, when, guest, location } = input;
   const minutes = Number(input.minutes);
   const zone = 'Europe/Athens';
   const start = DateTime.fromISO(String(when), { zone });
@@ -51,7 +51,7 @@ export function appointment(input: Record<string, unknown>, org: string, company
     (kind === 'visit' && (typeof location !== 'string' || !location.trim() || location.length > 240))
   )
     throw new CityAccessError(400, 'Έλεγξε ημερομηνία, ώρα Αθήνας, διάρκεια και στοιχεία πρόσκλησης.');
-  const id = appointmentId(org,String(lead),kind,String(when));
+  const id = appointmentId(org,client ? 'client:' + client : String(lead),kind,String(when));
   return {
     id,
     summary: (kind === 'meet' ? 'Meet' : 'Ραντεβού') + ' · ' + company,
@@ -153,7 +153,7 @@ export async function book(event: CalendarEvent, credentials: Record<string, unk
   if (existing && (data.status === 'cancelled' || !sameEvent(event, data)))
     throw new CityAccessError(
       409,
-      'Υπάρχει άλλο συμβάν για αυτό το lead και την ίδια ώρα. Έλεγξε το Calendar.',
+      'Υπάρχει άλλο συμβάν για αυτή την επαφή και την ίδια ώρα. Έλεγξε το Calendar.',
     );
   if ('conferenceData' in event && data.conferenceData?.createRequest?.status?.statusCode === 'pending') {
     await new Promise((done) => setTimeout(done, 800));

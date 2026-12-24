@@ -10,6 +10,8 @@ export type Person = {
   email: string | null;
 };
 export type Draft = {
+  template?: string;
+  values?: import('./city-message-templates.ts').Values;
   channel: Channel;
   audience: Audience;
   subject: string;
@@ -57,28 +59,26 @@ export function address(channel: Channel, value?: string | null) {
   if (channel === 'sms') return mobile(s);
   return s.length <= 254 && /^[^\s@,;:<>()[\]"\\]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(s) ? s.toLowerCase() : null;
 }
-export function expand(value: string, person: Person) {
+type MissingField = (token: string) => void;
+
+export function expand(value: string, person: Person, missing?: MissingField) {
   return value.replace(/\{(company|name|όνομα|email|phone)\}/giu, (_, key: string) => {
-    switch (key.toLowerCase()) {
-      case 'company':
-        return person.company;
-      case 'email':
-        return person.email ?? '';
-      case 'phone':
-        return person.phone ?? '';
-      default:
-        return person.name || person.company;
-    }
+    const field = key.toLowerCase();
+    const text = field === 'company' || field === 'email' || field === 'phone'
+      ? person[field] ?? ''
+      : person.name || person.company;
+    if (!text.trim()) missing?.(key);
+    return text;
   });
 }
-export function personalized(d: Draft, person: Person) {
+export function personalized(d: Draft, person: Person, missing?: MissingField) {
   const subject =
     d.channel === 'sms'
       ? ''
-      : expand(d.subject, person)
+      : expand(d.subject, person, missing)
           .replace(/[\r\n]+/g, ' ')
           .trim();
-  const text = expand(d.body, person).trim();
+  const text = expand(d.body, person, missing).trim();
   const body = d.channel === 'sms' && d.compact ? compactGreek(text) : text;
   return { subject, body, parts: d.channel === 'sms' ? encoding(body).parts : 0 };
 }

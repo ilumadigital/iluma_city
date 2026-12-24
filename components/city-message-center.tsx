@@ -1,20 +1,22 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { EntryDialog } from './city-entry-dialog';
-import { firstContactEmail } from '@/lib/city-lead-contact';
+import { choices, templateCopy } from '@/lib/city-message-templates';
+import { TemplateFields } from './city-template-fields';
+import { athensDay } from '@/lib/city-live-fields';
 import { CityEditor } from './city-editor';
 import { CitySymbol } from './city-symbol';
 import { compactGreek, gsmLimit, smsMeter } from '@/lib/city-bulker';
-import {
-  type Channel,
-  type Draft,
-  type Person,
-  type Preview,
-  type Report,
-  missedText,
-} from '@/lib/city-message-fields';
+import { type Channel, type Draft, type Person, type Preview, type Report } from '@/lib/city-message-fields';
 
-type Target = { source: Person['source']; id: string; name: string; channel: Channel; address: string; firstContact?: boolean };
+type Target = {
+  source: Person['source'];
+  id: string;
+  name: string;
+  channel: Channel;
+  address: string;
+  firstContact?: boolean;
+};
 const endpoint = '/api/city/messages';
 const audiences = { clients: 'Πελάτες', leads: 'Leads', all: 'Όλοι', single: 'Ατομική' };
 const channels = { sms: 'SMS', email: 'Email' };
@@ -105,11 +107,11 @@ function Composer({
   onBusy?: (busy: boolean) => void;
   onSent?: (id: string) => void;
 }) {
-  const initial = target?.firstContact && target.source === 'lead' && target.channel === 'email';
-  const missed = target?.source === 'lead' && !initial;
-  const [useTemplate, selectTemplate] = useState(true);
-  const alternate = useRef({ subject: '', body: '' });
   const channel = target?.channel ?? 'email';
+  const initial = target?.source === 'lead' ? (target.firstContact ? 'initial' : 'missed') : undefined;
+  type Copy = Pick<Draft, 'subject' | 'body' | 'values'>;
+  const copies = useRef(new Map<string, Copy>());
+  const lastTemplate = useRef(initial);
   const [draft, set] = useState<Draft>({
     channel,
     audience: target ? 'single' : 'clients',
@@ -117,9 +119,10 @@ function Composer({
     id: target?.id,
     source: target?.source,
     address: target?.address,
-    subject: initial ? firstContactEmail.subject : missed ? 'Επικοινωνία με την ILUMA Digital Agency' : '',
-    body: initial ? firstContactEmail.body : missed ? missedText[channel] : '',
+    template: initial,
+    ...templateCopy(initial, channel),
   });
+  const available = choices(draft.audience, draft.source);
   const [preview, review] = useState<Preview>();
   const [busy, lock] = useState(false);
   const [approved, confirm] = useState(false);
@@ -129,11 +132,11 @@ function Composer({
   const text = useRef<HTMLTextAreaElement>(null);
   const reviewPane = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (initial && preview) {
+    if (preview) {
       reviewPane.current?.focus({ preventScroll: true });
       reviewPane.current?.scrollIntoView({ block: 'start' });
     }
-  }, [initial, preview]);
+  }, [preview]);
   const key = useRef('');
   const sms = draft.channel === 'sms';
   const update = (patch: Partial<Draft>) => {
@@ -144,12 +147,22 @@ function Composer({
     index(0);
     key.current = '';
   };
-  function switchTemplate(next: boolean) {
-    if (next === useTemplate) return;
-    const saved = alternate.current;
-    alternate.current = { subject: draft.subject, body: draft.body };
-    selectTemplate(next);
-    update(saved);
+  function switchCopy(template?: string, channel = draft.channel, audience = draft.audience) {
+    if (template === draft.template && channel === draft.channel && audience === draft.audience) return;
+    const { subject, body, values } = draft;
+    copies.current.set(draft.channel + ':' + draft.template, { subject, body, values });
+    if (template && template !== 'select' && !choices(audience, draft.source).some((t) => t.id === template))
+      template = 'select';
+    if (template && template !== 'select') lastTemplate.current = template;
+    const cached = copies.current.get(channel + ':' + template);
+    const fields = template === draft.template && !!template ? values : cached?.values;
+    update({
+      template,
+      channel,
+      audience,
+      ...(cached ?? templateCopy(template, channel)),
+      values: fields ?? (template === 'reminder' ? { date: athensDay(new Date()) } : undefined),
+    });
   }
   function insert(marker: string) {
     const el = text.current;
@@ -209,7 +222,9 @@ function Composer({
             className="button button-outline"
             onClick={() => {
               done('');
-              update({ body: '', subject: '' });
+              copies.current.clear();
+              lastTemplate.current = undefined;
+              update({ body: '', subject: '', template: undefined, values: undefined });
             }}
           >
             Νέο μήνυμα
@@ -221,16 +236,6 @@ function Composer({
   return (
     <div className="out-compose">
       <fieldset disabled={busy}>
-        {initial && (
-          <div className="out-choice" role="group" aria-label="Σύνταξη email">
-            <button type="button" aria-pressed={useTemplate} onClick={() => switchTemplate(true)}>
-              Αρχική επικοινωνία
-            </button>
-            <button type="button" aria-pressed={!useTemplate} onClick={() => switchTemplate(false)}>
-              Δικό μου μήνυμα
-            </button>
-          </div>
-        )}
         {!target && (
           <>
             <div className="out-choice">
@@ -239,7 +244,7 @@ function Composer({
                   type="button"
                   key={c}
                   aria-pressed={draft.channel === c}
-                  onClick={() => update({ channel: c })}
+                  onClick={() => switchCopy(draft.template, c)}
                 >
                   <CitySymbol name={c === 'email' ? 'envelope' : 'chat'} />
                   {channels[c]}
@@ -253,7 +258,7 @@ function Composer({
                   key={a}
                   type="button"
                   aria-pressed={draft.audience === a}
-                  onClick={() => update({ audience: a })}
+                  onClick={() => switchCopy(draft.template, draft.channel, a)}
                 >
                   {audiences[a]}
                 </button>
@@ -278,65 +283,105 @@ function Composer({
             <small>Μπορείς να αλλάξεις τον παραλήπτη μόνο για αυτή την αποστολή.</small>
           </label>
         )}
-        {!sms && (
-          <label>
-            Θέμα email
-            <input
-              maxLength={160}
-              value={draft.subject}
-              onChange={(e) => update({ subject: e.target.value })}
-              placeholder="Το θέμα του μηνύματος"
-            />
-          </label>
-        )}
-        <label>
-          Μήνυμα
-          <textarea
-            ref={text}
-            value={draft.body}
-            maxLength={4000}
-            rows={sms ? 5 : 7}
-            placeholder="Γεια σας {name}, …"
-            onChange={(e) => update({ body: e.target.value })}
-          />
-        </label>
-        <div className="out-tokens">
-          {['{name}', '{company}', '{phone}', '{email}'].map((m) => (
-            <button type="button" key={m} onClick={() => insert(m)}>
-              {m}
-            </button>
-          ))}
+        <div className="out-choice" role="group" aria-label="Σύνταξη μηνύματος">
+          <button type="button" aria-pressed={!draft.template} onClick={() => switchCopy()}>
+            Δικό μου μήνυμα
+          </button>
+          <button
+            type="button"
+            aria-pressed={!!draft.template}
+            onClick={() => switchCopy(draft.template || lastTemplate.current || 'select')}
+          >
+            Πρότυπα
+          </button>
         </div>
-        {sms ? (
+        {draft.template && (
           <>
-            <small>Αποστολέας ILUMA · Bulker · Έως {gsmLimit} θέσεις GSM-7 σε 1 SMS</small>
-            {!preview && <small aria-live="polite">
-              {/[{}]|https?:|iluma\.gr\//i.test(draft.body)
-                ? 'Η προεπισκόπηση υπολογίζει το τελικό μήκος με τα στοιχεία κάθε παραλήπτη και τα σύντομα link.'
-                : smsMeter(draft.compact ? compactGreek(draft.body.trim()) : draft.body.trim())}
-            </small>}
-            <label className="agenda-check">
-              <input
-                type="checkbox"
-                checked={!!draft.compact}
-                onChange={(e) => update({ compact: e.target.checked })}
-              />
-              Κεφαλαία χωρίς τόνους για λιγότερα SMS
+            <label>
+              Πρότυπο {channels[draft.channel]}
+              <select value={draft.template} onChange={(e) => switchCopy(e.target.value)}>
+                <option value="select">Επίλεξε πρότυπο</option>
+                {available.map((t) => (
+                  <option value={t.id} key={t.id}>
+                    {t.title}
+                  </option>
+                ))}
+              </select>
             </label>
+            {draft.template === 'feedback' && !target && (
+              <small>
+                Το μήνυμα θα πάει σε όλους τους επιλέξιμους πελάτες, ακόμη κι αν η συνεργασία είναι σε
+                εξέλιξη.
+              </small>
+            )}
+            <TemplateFields key={draft.template} draft={draft} change={(values) => update({ values })} />
           </>
-        ) : (
-          <small>Πρότυπο ILUMA Digital Agency · Απαντήσεις στο sales@iluma.gr · **έντονα**</small>
         )}
-        <button
-          type="button"
-          className={initial ? 'button button-green' : 'button button-outline'}
-          onClick={() => void inspect()}
-          disabled={
-            !draft.body.trim() || (!sms && !draft.subject.trim()) || (!!target && !draft.address?.trim())
-          }
-        >
-          {busy ? 'Επεξεργασία…' : 'Προεπισκόπηση'}
-        </button>
+        {draft.template !== 'select' && (
+          <>
+            {!sms && (
+              <label>
+                Θέμα email
+                <input
+                  maxLength={160}
+                  value={draft.subject}
+                  onChange={(e) => update({ subject: e.target.value })}
+                  placeholder="Το θέμα του μηνύματος"
+                />
+              </label>
+            )}
+            <label>
+              Μήνυμα
+              <textarea
+                ref={text}
+                value={draft.body}
+                maxLength={4000}
+                rows={sms ? 5 : 7}
+                placeholder="Γεια σας {name}, …"
+                onChange={(e) => update({ body: e.target.value })}
+              />
+            </label>
+            <div className="out-tokens">
+              {['{name}', '{company}', '{phone}', '{email}'].map((m) => (
+                <button type="button" key={m} onClick={() => insert(m)}>
+                  {m}
+                </button>
+              ))}
+            </div>
+            {sms ? (
+              <>
+                <small>Αποστολέας ILUMA · Bulker · Έως {gsmLimit} θέσεις GSM-7 σε 1 SMS</small>
+                {!preview && (
+                  <small aria-live="polite">
+                    {/[{}]|https?:|iluma\.gr\//i.test(draft.body)
+                      ? 'Η προεπισκόπηση υπολογίζει το τελικό μήκος με τα στοιχεία κάθε παραλήπτη και τα σύντομα link.'
+                      : smsMeter(draft.compact ? compactGreek(draft.body.trim()) : draft.body.trim())}
+                  </small>
+                )}
+                <label className="agenda-check">
+                  <input
+                    type="checkbox"
+                    checked={!!draft.compact}
+                    onChange={(e) => update({ compact: e.target.checked })}
+                  />
+                  Μετατροπή ελληνικών σε κεφαλαία GSM-7
+                </label>
+              </>
+            ) : (
+              <small>Πρότυπο ILUMA Digital Agency · Απαντήσεις στο sales@iluma.gr · **έντονα**</small>
+            )}
+            <button
+              type="button"
+              className="button button-green"
+              onClick={() => void inspect()}
+              disabled={
+                !draft.body.trim() || (!sms && !draft.subject.trim()) || (!!target && !draft.address?.trim())
+              }
+            >
+              {busy ? 'Επεξεργασία…' : 'Προεπισκόπηση'}
+            </button>
+          </>
+        )}
         {preview && (
           <section className="out-review" ref={reviewPane} tabIndex={-1} aria-label="Προεπισκόπηση μηνύματος">
             <strong>
@@ -408,7 +453,7 @@ export function DirectMessage({ target, close }: { target: Target; close: () => 
   const [busy, setBusy] = useState(false);
   if (target.firstContact) {
     return (
-      <EntryDialog title={'Email · ' + target.name} busy={busy} close={close}>
+      <EntryDialog title={channels[target.channel] + ' · ' + target.name} busy={busy} close={close}>
         <div className="lead-email">
           <Composer target={target} onBusy={setBusy} />
         </div>

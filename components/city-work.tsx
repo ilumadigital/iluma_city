@@ -1,4 +1,5 @@
 'use client';
+import { CitySymbol } from './city-symbol';
 import {CityEditor} from './city-editor';
 import {DeleteRecord} from './city-delete-record';
 import {useLiveVersion} from './city-live';
@@ -82,6 +83,9 @@ export function WorkLookup({
 }
 
 export function CityWork({ mode }: { mode: string }) {
+  const todo = mode === 'to-do';
+  const [mobileStage, chooseStage] = useState('');
+  const [panel, showPanel] = useState<'filters'|'settings'|''>('');
   const [data, setData] = useState<WorkList>();
   const [removing, remove] = useState<WorkItem>();
   const [removeError, removalError] = useState('');
@@ -170,10 +174,10 @@ export function CityWork({ mode }: { mode: string }) {
       stage: stages[mode][0],
       client_id: null,
       lead_id: lead,
-      assignee: null,
+      assignee: todo&&mine ? data?.actor??null : null,
       version: 0,
       archived: false,
-      due_at: null,
+      due_at: todo&&day ? day+'T09:00' : null,
       client_name: null,
       company_name: name,
       phone: null,
@@ -191,6 +195,8 @@ export function CityWork({ mode }: { mode: string }) {
       });
       const body = await r.json();
       if (!r.ok) throw Error(body.error);
+      if (todo && draft) chooseStage(draft.stage);
+      if (todo) showPanel('');
       setDraft(null);
       tick((n) => n + 1);
     } catch (e) {
@@ -228,6 +234,19 @@ export function CityWork({ mode }: { mode: string }) {
   const tasks=invoices.tasks.filter(t=>!archive&&!mine&&!category&&
     (!day||(t.received_on>=start&&t.received_on<=end))&&
     ['Έκδοση τιμολογίου',t.name,t.reason,t.vat_number,invoiceLane(t)].join(' ').toLocaleLowerCase('el').includes(q.trim().toLocaleLowerCase('el')));
+  const lanes = (kanban?stages[mode]:[]).map(stage=>{
+    const cards=rows.filter(r=>r.stage===stage);
+    const bills=tasks.filter(t=>invoiceLane(t)===stage);
+    return {stage,cards,bills,count:cards.length+bills.length};
+  });
+  const selected=mobileStage || lanes.find(l=>l.count)?.stage || lanes[0]?.stage;
+  const filtered=!!(q||day||mine||category);
+  function resetFilters(){
+    setQ('');setDay('');setMine(false);setCategory('');chooseStage('');
+  }
+  function changeArchive(value:boolean) {
+    setArchive(value);setData(undefined);setDraft(null);chooseStage('');
+  }
   const canMove = kanban && edit && !archive && !busy && !draft;
   function move(r: WorkItem, target: number) {
     if (!canMove || !data) return;
@@ -245,7 +264,7 @@ export function CityWork({ mode }: { mode: string }) {
     void save({ action: 'order', kind: mode, stage: r.stage, order });
   }
   const card = (r: WorkItem) => {
-    const lane = kanban ? rows.filter((x) => x.stage === r.stage) : [];
+    const lane = lanes.find(l=>l.stage===r.stage)?.cards??[];
     const orphan=r.kind==='calendar' && r.lead_id && !r.company_name;
     const idx = lane.indexOf(r);
     const overdue = data && r.due_at && r.due_at.slice(0, 10) < data.today && !closed(r);
@@ -269,15 +288,16 @@ export function CityWork({ mode }: { mode: string }) {
         }}
         onDragStart={(e) => e.dataTransfer.setData('text/plain', r.id)}
       >
-        <div>
-          <strong>{r.title}</strong> {r.accepted&&<b style={{color:"#16945b"}}>✓ Αποδεκτή προσφορά</b>} {r.priority === 1 && <span className="badge badge-red">Επείγον</span>}
+        <div className={todo?'task-title':undefined}>
+          {todo&&edit&&!archive?<button type="button" className="task-open" disabled={busy} onClick={()=>setDraft(r)}>{r.title}</button>:<strong>{r.title}</strong>} {r.accepted&&<b style={{color:"#16945b"}}>✓ Αποδεκτή προσφορά</b>} {r.priority === 1 && <span className="badge badge-red">Επείγον</span>}
         </div>
-        <small>
+        {(!todo || who || r.category) && <small>
           {!kanban && names[r.kind] + ' · ' + r.stage + ' '}
-          {r.category} {who && ' · ' + who.display_name}
-        </small>
+          {[r.category,who?.display_name].filter(Boolean).join(' · ')}
+        </small>}
         {r.due_at && (
-          <div className={overdue ? 'tone-red' : ''}>
+          <div className={(todo?'task-date ':'')+(overdue ? 'tone-red' : '')}>
+            {todo&&<CitySymbol name="clock" size={15}/>}
             {overdue ? 'Εκπρόθεσμο · ' : ''}
             {when(r.due_at)}
           </div>
@@ -326,7 +346,32 @@ export function CityWork({ mode }: { mode: string }) {
         {home ? (
           <Link href={'/' + r.kind + '?find=' + encodeURIComponent(r.title)}>Άνοιγμα</Link>
         ) : (
-          edit && (
+          edit && todo ? (
+            <div className="task-controls">
+              {!archive&&<select aria-label={'Στάδιο '+r.title} value={r.stage} disabled={busy}
+                onChange={e=>void save({...r,stage:e.target.value})}>
+                {stages[mode].map(stage=><option key={stage}>{stage}</option>)}
+              </select>}
+              {archive&&<button className="button button-outline" disabled={busy}
+                onClick={()=>void save({...r,archived:false})}>Επαναφορά</button>}
+              <details>
+                <summary aria-label={'Ενέργειες για '+r.title}>•••</summary>
+                <div className="task-tools">
+                  {!archive&&<>
+                    <button className="button button-outline" disabled={busy} onClick={()=>setDraft(r)}>Επεξεργασία</button>
+                    <button className="button button-outline" disabled={busy} onClick={()=>{
+                      if(confirm('Μεταφορά στο αρχείο;'))void save({...r,archived:true});
+                    }}>Αρχείο</button>
+                    {lane.length>1&&<>
+                      <button className="button button-outline" disabled={!canMove||idx===0} onClick={()=>move(r,idx-1)}>↑ Πάνω</button>
+                      <button className="button button-outline" disabled={!canMove||idx===lane.length-1} onClick={()=>move(r,idx+1)}>↓ Κάτω</button>
+                    </>}
+                  </>}
+                  <DeleteRecord kind="todo" id={r.id} version={r.version} title={r.title} disabled={busy} onDeleted={()=>tick(n=>n+1)}/>
+                </div>
+              </details>
+            </div>
+          ) : edit && (
             <div className="city-client-actions">
               {!archive && lane.length > 1 && (
                 <>
@@ -388,150 +433,7 @@ export function CityWork({ mode }: { mode: string }) {
     e.preventDefault();
     void save({ ...Object.fromEntries(new FormData(e.currentTarget)), action: 'profile' });
   }
-  return (
-    <section className="panel city-work">
-      <header>
-        <h2>{home ? 'Σήμερα και επείγοντα' : names[mode]}</h2>
-      </header>
-      <div className="panel-body city-financial">
-        {removing&&<CityEditor title="Διαγραφή συμβάντος" busy={busy} error={removeError} dismiss={()=>remove(undefined)}>
-          <form onSubmit={deleteMeeting} className="out-compose">
-            <strong>{removing.title}{removing.due_at?' · '+when(removing.due_at):''}</strong>
-            <label>Αιτιολογία διαγραφής<input name="reason" maxLength={500} required pattern=".*\S.*" /></label>
-            {removing.calendarLinked&&<label className="agenda-check"><input name="google" type="checkbox"/>
-              Διαγραφή και από το Google Calendar</label>}
-            <button type="submit" className="button button-red" disabled={busy}>{busy?'Διαγραφή…':'Επιβεβαίωση διαγραφής'}</button>
-          </form>
-        </CityEditor>}
-        {removed&&<p role="status">{removed}</p>}
-        {error && <p role="alert">{error}</p>}
-        {!data && !error && <p role="status">Ανάκτηση…</p>}
-        {data && home && (
-          <p>
-            Κλήσεις σήμερα · {data.calls}
-            {data.target ? ' / ' + data.target : ''} · {rows.length} εκκρεμότητες
-          </p>
-        )}
-        <div className="city-client-actions">
-          {!home && (
-            <>
-              <input
-                aria-label="Αναζήτηση"
-                placeholder="Αναζήτηση"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-              />
-              {(mode === 'calendar') && (
-                <>
-                  <label>
-                    Περίοδος
-                    <select
-                      value={period}
-                      onChange={(e) => {
-                        setPeriod(e.target.value);
-                        if (!day) setDay(data?.today || '');
-                      }}
-                    >
-                      <option value="day">Ημέρα</option>
-                      <option value="week">Εβδομάδα</option>
-                      <option value="month">Μήνας</option>
-                    </select>
-                  </label>
-                  <label>
-                    Κατάσταση
-                    <select value={status} onChange={(e) => setStatus(e.target.value)}>
-                      <option value="">Όλες</option>
-                      <option value="late">Εκπρόθεσμα</option>
-                      {stages[mode].map((s) => (
-                        <option key={s}>{s}</option>
-                      ))}
-                    </select>
-                  </label>
-                </>
-              )}
-              {(categories.length > 0 || category) && (
-                <label>
-                  Κατηγορία
-                  <select value={category} onChange={(e) => setCategory(e.target.value)}>
-                    <option value="">Όλες</option>
-                    {[...new Set([...categories, category].filter(Boolean))].map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <label>
-                Ημερομηνία <input type="date" value={day} onChange={(e) => setDay(e.target.value)} />
-              </label>
-              {day && (
-                <button className="button button-outline" onClick={() => setDay('')}>
-                  Όλες οι ημερομηνίες
-                </button>
-              )}
-              <label>
-                <input
-                  type="checkbox"
-                  checked={archive}
-                  onChange={(e) => {
-                    setArchive(e.target.checked);
-                    setData(undefined);
-                    setDraft(null);
-                  }}
-                />{' '}
-                Αρχείο
-              </label>
-            </>
-          )}
-          <label>
-            <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Ανατεθειμένα
-            σε μένα
-          </label>
-          {edit && !archive && (
-            <button className="button button-green" disabled={busy || !!draft} onClick={() => create()}>
-              + Νέα εγγραφή
-            </button>
-          )}
-          <button
-            className="button button-outline"
-            onClick={() => {
-              setDraft(null);
-              tick((n) => n + 1);
-            }}
-          >
-            Ανανέωση
-          </button>
-        </div>
-        {data && mode==='calendar' && (
-          <p role="status">
-            {day
-              ? start.split('-').reverse().join('/') +
-                (end === start ? '' : ' – ' + end.split('-').reverse().join('/'))
-              : 'Όλες οι ημερομηνίες'}{' '}
-            · {rows.length} εγγραφές ·{' '}
-            {stages[mode]
-              .map((s) => s + ' ' + rows.filter((r) => r.kind === mode && r.stage === s).length)
-              .join(' · ')}
-          </p>
-        )}
-        {edit && (
-          <details>
-            <summary>Το όνομά μου στις αναθέσεις και ο στόχος κλήσεων</summary>
-            <form onSubmit={profileForm} key={refresh}>
-              <label>
-                Όνομα
-                <input name="name" required maxLength={100} defaultValue={profile?.display_name} />
-              </label>
-              <label>
-                Κλήσεις ανά ημέρα
-                <input name="target" type="number" min={0} max={1000} defaultValue={data?.target} />
-              </label>
-              <button className="button button-outline" disabled={busy}>
-                Αποθήκευση
-              </button>
-            </form>
-          </details>
-        )}
-        {edit && draft && (
+  function renderItemForm() { return edit && draft && (
           <form
             key={draft.id}
             onSubmit={(e) => {
@@ -648,29 +550,222 @@ export function CityWork({ mode }: { mode: string }) {
               </details>
             )}
           </form>
+        );
+  }
+  const itemForm = renderItemForm();
+  return (
+    <section className={'panel city-work'+(todo?' city-todo':'')}>
+      <header>
+        <h2>{home ? 'Σήμερα και επείγοντα' : todo&&archive?'Αρχείο':names[mode]}
+          {todo&&data&&<span className="task-count">{rows.length+tasks.length}</span>}
+        </h2>
+        {todo&&archive&&<button className="button button-outline" onClick={()=>changeArchive(false)}>Πίσω στις εργασίες</button>}
+        {todo&&edit&&!archive&&<button className="button button-green" disabled={busy||!!draft} onClick={()=>{setError('');create()}}>+ Νέα εργασία</button>}
+      </header>
+      <div className="panel-body city-financial">
+        {removing&&<CityEditor title="Διαγραφή συμβάντος" busy={busy} error={removeError} dismiss={()=>remove(undefined)}>
+          <form onSubmit={deleteMeeting} className="out-compose">
+            <strong>{removing.title}{removing.due_at?' · '+when(removing.due_at):''}</strong>
+            <label>Αιτιολογία διαγραφής<input name="reason" maxLength={500} required pattern=".*\S.*" /></label>
+            {removing.calendarLinked&&<label className="agenda-check"><input name="google" type="checkbox"/>
+              Διαγραφή και από το Google Calendar</label>}
+            <button type="submit" className="button button-red" disabled={busy}>{busy?'Διαγραφή…':'Επιβεβαίωση διαγραφής'}</button>
+          </form>
+        </CityEditor>}
+        {removed&&<p role="status">{removed}</p>}
+        {error && !(todo&&draft) && <p role="alert">{error}</p>}
+        {!data && !error && <p role="status">Ανάκτηση…</p>}
+        {data && home && (
+          <p>
+            Κλήσεις σήμερα · {data.calls}
+            {data.target ? ' / ' + data.target : ''} · {rows.length} εκκρεμότητες
+          </p>
         )}
-        {invoices.error&&<p role="alert">{invoices.error}</p>}
-        {data && !tasks.length && !rows.length && <p>Δεν υπάρχουν εγγραφές σε αυτή την προβολή.</p>}
-        {kanban ? (
-          <div className={mode==='to-do'?'work-lanes todo-lanes':'work-lanes'}>
-            {stages[mode].map((stage) => (
-              <section
-                key={stage}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  const r = rows.find((x) => x.id === e.dataTransfer.getData('text/plain'));
-                  if (r && r.stage !== stage && canMove) void save({ ...r, stage });
-                }}
-              >
-                <h3>
-                  {stage} · {rows.filter((r) => r.stage === stage).length+tasks.filter(t=>invoiceLane(t)===stage).length}
-                </h3>
-                {tasks.filter(t=>invoiceLane(t)===stage).map(t=><InvoiceCard key={t.target} task={t} reload={()=>tick(n=>n+1)}/>)}
-                {rows.filter((r) => r.stage === stage).map(card)}
-              </section>
-            ))}
+        {todo ? <div className="task-toolbar">
+          <div className="task-search">
+            <label>
+              <CitySymbol name="search" size={18}/>
+              <input aria-label="Αναζήτηση εργασιών" type="search" placeholder="Αναζήτηση" value={q}
+                onChange={e=>{setQ(e.target.value);chooseStage('')}}/>
+            </label>
+            <button type="button" title="Ανανέωση" aria-label="Ανανέωση" disabled={busy} onClick={()=>tick(n=>n+1)}>
+              <CitySymbol name="refresh-cw" size={18}/>
+            </button>
+            {edit&&<button type="button" title="Ρυθμίσεις αναθέσεων" aria-label="Ρυθμίσεις αναθέσεων" aria-expanded={panel==='settings'}
+              onClick={()=>showPanel(panel==='settings'?'':'settings')}><CitySymbol name="settings" size={18}/></button>}
           </div>
+          <div className="task-filters" role="group" aria-label="Φίλτρα εργασιών">
+            <button type="button" disabled={!data} aria-pressed={!!day&&day===data?.today}
+              onClick={()=>{setDay(day===data?.today?'':data?.today||'');chooseStage('')}}>Σήμερα</button>
+            <button type="button" aria-pressed={mine} onClick={()=>{setMine(!mine);chooseStage('')}}>Δικές μου</button>
+            <button type="button" aria-expanded={panel==='filters'} onClick={()=>showPanel(panel==='filters'?'':'filters')}>
+              Φίλτρα{(category||day&&day!==data?.today)?' ('+(Number(!!category)+Number(!!day&&day!==data?.today))+')':''}<CitySymbol name="chevron-down" size={14}/>
+            </button>
+            {filtered&&<button type="button" className="task-reset" onClick={resetFilters}>Καθαρισμός</button>}
+          </div>
+          {panel==='filters'&&<div className="task-options">
+            <label>Ημερομηνία<input type="date" value={day} onChange={e=>{setDay(e.target.value);chooseStage('')}}/></label>
+            <label>Κατηγορία<select value={category} onChange={e=>{setCategory(e.target.value);chooseStage('')}}>
+              <option value="">Όλες</option>
+              {[...new Set([...categories,category].filter(Boolean))].map(s=><option key={s}>{s}</option>)}
+            </select></label>
+            <button type="button" className="button button-outline" aria-pressed={archive} disabled={busy}
+              onClick={()=>changeArchive(!archive)}>{archive?'Ενεργές εργασίες':'Αρχείο'}</button>
+          </div>}
+        </div> : (
+        <div className="city-client-actions">
+          {!home && (
+            <>
+              <input
+                aria-label="Αναζήτηση"
+                placeholder="Αναζήτηση"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+              {(mode === 'calendar') && (
+                <>
+                  <label>
+                    Περίοδος
+                    <select
+                      value={period}
+                      onChange={(e) => {
+                        setPeriod(e.target.value);
+                        if (!day) setDay(data?.today || '');
+                      }}
+                    >
+                      <option value="day">Ημέρα</option>
+                      <option value="week">Εβδομάδα</option>
+                      <option value="month">Μήνας</option>
+                    </select>
+                  </label>
+                  <label>
+                    Κατάσταση
+                    <select value={status} onChange={(e) => setStatus(e.target.value)}>
+                      <option value="">Όλες</option>
+                      <option value="late">Εκπρόθεσμα</option>
+                      {stages[mode].map((s) => (
+                        <option key={s}>{s}</option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              )}
+              {(categories.length > 0 || category) && (
+                <label>
+                  Κατηγορία
+                  <select value={category} onChange={(e) => setCategory(e.target.value)}>
+                    <option value="">Όλες</option>
+                    {[...new Set([...categories, category].filter(Boolean))].map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label>
+                Ημερομηνία <input type="date" value={day} onChange={(e) => setDay(e.target.value)} />
+              </label>
+              {day && (
+                <button className="button button-outline" onClick={() => setDay('')}>
+                  Όλες οι ημερομηνίες
+                </button>
+              )}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={archive}
+                  onChange={(e) => {
+                    setArchive(e.target.checked);
+                    setData(undefined);
+                    setDraft(null);
+                  }}
+                />{' '}
+                Αρχείο
+              </label>
+            </>
+          )}
+          <label>
+            <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Ανατεθειμένα
+            σε μένα
+          </label>
+          {edit && !archive && (
+            <button className="button button-green" disabled={busy || !!draft} onClick={() => create()}>
+              + Νέα εγγραφή
+            </button>
+          )}
+          <button
+            className="button button-outline"
+            onClick={() => {
+              setDraft(null);
+              tick((n) => n + 1);
+            }}
+          >
+            Ανανέωση
+          </button>
+        </div>
+        )}
+        {data && mode==='calendar' && (
+          <p role="status">
+            {day
+              ? start.split('-').reverse().join('/') +
+                (end === start ? '' : ' – ' + end.split('-').reverse().join('/'))
+              : 'Όλες οι ημερομηνίες'}{' '}
+            · {rows.length} εγγραφές ·{' '}
+            {stages[mode]
+              .map((s) => s + ' ' + rows.filter((r) => r.kind === mode && r.stage === s).length)
+              .join(' · ')}
+          </p>
+        )}
+        {edit && (!todo||panel==='settings') && (
+          <details open={todo||undefined} className={todo?'task-profile':undefined}
+            onToggle={e=>{if(todo&&!e.currentTarget.open)showPanel('')}}>
+            <summary>Το όνομά μου στις αναθέσεις και ο στόχος κλήσεων</summary>
+            <form onSubmit={profileForm} key={refresh}>
+              <label>
+                Όνομα
+                <input name="name" required maxLength={100} defaultValue={profile?.display_name} />
+              </label>
+              <label>
+                Κλήσεις ανά ημέρα
+                <input name="target" type="number" min={0} max={1000} defaultValue={data?.target} />
+              </label>
+              <button className="button button-outline" disabled={busy}>
+                Αποθήκευση
+              </button>
+            </form>
+          </details>
+        )}
+        {todo && draft && itemForm ?
+          <CityEditor title={draft.version?'Επεξεργασία εργασίας':'Νέα εργασία'} busy={busy} error={error}
+            dismiss={()=>{setDraft(null);setError('')}}>{itemForm}</CityEditor> : itemForm}
+        {invoices.error&&<p role="alert">{invoices.error}</p>}
+        {!todo && data && !tasks.length && !rows.length && <p>Δεν υπάρχουν εγγραφές σε αυτή την προβολή.</p>}
+        {kanban ? (
+          <>
+            {todo&&data&&<div className="task-stages" role="group" aria-label="Κατάσταση εργασιών">
+              {lanes.map(({stage,count})=><button type="button" key={stage} aria-pressed={selected===stage}
+                onClick={()=>chooseStage(stage)}><span>{stage}</span><b>{count}</b></button>)}
+            </div>}
+            {todo&&data&&!rows.length&&!tasks.length?<div className="tasks-empty" role="status">
+              <CitySymbol name={filtered?'search':'circle-check'} size={29}/>
+              <strong>{filtered?'Δεν βρέθηκαν εργασίες':archive?'Το αρχείο είναι άδειο':'Δεν υπάρχουν ακόμα εργασίες'}</strong>
+              {filtered?<button className="button button-outline" onClick={resetFilters}>Καθαρισμός φίλτρων</button>:
+                edit&&!archive&&<span>Πάτησε «Νέα εργασία» για να προσθέσεις την πρώτη.</span>}
+            </div>:<div className={todo?'work-lanes todo-lanes':'work-lanes'}>
+              {lanes.map(({stage,count,cards,bills})=>(
+                <section key={stage} data-active={stage===selected}
+                  onDragOver={e=>e.preventDefault()} onDrop={e=>{
+                    e.preventDefault();
+                    const r=rows.find(x=>x.id===e.dataTransfer.getData('text/plain'));
+                    if(r&&r.stage!==stage&&canMove)void save({...r,stage});
+                  }}>
+                  <h3>{stage}{todo?<span className="task-count">{count}</span>:' · '+count}</h3>
+                  {bills.map(t=><InvoiceCard key={t.target} task={t} reload={()=>tick(n=>n+1)}/>)}
+                  {cards.map(card)}
+                  {todo&&data&&!count&&<p className="task-lane-empty">Καμία εργασία σε αυτό το στάδιο.</p>}
+                </section>
+              ))}
+            </div>}
+          </>
         ) : (
           <div className="work-list">{rows.slice(0, home && !allHome ? 8 : rows.length).map(card)}</div>
         )}
