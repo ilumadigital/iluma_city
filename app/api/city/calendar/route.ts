@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { savedMeetings, loadMeetings } from '@/lib/city-lead-meetings';
+import { reserveBooking, releaseBooking } from '@/lib/city-bookings';
+import { loadMeetings } from '@/lib/city-lead-meetings';
 import { bookingUntil } from '@/lib/city-agenda-fields';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { getVerifiedCityUserId } from '@/lib/city-session';
@@ -9,8 +10,6 @@ import {
   encryptIntegrationCredentials as encrypt,
 } from '@/lib/city-settings-crypto';
 import {
-  appointment,
-  calendarItemId,
   book,
   exchange,
   mailbox,
@@ -135,59 +134,17 @@ async function handle(req: NextRequest) {
       );
       return response;
     }
-    if (typeof input?.lead !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(input.lead))
-      return json({}, 400);
-    input.lead = input.lead.toLowerCase();
-    const lead = await withCityTenant(
-      actor,
-      org,
-      'write',
-      async (db, id) =>
-        (
-          await db.query(
-            `
-    SELECT l.company_name,l.client_id,c.encrypted FROM city_crm.leads l LEFT JOIN city_crm.calendar_connection c USING (organization_id)
-    WHERE l.organization_id=$1 AND l.id=$2 AND l.deleted_at IS NULL`,
-            [id, input.lead],
-          )
-        ).rows[0],
-    );
-    if (!lead) return json({ error: 'Το lead δεν βρέθηκε.' }, 404);
-    if (!lead.encrypted)
-      return json({ error: 'Σύνδεσε το sales@iluma.gr στις Ρυθμίσεις → Διασυνδέσεις.' }, 409);
-    const event = appointment(input, org, lead.company_name);
-    const id = calendarItemId(event.id);
     const lease = randomUUID();
-    const snapshots = await withCityTenant(actor, org, 'write', async (db, org) => {
-      const current = await db.query(
-        'SELECT 1 FROM city_crm.leads WHERE organization_id=$1 AND id=$2 AND deleted_at IS NULL FOR UPDATE',
-        [org, input.lead],
-      );
-      if (!current.rowCount) throw new CityAccessError(404, 'Το lead δεν βρέθηκε.');
-      const held = await db.query(
-        `INSERT INTO city_crm.calendar_bookings(organization_id,lead_id,lease,expires)
-        VALUES($1,$2,$3,now()+interval '90 seconds') ON CONFLICT(organization_id,lead_id)
-        DO UPDATE SET lease=EXCLUDED.lease,expires=EXCLUDED.expires WHERE calendar_bookings.expires<=now()`,
-        [org, input.lead, lease],
-      );
-      if (!held.rowCount) throw new CityAccessError(409, 'Γίνεται ήδη αποθήκευση συνάντησης.');
-      if (
-        (
-          await db.query(
-            "SELECT 1 FROM city_crm.calendar_removals WHERE organization_id=$1 AND kind='calendar' AND target=$2",
-            [org, id],
-          )
-        ).rowCount
-      )
-        throw new CityAccessError(409, 'Αυτή η ώρα έχει ήδη διαγραφεί. Επίλεξε άλλη ώρα.');
-      return savedMeetings(db, org, [input.lead]);
-    });
+    const reservation = await withCityTenant(actor, org, 'write', (db, org) =>
+      reserveBooking(db, org, input, lease),
+    );
+    const { event, id, snapshots, key, leadId, clientId } = reservation;
     try {
       const current = await loadMeetings(snapshots, true);
       const now = Date.now();
-      if (bookingUntil(current[input.lead] ?? [], now) > now)
+      if (bookingUntil(current[key] ?? [], now) > now)
         throw new CityAccessError(409, 'Υπάρχει ήδη προγραμματισμένο Meet ή ραντεβού. Έλεγξε το Calendar.');
-      const result = await book(event, decrypt(org, 'calendar', lead.encrypted));
+      const result = await book(event, decrypt(org, 'calendar', snapshots.connection.encrypted));
       try {
         await withCityTenant(actor, org, 'write', async (db, org) => {
           await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [event.id]);
@@ -207,8 +164,8 @@ async function handle(req: NextRequest) {
             title: event.summary.slice(0, 160),
             stage: 'Ραντεβού',
             priority: 2,
-            lead_id: input.lead,
-            client_id: lead.client_id,
+            lead_id: leadId,
+            client_id: clientId,
             due_at: input.when,
             notes: [result.meet || input.location, result.url].filter(Boolean).join('\n'),
           });
@@ -218,12 +175,7 @@ async function handle(req: NextRequest) {
         return json({ ...result, localError: true });
       }
     } finally {
-      await withCityTenant(actor, org, 'write', (db) =>
-        db.query(
-          'UPDATE city_crm.calendar_bookings SET expires=now() WHERE organization_id=$1 AND lead_id=$2 AND lease=$3',
-          [org, input.lead, lease],
-        ),
-      ).catch(() => {});
+      await withCityTenant(actor, org, 'write', (db) => releaseBooking(db, org, reservation, lease)).catch(() => {});
     }
   } catch (e) {
     if (callback) return finish(false);

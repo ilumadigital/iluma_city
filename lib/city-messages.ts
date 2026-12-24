@@ -10,7 +10,9 @@ import {
 } from './city-settings-crypto';
 import { financialDeliveryConfig, sendFinancialEmail } from './city-financial-mail';
 import { renderBrandedFinancialEmail } from './city-financial-email-template';
-import { encoding, smsBodyLimit, bulker, parseBulker } from './city-bulker';
+import { fillTemplate, privateLink } from './city-message-templates';
+import { listProposals } from './city-proposals';
+import { encoding, gsmLimit, bulker, parseBulker } from './city-bulker';
 import { shortenFinancialLinks } from './city-sms-links';
 import { shortenPublicLinks, saveMessageLinks } from './city-public-sms';
 import { paymentPortalConfig } from './city-payment-links';
@@ -70,8 +72,13 @@ function readDraft(raw: Draft) {
       fail('Συμπλήρωσε έγκυρο παραλήπτη.');
     financialId(raw.id);
   }
+  try {
+    raw = fillTemplate({ ...raw, subject: raw.channel==='sms' ? '' : raw.subject, compact: raw.compact !== false });
+  } catch(e) {
+    fail(e instanceof Error ? e.message : 'Έλεγξε τα πεδία του προτύπου.');
+  }
   if (
-    /\{[^{}\n]*\}/u.test(
+    /[{}]/u.test(
       (raw.subject + ' ' + raw.body).replace(/\{(?:name|company|όνομα|email|phone)\}/giu, ''),
     )
   )
@@ -134,6 +141,11 @@ export async function planMessages(db: PoolClient, org: string, raw: Draft) {
   const draft = readDraft(raw);
   const { channel, audience } = draft;
   const single = audience === 'single';
+  if (draft.template === 'offer' && (raw.subject+' '+raw.body).includes('{offer_link}')) {
+    const offers = await listProposals(db,org,draft.id!);
+    if (!offers.some(p=>p.active && p.link && p.link===draft.values?.offer_link))
+      fail('Επίλεξε ενεργή προσφορά του συγκεκριμένου πελάτη.');
+  }
   const rows = await people(
     db,
     org,
@@ -151,7 +163,7 @@ export async function planMessages(db: PoolClient, org: string, raw: Draft) {
     duplicates = 0,
     parts = 0;
   const links = new Map<string, string>();
-  const config = channel === 'sms' ? paymentPortalConfig() : null;
+  const config = paymentPortalConfig();
   for (const p of rows) {
     const original = address(channel, channel === 'sms' ? p.phone : p.email);
     const to = single ? address(channel, draft.address) : original;
@@ -167,17 +179,28 @@ export async function planMessages(db: PoolClient, org: string, raw: Draft) {
       duplicates++;
       continue;
     }
-    const value = personalized(draft, p);
-    if (config?.org === org) {
+    const value = personalized(draft, p, (token) => {
+      fail('Λείπει η τιμή {' + token + '} για την επαφή «' + p.name + '». Διόρθωσε το μήνυμα.');
+    });
+    if (!single && privateLink(value.subject + ' ' + value.body, config?.origin.host))
+      fail('Οι προσωπικοί σύνδεσμοι Meet, προσφοράς ή πληρωμής επιτρέπονται μόνο σε ατομική αποστολή.');
+    if (channel === 'sms' && config?.org === org) {
       value.body = await shortenFinancialLinks(db, config, value.body, links);
       value.body = await shortenPublicLinks(db, config, value.body, links);
-      value.parts = encoding(value.body).parts;
+    }
+    if (channel==='sms') {
+      const meter=encoding(value.body);
+      if (meter.coding!=='0')
+        fail('Το SMS για «'+p.name+'» έχει χαρακτήρες εκτός GSM-7. Ενεργοποίησε τα κεφαλαία ή αφαίρεσε ειδικούς χαρακτήρες.');
+      if (meter.length>gsmLimit)
+        fail('Το SMS για «'+p.name+'» έχει '+meter.length+' / '+gsmLimit+' θέσεις GSM-7. Μείωσέ το κατά '+(meter.length-gsmLimit)+'.');
+      value.parts=meter.parts;
     }
     if (!value.body || (channel === 'email' && !value.subject)) {
       skipped++;
       continue;
     }
-    if (value.body.length > (channel === 'sms' ? smsBodyLimit : 4000) || value.subject.length > 200)
+    if (value.body.length > 4000 || value.subject.length > 200)
       fail('Το εξατομικευμένο κείμενο υπερβαίνει το όριο. Μείωσέ το και δοκίμασε ξανά.');
     parts += value.parts;
     recipients.set(to, {

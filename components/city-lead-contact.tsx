@@ -26,7 +26,7 @@ function CallLink({ call }: { call: NonNullable<ReturnType<typeof leadCall>> }) 
 }
 
 export function LeadContact({ lead, canMessage }: { lead: Contact; canMessage: boolean }) {
-  const [emailOpen, openEmail] = useState(false);
+  const [channel, compose] = useState<'email'|'sms'>();
   const [editing, edit] = useState(false);
   const [number, setNumber] = useState('');
   const call = leadCall(lead.phone);
@@ -40,8 +40,12 @@ export function LeadContact({ lead, canMessage }: { lead: Contact; canMessage: b
             {editing ? 'Ακύρωση' : 'Κλήση'}
           </button>}
         {canMessage && <button type="button" className="button button-outline" aria-haspopup="dialog"
-          onClick={() => openEmail(true)}>
+          onClick={() => compose('email')}>
           <CitySymbol name="envelope" size={17}/> Email
+        </button>}
+        {canMessage && <button type="button" className="button button-outline" aria-haspopup="dialog"
+          onClick={() => compose('sms')}>
+          <CitySymbol name="chat" size={17}/> SMS
         </button>}
         {!call && editing && <div className="lead-call-number">
           <label>Τηλέφωνο με κωδικό χώρας
@@ -53,10 +57,10 @@ export function LeadContact({ lead, canMessage }: { lead: Contact; canMessage: b
         {(call ?? (editing ? corrected : null))?.kind === 'whatsapp' &&
           <small>Για κλήση, πάτησε το ακουστικό στη συνομιλία του WhatsApp.</small>}
       </div>
-      {emailOpen && canMessage && <DirectMessage target={{
-        source: 'lead', id: lead.id, name: lead.company_name, channel: 'email',
-        address: leadEmail(lead), firstContact: true,
-      }} close={() => openEmail(false)} />}
+      {channel && canMessage && <DirectMessage target={{
+        source: 'lead', id: lead.id, name: lead.company_name, channel,
+        address: channel==='sms' ? lead.phone??'' : leadEmail(lead), firstContact: true,
+      }} close={() => compose(undefined)} />}
     </>
   );
 }

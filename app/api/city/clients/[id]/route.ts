@@ -61,6 +61,9 @@ async function change(req:NextRequest,context:{params:Promise<{id:string}>},acti
           [id,org]
         );
         if (!rows.rows.length) throw new CityAccessError(404,'Active Client not found');
+        if (action==='delete' && (await db.query(
+          'SELECT 1 FROM city_crm.client_bookings WHERE organization_id=$1 AND client_id=$2 AND expires>now()', [org,id]
+        )).rowCount) throw new CityAccessError(409,'Η συνάντηση αποθηκεύεται. Δοκίμασε ξανά σε λίγο.');
         const before=rows.rows[0];
         if (before.version!==version) throw new CityAccessError(409,'Client changed; reload');
         // Preserve the imported legal name and every unrelated field exactly as stored.

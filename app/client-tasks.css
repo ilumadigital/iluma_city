@@ -1,0 +1,136 @@
+/* Client detail actions adapt to the actual space beside the sidebar. */
+.city-ui .city-client-screen {container:client / inline-size}
+.city-ui .city-client-screen .city-client-title {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:18px;margin:16px 0 22px
+}
+.city-ui .city-client-screen .city-client-title h1 {
+  font-size:clamp(19px,1.56vw,23px);line-height:1.28;letter-spacing:-.025em;text-wrap:balance
+}
+.city-ui .city-client-title p {font-size:13px;color:var(--muted)}
+.city-ui .city-client-title .contact-actions {
+  display:grid;grid-auto-flow:column;grid-auto-columns:auto;gap:7px;align-items:stretch
+}
+.city-ui .contact-actions>.button {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;
+  min-width:0;padding:9px 12px;font-size:13px;line-height:1.28;text-align:center;white-space:normal
+}
+.city-ui .contact-actions>.button svg {flex:none}
+.city-ui .contact-actions>.button:first-child:not(:disabled) {background:var(--soft);border-color:transparent;color:var(--brand)}
+.city-ui .contact-actions>.button:nth-child(2):not(:disabled) {background:var(--soft);border-color:transparent;color:var(--brand)}
+.city-ui .city-client-screen>.lead-agenda {background:var(--surface);padding:10px 16px;border:1px solid var(--line);border-radius:14px;margin:0 0 16px}
+.city-ui .contact-sections {display:none}
+.city-ui .city-editor .booking-fields {border:0;min-width:0;padding:0;margin:0;display:grid;gap:14px}
+.city-ui .booking-fields label {display:grid;gap:6px}
+.city-ui .booking-fields :is(input,select) {width:100%;max-width:100%}
+.city-ui .booking-fields p {color:var(--muted);margin:0}
+.city-ui .city-editor h2 {min-width:0;overflow-wrap:anywhere}
+@container client (max-width:1100px) {
+  .city-ui .city-client-title .contact-actions:has(>.button:nth-child(6)) {
+    grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-flow:row;width:min(46cqw,475px)
+  }
+  .city-ui .contact-actions>.button:nth-child(n+5) {grid-column:span 2}
+  .city-ui .contact-actions>.button {padding-inline:6px}
+}
+@container client (max-width:840px) {
+  .city-ui .city-client-screen .city-client-title {grid-template-columns:minmax(0,1fr);gap:14px}
+  .city-ui .city-client-title .contact-actions,
+  .city-ui .city-client-title .contact-actions:has(>.button:nth-child(6)) {
+    width:100%;grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px
+  }
+  .city-ui .contact-actions>.button:nth-child(n) {grid-column:auto;min-height:46px;font-size:14px;padding:8px 6px}
+  .city-ui .city-client-screen .contact-tabs {display:none}
+  .city-ui .city-client-screen .contact-sections {display:block;width:100%;font-size:16px;color:var(--brand);font-weight:620;background-color:var(--tint);margin:0 0 16px}
+}
+.city-ui .template-fields {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0
+}
+.city-ui .template-fields>:not(.short-field) {grid-column:1/-1}
+.city-ui .out-compose .template-fields input {width:100%;max-width:100%;min-width:0}
+.city-ui .lead-contact:has(>.button:nth-child(3))>.button:first-child {grid-column:1/-1}
+.city-ui .out-compose .out-choice button {min-width:0;line-height:1.3}
+@media (max-width:480px) {.city-ui .template-fields {grid-template-columns:minmax(0,1fr)}}
+
+/* To Do */
+.city-ui .city-todo {container:tasks / inline-size}
+.city-ui .city-todo>header,.city-ui .city-todo>header h2,.task-date,.task-title {
+  display:flex;align-items:center;gap:9px;flex-wrap:wrap
+}
+.city-ui .city-todo>header {justify-content:space-between}
+.city-ui .city-todo>header .button {min-height:44px}
+.city-ui .city-todo>.panel-body {display:grid;gap:16px;padding:18px 22px 22px}
+.city-ui .task-count {display:inline-flex;align-items:center;justify-content:center;min-width:25px;height:24px;
+  padding:0 7px;background:var(--soft);color:var(--brand);font-size:13px;font-weight:650;border-radius:8px}
+.city-ui .task-toolbar {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 18px;align-items:center}
+.city-ui .task-search,.city-ui .task-filters {display:flex;align-items:center;gap:7px;min-width:0}
+.city-ui .task-search label {flex:1;display:flex;position:relative;align-items:center;min-width:0}
+.city-ui .task-search label svg {position:absolute;left:12px;color:var(--muted)}
+.city-ui .task-search label input[type=search] {width:100%;padding-left:38px;min-height:44px}
+.city-ui .task-toolbar :is(.task-search,.task-filters) button,.task-controls summary {
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  color:var(--text);background:var(--surface);border:1px solid var(--edge);
+  border-radius:12px;min-height:44px;font:inherit;font-size:13px;font-weight:580;cursor:pointer;padding:7px 12px
+}
+.city-ui .task-toolbar .task-search button,.city-ui .task-controls summary {width:44px;padding:0}
+.city-ui .task-controls summary::-webkit-details-marker {display:none}
+.city-ui .task-toolbar :is(.task-search,.task-filters) button:is([aria-pressed=true],[aria-expanded=true],:hover),
+.city-ui .task-controls details[open] summary {color:var(--brand);background:var(--soft);border-color:var(--brand)}
+.city-ui .task-toolbar .task-filters .task-reset {color:var(--brand);border:none;background:none;padding:4px}
+.city-ui .task-options,.city-ui .task-profile form {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;grid-column:1/-1;
+  gap:12px;align-items:end;background:var(--field);padding:14px;border:1px solid var(--line);border-radius:14px
+}
+.city-ui .task-options label,.task-profile label {display:grid;gap:6px;font-size:13px;font-weight:600}
+.city-ui .task-options :is(input,select),.city-ui .task-profile input {width:100%;min-height:44px}
+.city-ui .city-todo .task-stages {display:none}
+.city-ui .city-todo .todo-lanes {padding:0;gap:13px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.city-ui .city-todo .todo-lanes>section {min-height:150px;padding:12px}
+.city-ui .city-todo .todo-lanes h3 {font-size:14px;margin:0 0 12px;letter-spacing:-.015em}
+.city-ui .todo-lanes h3 .task-count {margin-left:auto;background:var(--surface);color:var(--muted)}
+.city-ui .city-todo .work-card {padding:14px;gap:8px;font-size:14px;grid-template-columns:minmax(0,1fr)}
+.city-ui .city-todo .work-card+ .work-card {margin-top:10px}
+.city-ui .city-todo .work-card small,.city-ui .task-date,.task-lane-empty {font-size:13px;color:var(--muted);opacity:1}
+.city-ui .task-date.tone-red {color:var(--red,#bd3544)}
+.city-ui .task-open {font:inherit;font-weight:640;font-size:15px;line-height:1.4;letter-spacing:-.02em;color:var(--text);padding:0;background:none;border:none;text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.city-ui .task-open:hover {color:var(--brand)}
+.city-ui .task-date {gap:6px}
+.city-ui .task-controls {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start;padding-top:10px;border-top:1px solid var(--line);margin-top:4px}
+.city-ui .task-controls select {width:100%;min-height:44px;font-size:13px}
+.city-ui .city-todo .work-card details,.city-ui .city-todo .work-card summary {margin:0}
+.city-ui .city-todo .task-controls details {display:contents}
+.city-ui .city-todo .task-controls summary {padding:0}
+.city-ui .city-todo .task-tools>:last-child:nth-child(odd) {grid-column:1/-1}
+.city-ui .task-tools {grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(104px,100%),1fr));gap:6px}
+.city-ui .task-tools>.button {padding-inline:5px;font-size:13px}
+.city-ui .city-todo .tasks-empty {display:grid;justify-items:center;gap:7px;text-align:center;background:var(--field);padding:36px 16px;border-radius:16px;color:var(--muted)}
+.city-ui .tasks-empty svg {color:var(--brand);margin-bottom:5px}
+.city-ui .tasks-empty strong {color:var(--text);font-size:16px}
+.city-ui .task-lane-empty {margin:24px 0;text-align:center}
+.city-ui .city-todo .city-editor :is(form,fieldset) {border:0;padding:0!important;margin:0}
+.city-ui .city-todo .city-editor legend {display:none}
+.city-ui .city-todo .city-editor fieldset>.button {margin-top:14px}
+@container tasks (max-width:860px) {
+  .city-ui .task-toolbar {grid-template-columns:minmax(0,1fr)}
+  .city-ui .task-filters {flex-wrap:wrap}
+  .city-ui .city-todo .task-stages {display:grid;grid-template-columns:1fr 1fr 1.24fr;border-radius:14px;background:var(--field);padding:4px;gap:3px}
+  .city-ui .task-stages button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;
+    background:none;border:1px solid transparent;border-radius:11px;color:var(--muted);font:inherit;font-size:13px;font-weight:560;line-height:1.2;padding:8px 2px;cursor:pointer}
+  .city-ui .task-stages button b {font-size:16px;order:-1}
+  .city-ui .task-stages button[aria-pressed=true] {background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);color:var(--brand)}
+  .city-ui .city-todo .todo-lanes {display:block}
+  .city-ui .city-todo .todo-lanes>section {background:none;min-height:0;border:0;padding:0}
+  .city-ui .city-todo .todo-lanes>section[data-active=false],.city-ui .city-todo .todo-lanes h3 {display:none}
+}
+@container tasks (max-width:580px) {
+  .city-ui .city-todo>.panel-body {padding:14px;gap:14px}
+  .city-ui .task-filters button:not(.task-reset) {flex:1;padding:6px;font-size:13px}
+  .city-ui .task-options,.city-ui .task-profile form {grid-template-columns:minmax(0,1fr)}
+  .city-ui .task-search label input[type=search] {font-size:16px}
+  .city-ui .city-todo>header .button {padding-inline:11px;font-size:14px;flex:none;width:auto}
+  .city-ui .task-stages button {font-size:clamp(11px,3.2cqw,13px)}
+}
+@container tasks (max-width:345px) {
+  .city-ui .task-stages button {font-size:10.5px}
+  .city-ui .task-search label input[type=search] {padding-left:10px;font-size:14px}
+  .city-ui .task-search label svg {display:none}
+  .city-ui .task-toolbar .task-filters button:not(.task-reset) {font-size:12px;padding:5px}
+}

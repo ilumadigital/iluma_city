@@ -33,7 +33,7 @@ jobs:
       - name: Financial agreement amount and installment tests
         run: node --disable-warning=ExperimentalWarning --test tests/city-financial-fields.test.mjs
       - name: Offer and SMS fixtures
-        run: node --experimental-strip-types --test tests/city-office.test.mjs
+        run: node --experimental-strip-types --test tests/city-office.test.mjs tests/city-message-templates.test.mjs
       - name: TypeScript
         run: npm run typecheck
       - name: Build

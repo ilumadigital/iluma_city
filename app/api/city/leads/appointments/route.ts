@@ -13,11 +13,13 @@ export async function GET(req: NextRequest) {
     if (process.env.CITY_CRM_ENABLED !== 'true') return json({}, 503);
     const user = await getVerifiedCityUserId(req);
     if (!user) return json({}, 401);
+    const source = req.nextUrl.searchParams.get('source') ?? 'lead';
+    if (source !== 'lead' && source !== 'client') return json({},400);
     const ids = [...new Set((req.nextUrl.searchParams.get('ids') ?? '').split(','))];
     if (ids.length > 100 || ids.some((id) => !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)))
       return json({}, 400);
     const data = await withCityTenant(user, req.headers.get('x-city-organization-id'), 'write', (db, org) =>
-      savedMeetings(db, org, ids),
+      savedMeetings(db, org, ids, source),
     );
     return json(await loadMeetings(data));
   } catch (e) {

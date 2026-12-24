@@ -18,10 +18,13 @@ type Agenda = Record<string, LeadMeeting[]>;
 
 // Keep Google I/O off the critical path of loading, editing and filtering leads.
 export function useLeadAgenda(leads: Lead[], enabled: boolean) {
+  return useContactAgenda(leads.filter((l) => l.has_meeting && l.status !== 'lost').map(l=>l.id).join(','), 'lead', enabled, leads);
+}
+
+export function useContactAgenda(ids: string, source:'lead'|'client', enabled: boolean, revision: unknown) {
   const [agenda, setAgenda] = useState<Agenda>({});
   const [offline, setOffline] = useState(false);
   useEffect(() => {
-    const ids = leads.filter((l) => l.has_meeting && l.status !== 'lost').map((l) => l.id);
     if (!enabled || !ids.length) {
       setAgenda({});
       setOffline(false);
@@ -31,7 +34,7 @@ export function useLeadAgenda(leads: Lead[], enabled: boolean) {
     async function read() {
       if (document.hidden) return;
       try {
-        const response = await fetch('/api/city/leads/appointments?ids=' + ids.join(','), {
+        const response = await fetch('/api/city/leads/appointments?source=' + source + '&ids=' + ids, {
           cache: 'no-store',
           signal: abort.signal,
           credentials: 'same-origin',
@@ -39,7 +42,7 @@ export function useLeadAgenda(leads: Lead[], enabled: boolean) {
         if (!response.ok) throw Error();
         const result = await response.json();
         if (!abort.signal.aborted) {
-          setAgenda(Object.fromEntries(ids.map((id) => [id, result[id] ?? []])));
+          setAgenda(Object.fromEntries(ids.split(',').map((id) => [id, result[id] ?? []])));
           setOffline(false);
         }
       } catch {
@@ -55,7 +58,7 @@ export function useLeadAgenda(leads: Lead[], enabled: boolean) {
       clearInterval(interval);
       abort.abort();
     };
-  }, [leads, enabled]);
+  }, [ids, source, enabled, revision]);
   return { agenda, offline };
 }
 
@@ -70,7 +73,7 @@ const icons: Record<NextAction['action'], SymbolName> = {
   notes: 'notebook-pen',
   none: 'circle-check',
 };
-function MeetingLinks({ item, now }: { item: LeadMeeting; now: number }) {
+export function MeetingLinks({ item, now }: { item: LeadMeeting; now: number }) {
   const title = item.kind === 'meet' ? 'Meet' : 'Ραντεβού';
   const live = item.starts <= now && item.ends !== null && item.ends > now;
   const place = item.location;
@@ -203,6 +206,7 @@ export function BookLead({
   disabled,
   loading,
   open,
+  icon,
 }: {
   action: 'Meet' | 'Ραντεβού';
   events?: LeadMeeting[];
@@ -210,6 +214,7 @@ export function BookLead({
   disabled: boolean;
   loading: boolean;
   open: () => void;
+  icon?: SymbolName;
 }) {
   const [tick, advance] = useState(0);
   const now = Date.now() + offset;
@@ -237,7 +242,7 @@ export function BookLead({
       className={'button ' + (action === 'Meet' ? 'button-green' : 'button-outline')}
       onClick={open}
     >
-      {action}
+      {icon && <CitySymbol name={icon} size={17} />}{action}
     </button>
   );
 }
