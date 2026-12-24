@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { monthGrid, bookingUntil } from '../lib/city-agenda-fields.ts';
+import { agendaPushes } from '../lib/city-agenda-push.ts';
 import { leadClock, athensDay, recentTransmission } from '../lib/city-live-fields.ts';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -10,7 +11,7 @@ import { pushMessage, subscription } from '../lib/city-push-fields.ts';
 import { renderPush, samplePush, scenarios, standardTemplate, templateIssue, templateKey } from '../lib/city-push-templates.ts';
 
 test('Every push scenario has an editable default and a matching sample', () => {
-  assert.equal(new Set(scenarios.map(s => s.key)).size, 15);
+  assert.equal(new Set(scenarios.map(s => s.key)).size, 18);
   for (const {key, kind, sample} of scenarios) {
     assert.equal(templateKey(kind, sample), key);
     const template = standardTemplate(key);
@@ -42,6 +43,43 @@ test('Push copy only accepts allowed markers, retains the destination and treats
   assert.ok(Buffer.byteLength(JSON.stringify(oversized)) < 2400);
   assert.equal(renderPush('payment', {amountCents:'100', method:'bank_transfer'},
     {...standardTemplate('bank'),title:'Πίστωση {ποσό}'}).title,'Πίστωση 1,00 €');
+});
+
+test('Athens daily summary and per-event reminders use different stable keys', () => {
+  const day='2026-12-24';
+  const event={id:'a',kind:'calendar',stage:'Ραντεβού',title:'Σχεδιασμός',day,through:day,time:'10:30'};
+  const allDay={...event,id:'b',kind:'contact',time:'',title:'Private number'};
+  const slots=[event,allDay,{...event,id:'c',stage:'Ακυρώθηκε'},
+    {...event,id:'d',kind:'to-do',stage:'Ολοκληρώθηκε'}];
+  const morning=Date.parse(day+'T08:00:00Z');
+  assert.deepEqual(agendaPushes([],morning),[]);
+  assert.deepEqual(agendaPushes(slots,morning-1),[]);
+  const due=agendaPushes(slots,morning);
+  assert.deepEqual(due.map(x=>x.kind),['event','agenda']);
+  assert.deepEqual(due[1].facts,{eventCount:'2'});
+  assert.equal(due[1].ref,day);
+  assert.equal(due[0].facts.eventTime,'10:30');
+  assert.deepEqual(agendaPushes(slots,morning+60000),due);
+  assert.deepEqual(agendaPushes(slots,morning+30*60000),[]);
+  assert.deepEqual(agendaPushes([{...event,time:'11:00'}],morning).map(x=>x.kind),['agenda']);
+  const moved=agendaPushes([{...event,time:'11:00'}],morning+30*60000);
+  assert.notEqual(moved[0].ref,due[0].ref);
+  assert.equal(agendaPushes([{...allDay,time:'10:30'}],morning)[0].facts.eventTitle,'Επικοινωνία με lead');
+  const next={...event,day:'2027-07-01',through:'2027-07-01',time:'00:10'};
+  assert.equal(agendaPushes([next],Date.parse('2027-06-30T20:40:00Z'))[0].kind,'event');
+  assert.equal(agendaPushes([next],Date.parse('2027-07-01T07:00:00Z'))[0].kind,'agenda');
+  const dst={...event,starts:Date.parse('2027-10-31T03:15:00+02:00'),time:'03:15',day:'2027-10-31',through:'2027-10-31'};
+  assert.equal(agendaPushes([dst],dst.starts-1800000)[0].facts.eventTime,'03:15');
+});
+
+test('Calendar and myDATA template fields stay scoped and keep MARK as text',()=>{
+  const income={...standardTemplate('income'),body:'{ΜΑΡΚ} · {ποσό}'};
+  assert.equal(templateIssue(income),'');
+  assert.equal(renderPush('income',{invoiceMark:'99999999999999999999',amountCents:'100'},income).body,
+    '99999999999999999999 · 1,00 €');
+  assert.ok(templateIssue({...standardTemplate('agenda'),body:'{ΜΑΡΚ}'}));
+  assert.ok(templateIssue({...standardTemplate('event'),body:'{τηλέφωνο}'}));
+  assert.equal(samplePush(standardTemplate('event')).path,'/calendar');
 });
 
 test('Lead thresholds use server time and include the exact boundary', () => {
@@ -218,6 +256,9 @@ test('Service worker renders event titles and restricts offer and client destina
     return opened;
   };
   assert.equal(await click(notification.data.path), origin + offer.path);
+  assert.equal(await click(pushMessage('agenda').path),origin+'/calendar');
+  assert.equal(await click(pushMessage('event').path),origin+'/calendar');
+  assert.equal(await click(pushMessage('income').path),origin+'/invoices');
   assert.equal(await click(pushMessage('converted', { clientId: id }).path), origin + '/clients/' + id);
   for (const path of [
     '//outside.example.test',

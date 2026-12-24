@@ -719,10 +719,13 @@ try {
    assert.deepEqual(calls,[['transmitted','0',false],['received','0',false]]);
    const initial=await archive();
    assert.equal(initial.documents.length,3);
+   const publications=()=>run(async db=>(await db.query(
+     'SELECT id,mark FROM city_crm.income_push_events WHERE organization_id=$1 ORDER BY mark',[org])).rows);
+   assert.deepEqual(await publications(),[]);
    assert.ok(initial.complete);
    assert.ok(!initial.due);
    {
-     const {invoiceAttention,invoiceContext,storePdf}=await import('../lib/city-invoice-files.ts');
+     const {invoiceAttention,invoiceContext,storePdf,invoiceFiles}=await import('../lib/city-invoice-files.ts');
      const {customerStatement}=await import('../lib/city-statement-data.ts');
      const {statementPdf}=await import('../lib/city-statement-pdf.ts');
      const {statementXlsx}=await import('../lib/city-statement-xlsx.ts');
@@ -758,6 +761,8 @@ try {
        await assert.rejects(save(name));
        const next=await save('updated.pdf',first.version);
        assert.notEqual(next.version,first.version);
+       const files=await run(db=>invoiceFiles(db,org,'100000009',initial.documents));
+       assert.deepEqual(files,{'101':{filename:'updated.pdf',version:next.version,day:job.finish}});
        await assert.rejects(save(name,first.version));
        assert.equal((await inContext(db=>db.query('SELECT * FROM city_crm.invoice_pdfs'))).rowCount,0);
        assert.equal(await run(db=>invoiceAttention(db,org,admin)),1);
@@ -805,6 +810,7 @@ try {
    });
    const previous=await archive();
    assert.equal(previous.issue,'rate_limit');
+   assert.deepEqual(await publications(),[]);
    const {assertReceiptIdentity}=await import('../lib/city-invoice-receipts.ts');
    const checkVersion=()=>run(db=>assertReceiptIdentity(db,org,{clientId:created,mark:'101',country:'GR',vat:'100000001',
      issuer:'100000009',grossCents:'2500',archiveAt:initial.captured.toISOString()}));
@@ -847,10 +853,38 @@ try {
    await refresh(q=>q.source==='transmitted'?{...page,invoices:[{...synthetic,mark:'350',invoice_type:'5.1',related_marks:['201']}]}:empty);
    const historicalView=await run(db=>localArchive(db,job,{from:'0001-01-01',to:'2000-01-01',laterCredits:true}));
    assert.deepEqual(historicalView.documents.map(r=>r.mark),['350']);
+   assert.deepEqual((await publications()).map(x=>x.mark),['201','300','301']);
+   const incomeKey='income:'+(await publications())[0].id;
+   assert.equal(await factsFor(incomeKey),undefined);
+   assert.equal((await factsFor(incomeKey,admin)).amountCents,'2500');
+   assert.equal((await factsFor(incomeKey,admin)).invoiceMark,'201');
+   const {claimSql}=await import('../lib/city-push.ts');
+   const device='d'.repeat(64);
+   await run(db=>db.query(`INSERT INTO city_crm.push_devices(organization_id,recipient,device,secret,activated_at)
+     VALUES($1,$2,$3,'demo',now()-interval '1 hour')`,[org,admin,device]));
+   const claimIncome=()=>run(async db=>(await db.query(claimSql,[org,admin,device,true])).rows.map(r=>r.event_key));
+   const claimed=[];
+   for(let i=0;i<10;i++){
+     const keys=await claimIncome();
+     claimed.push(...keys);
+     if(!keys.length)break;
+   }
+   assert.equal(claimed.filter(key=>key===incomeKey).length,1);
+   await due();
+   await refresh(q=>q.source==='transmitted'?{...page,invoices:[{...synthetic,mark:'301'},
+     {...synthetic,mark:'400',issuer_vat:'999999999'}],cancellations:[{invoice_mark:'201',cancellation_mark:'405'}]}
+     :{...empty,invoices:[{...synthetic,mark:'98765432101234567895'}]});
+   assert.deepEqual((await publications()).map(x=>x.mark),['201','300','301']);
+   assert.equal(await factsFor(incomeKey,admin),undefined);
+   console.log('PASS income notifications ignore baseline, failed sync, resync, credit, wrong issuer and incoming documents');
    console.log('PASS persistent shared archive, concurrent readers, 429 checkpoint, high MARK, atomic conflict and cancellation');
    console.log('PASS scheduled read-only myDATA, duplicate VAT, unique lease, pause, RLS and retention of last complete snapshot');
   }
   const claim={clientId:created,mark:'1000990',country:'GR',vat:'100000001',issuer:'100000009',grossCents:'50000'};
+  const {customerStatement}=await import('../lib/city-statement-data.ts');
+  const statement=()=>inContext(db=>customerStatement(db,org,created),admin);
+  const statementMarks=async()=>(await statement()).groups.flatMap(g=>g.rows.flatMap(row=>row.marks));
+  const beforeStatement=await statement();
   const beforeLink=await inContext(db=>availableInvoicePayments(db,org,claim),admin);
   assert.ok(beforeLink.some(payment=>payment.id===partial.paymentId&&payment.available_cents==='50000'));
   const allocationId=randomUUID();
@@ -860,6 +894,17 @@ try {
   assert.equal(linked.length,1);
   assert.equal(linked[0].cents,'50000');
   assert.equal(linked[0].financial_payment_id,partial.paymentId);
+  const afterStatement=await statement();
+  assert.deepEqual(afterStatement.groups.map(g=>g.totals),beforeStatement.groups.map(g=>g.totals));
+  assert.deepEqual(await statementMarks(),[claim.mark]);
+  const active=await inContext(db=>readFinancialWorkspace(db,org,created,0),admin);
+  assert.deepEqual(active.payments.find(p=>p.id===partial.paymentId).invoice_marks,[claim.mark]);
+  assert.deepEqual(active.receivables.find(r=>r.id===first.id).invoice_marks,[claim.mark]);
+  const {statementXlsx}=await import('../lib/city-statement-xlsx.ts');
+  const {unzipSync,strFromU8}=await import('fflate');
+  const xml=strFromU8(unzipSync(statementXlsx(afterStatement))['xl/worksheets/sheet1.xml']);
+  assert.ok(xml.includes('Παραστατικό')&&xml.includes('>'+claim.mark+'</t>')&&xml.includes('r="G'));
+  assert.ok(!xml.includes('undefined'));
   assert.equal((await workspace()).totals[0].collected_cents,'61500');
   if(asOf.today>='2026-12-07'){
     await inContext(async db=>{
@@ -869,6 +914,7 @@ try {
         VALUES ($1,$2,$3,'999999',550,'2026-12-07',$4)`,[org,randomUUID(),created,admin]);
       const {rows:[receipt]}=await db.query("SELECT id FROM city_crm.invoice_receipts WHERE invoice_mark='999999' AND organization_id=$1",[org]);
       assert.deepEqual(await pushFacts(db,org,'receipt:'+receipt.id),{company:'Synthetic client',amountCents:'550'});
+      assert.deepEqual((await customerStatement(db,org,created)).direct,[{day:'2026-12-07',mark:'999999',cents:'550'}]);
       const yearRows=await annualLedger(db,org,2026);
       const customer=yearRows.find(r=>r.client_id===created&&r.currency==='EUR');
       assert.equal(customer.bank,'61500');
@@ -881,9 +927,11 @@ try {
   await assert.rejects(inContext(db=>recordInvoiceAllocation(db,org,admin,otherInvoice,randomUUID(),partial.paymentId,1n),admin),{status:409});
   await inContext(db=>unlinkInvoiceAllocation(db,org,admin,claim.mark,allocationId,'Synthetic correction'),admin);
   assert.equal((await inContext(db=>readInvoiceReceipts(db,org,[claim.mark]),admin))[0].voided,true);
+  assert.deepEqual(await statementMarks(),[]);
   await inContext(db=>recordInvoiceAllocation(db,org,admin,otherInvoice,randomUUID(),partial.paymentId,50000n),admin);
   await act({action:'reverse',paymentId:partial.paymentId,reason:'Synthetic reconciliation reversal',receivedOn:'2026-12-07'});
   assert.equal((await inContext(db=>readInvoiceReceipts(db,org,[otherInvoice.mark]),admin))[0].voided,true);
+  assert.deepEqual(await statementMarks(),[]);
   assert.equal(await factsFor('payment:'+partial.paymentId),undefined);
   const {parseWebsiteLead,saveWebsiteLead,verifyWebsiteLeadSignature,websiteLeadPath} = await import('../lib/city-website-leads.ts');
   const leadInput={submissionId:'synthetic_'+randomUUID(),fullName:'Contact Person',service:'SEO',email:'lead@example.test',
@@ -936,7 +984,7 @@ try {
     assert.equal(updates.filter(r=>r.status==='fulfilled').length,1);
     assert.equal(updates.find(r=>r.status==='rejected').reason.status,409);
     for(const s of scenarios)if(s.key!=='bank')await save(standardTemplate(s.key));
-    assert.equal((await inContext(db=>readPushTemplates(db,org),admin)).length,15);
+    assert.equal((await inContext(db=>readPushTemplates(db,org),admin)).length,scenarios.length);
     assert.deepEqual((await inContext(db=>readPushTemplates(db,org),salesperson)).map(r=>r.key),['test']);
     assert.equal((await inContext(db=>readPushTemplates(db,randomUUID()),admin)).length,0);
     const workerRead=()=>inContext(async db=>{
@@ -977,6 +1025,13 @@ try {
   const device='f'.repeat(64);
   const claimPush=(actor=salesperson)=>inContext(db=>db.query(claimSql,[org,actor,device,false]),actor);
   await inContext(db=>db.query("INSERT INTO city_crm.push_devices(organization_id,recipient,device,secret,activated_at) VALUES($1,$2,$3,'synthetic',now()-interval '1 minute')",[org,salesperson,device]),salesperson);
+  const {agendaClaimSql}=await import('../lib/city-push.ts');
+  const now=new Date().toISOString();
+  const upcoming=[{kind:'agenda',ref:'today',due:now},{kind:'event',ref:'meeting:1',due:now}];
+  const claimAgenda=()=>inContext(db=>db.query(agendaClaimSql,[org,salesperson,device,false,JSON.stringify(upcoming)]),salesperson);
+  const agendaKeys=(await Promise.all([claimAgenda(),claimAgenda()])).flatMap(r=>r.rows.map(job=>job.event_key));
+  assert.deepEqual(agendaKeys.sort(),['agenda:today','event:meeting:1']);
+  assert.equal((await claimAgenda()).rowCount,0);
   const claimedPush=await Promise.all([claimPush(),claimPush()]);
   assert.equal(claimedPush.flatMap(r=>r.rows).filter(r=>r.event_key.startsWith('lead:')).length,1);
   const keys=claimedPush.flatMap(r=>r.rows.map(row=>row.event_key));
@@ -1894,6 +1949,12 @@ try {
       assert.equal((await check()).callback,'2099-01-02T10:00');
       const {readAgenda,renderAgenda}=await import('../lib/city-agenda.ts');
       const agenda=await renderAgenda({...await readAgenda(db,org,'owner','2099-01'),connection:undefined});
+      const {agendaPushes}=await import('../lib/city-agenda-push.ts');
+      const window=await readAgenda(db,org,'owner','2099-01','2099-01-02');
+      const reminders=agendaPushes((await renderAgenda({...window,connection:undefined})).slots,
+        Date.parse('2099-01-02T09:30:00+02:00'));
+      assert.ok(reminders.some(e=>e.ref.includes(key)&&e.facts.eventTime==='10:00'));
+      assert.ok(!JSON.stringify(reminders).includes('6912345000'));
       assert.equal(agenda.slots.filter(s=>s.id===key&&s.time==='10:00'&&s.end==='10:15'&&s.title.includes('6912345000')).length,1);
       const oldEnv={...process.env};
       try{

@@ -37,10 +37,12 @@ export async function invoiceAttention(db:PoolClient,org:string,user:string){
 }
 
 export async function invoiceFiles(db:PoolClient,org:string,issuer:string,documents:PeriodInvoice[]){
-  const marks=documents.filter(d=>d.source==='transmitted'&&isIssuedBy(d,issuer)&&!d.cancelled_by_mark).map(d=>d.mark);
+  const days=new Map(documents.filter(d=>d.source==='transmitted'&&isIssuedBy(d,issuer)&&!d.cancelled_by_mark)
+    .map(d=>[d.mark,d.issue_date]));
+  const marks=Array.from(days.keys());
   if(!marks.length)return {};
   const {rows}=await db.query('SELECT mark,filename,version FROM city_crm.invoice_pdfs WHERE organization_id=$1 AND issuer=$2 AND mark=ANY($3::text[])',[org,issuer,marks]);
-  return Object.fromEntries(rows.map(({mark,filename,version})=>[mark,{filename,version}]));
+  return Object.fromEntries(rows.map(({mark,filename,version})=>[mark,{filename,version,day:days.get(mark)!}]));
 }
 
 // Resolve the invoice in this tenant's current local cache. Never trust a browser-supplied client, VAT or PDF.

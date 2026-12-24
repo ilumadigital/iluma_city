@@ -1,5 +1,6 @@
 import 'server-only';
 import type { PoolClient } from 'pg';
+import { receiptCents } from './city-receipt-amounts';
 import type { PushFacts, PushKind } from './city-push-fields';
 
 export type EventKind = Exclude<PushKind, 'test'>;
@@ -7,6 +8,13 @@ export type EventKind = Exclude<PushKind, 'test'>;
 export function isLeadEvent(kind: EventKind) {
   return ['lead','callback', 'orange', 'red', 'converted'].includes(kind);
 }
+
+// Re-evaluate the current credentials, cancellation and archive permissions on every attempt.
+export const incomeSource = `FROM city_crm.income_push_events i
+  JOIN city_crm.mydata_records r USING (organization_id,credentials_at,mark)
+  JOIN city_crm.integration_credentials c ON c.organization_id=i.organization_id
+    AND c.provider='mydata' AND c.updated_at=i.credentials_at
+  WHERE i.organization_id=$1 AND r.cancellation IS NULL AND i.created_at>=now()-interval '1 day'`;
 
 // Fetch only claimed events, under the recipient's current permissions, immediately
 // before delivery. Nothing identifying is copied to the durable delivery queue.
@@ -87,6 +95,21 @@ export async function pushFacts(db: PoolClient, org: string, key: string) {
         FROM city_crm.invoice_receipts r JOIN city_crm.clients c ON c.organization_id=r.organization_id AND c.id=r.client_id
         WHERE r.organization_id=$1 AND coalesce(r.batch_id,r.id)=$2 AND r.voided_at IS NULL
         HAVING count(*)>0`);
+    case 'income': {
+      const { rows: [invoice] } = await db.query<{
+        mark: string; number: string; gross: string; company: string | null;
+      }>(`SELECT i.mark,concat_ws(' / ',r.document->>'series',r.document->>'serial') AS number,
+        r.document->>'gross' AS gross,coalesce((
+          SELECT CASE WHEN count(*)=1 THEN min(buyer.name) END
+          FROM city_crm.client_billing_profiles b JOIN city_crm.clients buyer
+            ON buyer.organization_id=b.organization_id AND buyer.id=b.client_id AND buyer.deleted_at IS NULL
+          WHERE b.organization_id=i.organization_id AND b.vat_country=r.document->>'counterpart_country'
+            AND b.vat_number=r.document->>'counterpart_vat'),r.document->>'counterpart_name') AS company
+        ${incomeSource} AND i.id=$2`, [org, id]);
+      if (!invoice) return;
+      return { invoiceMark: invoice.mark, invoiceNumber: invoice.number, company: invoice.company,
+        amountCents: receiptCents(invoice.gross)?.toString() };
+    }
     case 'invoice':
       return first(`
         SELECT c.name AS company,p.amount_cents::text AS "amountCents",p.currency

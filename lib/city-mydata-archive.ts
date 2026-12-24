@@ -5,7 +5,7 @@ import { CityAccessError, withCityTenant } from './city-tenant';
 import { fetchMydataPage } from './city-mydata';
 import { decryptMydataCredentials } from './city-settings-crypto';
 import { MydataReadError } from '@/lib/mydata-read-errors';
-import { collectMydataPages, crossSourceConflicts, mergeMydataPeriod, isIssuedBy,
+import { collectMydataPages, crossSourceConflicts, mergeMydataPeriod, isIssuedBy, isBillableInvoice,
   type MydataSource, type PeriodInvoice } from '@/lib/mydata-client-matches';
 import type { MydataPage } from './mydata-parser';
 import { athensDay, recentTransmission } from './city-live-fields';
@@ -93,6 +93,18 @@ async function publish(db:PoolClient,key:ArchiveKey,delta:Delta){
   // Never infer deletion from a missing MARK. Cancellations may arrive on a later page or before the invoice.
   const values=[key.org,key.revision];
   if(delta.documents.length){
+    // Compare with the last published records before the upsert. The surrounding
+    // savepoint discards events on conflict; the initial archive is a silent baseline.
+    const issuer=decryptMydataCredentials(key.org,key.encrypted).issuerVat;
+    const marks=issuer ? delta.documents.filter(d=>d.source==='transmitted' && isIssuedBy(d,issuer)
+      && isBillableInvoice(d) && !delta.cancellations.has(d.mark)).map(d=>d.mark) : [];
+    if(marks.length) await db.query(`INSERT INTO city_crm.income_push_events(organization_id,credentials_at,mark)
+      SELECT a.organization_id,a.credentials_at,m.mark FROM city_crm.mydata_archive a
+      CROSS JOIN unnest($3::text[]) m(mark)
+      WHERE a.organization_id=$1 AND a.credentials_at=$2 AND a.captured_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM city_crm.mydata_records r
+        WHERE r.organization_id=$1 AND r.credentials_at=$2 AND r.mark=m.mark)
+      ON CONFLICT DO NOTHING`,[...values,marks]);
     const saved=await db.query(`INSERT INTO city_crm.mydata_records AS r(organization_id,credentials_at,mark,issued,document)
       SELECT $1,$2,d->>'mark',d->>'issue_date',d-'cancelled_by_mark' FROM jsonb_array_elements($3::jsonb) d
       ON CONFLICT(organization_id,credentials_at,mark) DO UPDATE SET

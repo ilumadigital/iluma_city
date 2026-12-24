@@ -1,14 +1,14 @@
 import 'server-only';
 import {strToU8,zipSync} from 'fflate';
 import {financialLogo} from './city-financial-logo';
-import {heading,contacts,columns,summaryLabels,figures,future,values,bankLine,dateLabel,type StatementView} from './city-statement-view';
+import {heading,contacts,columns,summaryLabels,figures,future,values,markText,directHeading,directColumns,bankLine,dateLabel,type StatementView} from './city-statement-view';
 
 const sheet='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const office='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const relationships='http://schemas.openxmlformats.org/package/2006/relationships';
 const main='application/vnd.openxmlformats-officedocument.spreadsheetml.';
 const xml=(s:string)=>s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-const cols='ABCDEF';
+const cols='ABCDEFG';
 const styles=`<styleSheet xmlns="${sheet}">
 <fonts count="4">${['25272C','171717','FFFFFF','171717'].map((color,i)=>'<font>'+(i?'<b/>':'')+'<sz val="'+[10,11,10,15][i]+'"/><color rgb="FF'+color+'"/><name val="Calibri"/></font>').join('')}</fonts>
 <fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>
@@ -40,21 +40,35 @@ export function statementXlsx(view:StatementView){
    rows.push(`<row r="${r}" ht="${height}" customHeight="1">${body}</row>`);
  }
  const tall=(text:string,width:number)=>10+16*text.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(line.length/width)),0);
- add([['',0],[heading+'   ·   '+dateLabel(view.today),1,5]],51);
- add([['Εταιρεία έκδοσης',2,3],['Πελάτης',2,3]]);
+ add([['',0],[heading+'   ·   '+dateLabel(view.today),1,6]],51);
+ add([['Εταιρεία έκδοσης',2,3],['Πελάτης',2,4]]);
  const parties=[view.issuer,view.customer].map(p=>[p.name,...contacts(p)]);
- parties[0].forEach((_,i)=>add(parties.map(p=>[p[i],0,3]),Math.max(...parties.map(p=>tall(p[i],52)))));
+ parties[0].forEach((_,i)=>add(parties.map((p,j)=>[p[i],0,j?4:3]),Math.max(...parties.map(p=>tall(p[i],52)))));
  for(const {totals:t,rows:entries,banks} of view.groups){
-   add([['Σύνοψη · '+t.currency,1,6]],34);
-   add(summaryLabels.map(s=>[s,2,2]));
-   add(figures(t).map((v,i)=>[v,i===2?4:7,2]),28);
-   add([[future(t),0,6]]);
-   add([['Κινήσεις · '+t.currency,1,6]],34);
+   add([['Σύνοψη · '+t.currency,1,7]],34);
+   add(summaryLabels.map((s,i)=>[s,2,i?2:3]));
+   add(figures(t).map((v,i)=>[v,i===2?4:7,i?2:3]),28);
+   add([[future(t),0,7]]);
+   add([['Κινήσεις · '+t.currency,1,7]],34);
    add(columns.map(s=>[s,3]));
-   entries.forEach((m,i)=>add([[m.day,5],[m.description,i%2?9:0],...values(m).map<Cell>(v=>[v,i%2?8:6])],tall(m.description,40)));
-   if(!entries.length)add([['Δεν υπάρχουν κινήσεις.',0,6]]);
-   if(banks.length)add([['Τραπεζικοί λογαριασμοί · '+t.currency,2,6]]);
-   banks.forEach(b=>add([[bankLine(b),0,6]],tall(bankLine(b),112)));
+   entries.forEach((m,i)=>{
+     const style=i%2?9:0;
+     const marks=markText(m.marks.slice(0,12));
+     add([[m.day,5],[m.description,style],[marks,style],...values(m).map<Cell>(v=>[v,i%2?8:6])],
+       Math.max(tall(m.description,35),tall(marks,20)));
+     for(let j=12;j<m.marks.length;j+=12){
+       const more=markText(m.marks.slice(j,j+12));
+       add([['',style],['Συνέχεια',style],[more,style]],tall(more,20));
+     }
+   });
+   if(!entries.length)add([['Δεν υπάρχουν κινήσεις.',0,7]]);
+   if(banks.length)add([['Τραπεζικοί λογαριασμοί · '+t.currency,2,7]]);
+   banks.forEach(b=>add([[bankLine(b),0,7]],tall(bankLine(b),112)));
+ }
+ if(view.direct.length){
+   add([[directHeading,1,7]],34);
+   add(directColumns.map((s,i)=>[s,3,i===1?3:2]));
+   view.direct.forEach((r,i)=>add([[r.day,5,2],[r.mark,i%2?9:0,3],[r.cents,i%2?8:6,2]]));
  }
  const files:Record<string,string>={
    '[Content_Types].xml':`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -70,7 +84,7 @@ export function statementXlsx(view:StatementView){
    'xl/styles.xml':styles,
    'xl/worksheets/sheet1.xml':`<worksheet xmlns="${sheet}" xmlns:r="${office}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
     <sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews>
-    <cols>${[20,53,21,21,21,21].map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols>
+    <cols>${[20,46,27,21,21,21,21].map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols>
     <sheetData>${rows.join('')}</sheetData><mergeCells count="${merges.length}">${merges.join('')}</mergeCells>
     <pageSetup orientation="landscape" paperSize="9" fitToWidth="1" fitToHeight="0"/><drawing r:id="rId1"/></worksheet>`,
    'xl/worksheets/_rels/sheet1.xml.rels':rels([['drawing','../drawings/drawing1.xml']]),

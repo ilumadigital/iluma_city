@@ -21,6 +21,13 @@ export const scenarios = [
   { key: 'orange', kind: 'orange', group: 'Leads', label: 'Πορτοκαλί χρονόμετρο · 8 ώρες', fields: contact, sample: lead },
   { key: 'red', kind: 'red', group: 'Leads', label: 'Κόκκινο χρονόμετρο · 2 ώρες', fields: contact, sample: lead },
   { key: 'converted', kind: 'converted', group: 'Leads', label: 'Μετατροπή σε πελάτη', fields: ['όνομα', 'εταιρεία'], sample: lead },
+  { key: 'agenda', kind: 'agenda', group: 'Ημερολόγιο', label: 'Πρόγραμμα ημέρας · 10:00',
+    fields: ['πλήθος'], sample: { eventCount: '3' } },
+  { key: 'event', kind: 'event', group: 'Ημερολόγιο', label: 'Υπενθύμιση · 30 λεπτά πριν',
+    fields: ['συμβάν', 'ώρα'], sample: { eventTitle: 'Συνάντηση με Aster Studio', eventTime: '12:30' } },
+  { key: 'income', kind: 'income', group: 'myDATA', label: 'Νέο τιμολόγιο εσόδων · μία φορά ανά ΜΑΡΚ',
+    fields: ['εταιρεία', 'παραστατικό', 'ΜΑΡΚ', 'ποσό'],
+    sample: { ...sale, invoiceNumber: 'Α / 42', invoiceMark: '400000000000042' } },
   { key: 'offer', kind: 'offer', group: 'Προσφορές', label: 'Αποδοχή προσφοράς', fields: ['προσφορά', 'εταιρεία'], sample: { company: sale.company, offerTitle: sale.project } },
   { key: 'deposit', kind: 'deposit', group: 'Εισπράξεις', label: 'Καταθετήριο προς έλεγχο', fields: payment, sample: sale },
   { key: 'bank', kind: 'payment', group: 'Εισπράξεις', label: 'Καταχώριση τραπεζικής κατάθεσης', fields: payment, sample: { ...sale, method: 'bank_transfer' } },
@@ -42,6 +49,7 @@ export type PushTemplate = {
 };
 export const limits = { title: 140, body: 280 };
 const markers = {
+  συμβάν: '{συμβάν}', πλήθος: '{πλήθος}', παραστατικό: '{παραστατικό}', ΜΑΡΚ: '{ΜΑΡΚ}',
   ώρα:'{ώρα}',τηλέφωνο:'{τηλέφωνο}',όνομα: '{όνομα}', εταιρεία: '{εταιρεία}', υπηρεσία: '{υπηρεσία}',
   έργο: '{έργο}', ποσό: '{ποσό}', προσφορά: '{προσφορά}',
 };

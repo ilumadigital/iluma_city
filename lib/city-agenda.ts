@@ -45,11 +45,11 @@ export const contactSql = `SELECT id,lead_id,service,company_name,contact_on::te
 // Preserve its Google entry until a user explicitly chooses to remove it.
 export const reviewWhere = `organization_id=$1 AND cancelled_at IS NOT NULL AND attempts>0
  AND sync_after IS NOT NULL AND (lease IS NULL OR sync_after<=now())`;
-export async function readAgenda(db: PoolClient, org: string, role: string, month: string) {
+export async function readAgenda(db: PoolClient, org: string, role: string, month: string, pushDay?: string) {
   if (!/^20\d\d-(0[1-9]|1[012])$/.test(month)) throw new CityAccessError(400, 'Μη έγκυρος μήνας.');
   const days = monthGrid(month),
-    start = days[0],
-    end = shift(days[41], 1);
+    start = pushDay ?? days[0],
+    end = pushDay ? shift(pushDay, 2) : shift(days[41], 1);
   const editable = ['owner', 'admin', 'sales'].includes(role);
   const connection = editable
     ? (
@@ -75,7 +75,7 @@ export async function readAgenda(db: PoolClient, org: string, role: string, mont
       [org, start, end, !!connection],
     )
   ).rows;
-  const pending = editable
+  const pending = editable && !pushDay
     ? (
         await db.query<Pending>(
           `SELECT target,kind,removed_at FROM city_crm.calendar_removals
@@ -84,7 +84,7 @@ export async function readAgenda(db: PoolClient, org: string, role: string, mont
         )
       ).rows
     : [];
-  const reviews = editable
+  const reviews = editable && !pushDay
     ? (
         await db.query<Review>(
           `SELECT id,contact_on::text,company_name,service FROM city_crm.lead_followups
@@ -130,7 +130,7 @@ async function lookup(data: Source, ids: Set<string>) {
   throw Error();
 }
 function monthEvents(data: Source, ids: Set<string>) {
-  const key = [data.org, data.connection?.revision, data.start].join(':');
+  const key = [data.org, data.connection?.revision, data.start, data.end].join(':');
   const signature = key + ':' + Array.from(ids).join(',');
   const old = cache.get(signature);
   if (old && old.until > Date.now()) return old.events;
@@ -202,6 +202,7 @@ export async function renderAgenda(data: Source): Promise<Agenda> {
       const a = DateTime.fromMillis(hit.starts, { zone }),
         b = DateTime.fromMillis(hit.ends!, { zone });
       Object.assign(slot, {
+        starts: hit.starts,
         day: a.toISODate(),
         through: b.minus({ milliseconds: 1 }).toISODate(),
         time: hit.allDay ? '' : a.toFormat('HH:mm'),

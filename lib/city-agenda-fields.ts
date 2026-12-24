@@ -10,6 +10,7 @@ export type Slot = {
   day: string;
   through: string;
   time: string;
+  starts?: number;
   end: string;
   stage: string;
   linked: boolean;

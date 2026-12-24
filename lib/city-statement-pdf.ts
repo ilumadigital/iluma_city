@@ -3,7 +3,7 @@ import PDFDocument from 'pdfkit';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {financialLogo} from './city-financial-logo';
-import {heading,contacts,columns,summaryLabels,figures,future,values,bankLine,dateLabel,money,type StatementView} from './city-statement-view';
+import {heading,contacts,columns,summaryLabels,figures,future,movementCells,receiptCells,directHeading,directColumns,bankLine,dateLabel,money,type StatementView} from './city-statement-view';
 
 export async function statementPdf(view:StatementView){
  const [normal,bold]=await Promise.all(['DejaVuSans.ttf','DejaVuSans-Bold.ttf'].map(name=>
@@ -47,14 +47,16 @@ export async function statementPdf(view:StatementView){
    }
    y+=13;
  }
- const widths=[83,263,106,106,106,106];
+ const widths=[80,179,134,94,95,94,94];
  function row(cells:string[],header=false,band=false){
-   const h=Math.max(24,...cells.map((c,i)=>height(c,widths[i]-14,9,header||i===5)+12));
-   if(y+h>544){start();section('Κινήσεις · συνέχεια');row(columns,true)}
+   const direct=cells.length===3;
+   const sizes=direct?[175,370,225]:widths;
+   const h=Math.max(24,...cells.map((c,i)=>height(c,sizes[i]-14,9,header||i===cells.length-1)+12));
+   if(y+h>544){start();section(direct?directHeading:'Κινήσεις · συνέχεια');row(direct?directColumns:columns,true)}
    if(header||band)doc.rect(x,y,w,h).fill(header?ink:pale);
    let pos=x;
    cells.forEach((c,i)=>{
-     label(c,pos+7,y+6,widths[i]-14,9,header||i===5,header?'#ffffff':ink,i>=2);pos+=widths[i];
+     label(c,pos+7,y+6,sizes[i]-14,9,header||i===cells.length-1,header?'#ffffff':ink,i>=(direct?2:3));pos+=sizes[i];
    });y+=h;
  }
  for(const {totals:t,rows,banks} of view.groups){
@@ -72,7 +74,12 @@ export async function statementPdf(view:StatementView){
    });
    y+=h+6;label(future(t),x,y,w,8,false,muted);y+=23;
    section('Κινήσεις');row(columns,true);
-   rows.forEach((m,i)=>row([dateLabel(m.day),m.description,...values(m).map(v=>money(v,t.currency))],false,!!(i%2)));
+   rows.forEach((m,i)=>{
+     // Bound each printed row so that a long list of MARKs can cross a page.
+     row(movementCells({...m,marks:m.marks.slice(0,12)}),false,!!(i%2));
+     for(let j=12;j<m.marks.length;j+=12)
+       row(['','Συνέχεια',m.marks.slice(j,j+12).join('\n'),'','','',''],false,!!(i%2));
+   });
    if(!rows.length){label('Δεν υπάρχουν κινήσεις.',x,y+6,w,9,false,muted);y+=22}
    y+=18;
    banks.forEach((b,i)=>{
@@ -82,6 +89,11 @@ export async function statementPdf(view:StatementView){
      if(!i||next)section('Τραπεζικοί λογαριασμοί · '+t.currency);
      label(line,x,y,w);y+=h;
    });
+ }
+ if(view.direct.length){
+   if(y+85>544)start();else y+=12;
+   section(directHeading);row(directColumns,true);
+   view.direct.forEach((r,i)=>row(receiptCells(r),false,!!(i%2)));
  }
  doc.end();return done;
 }

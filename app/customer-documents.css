@@ -35,15 +35,20 @@
 .cd-summary>div{background:#f2f4f6;padding:12px;border-radius:8px}
 .cd-summary>div:last-child{background:#edfac5}
 .city-ui .cd-summary strong{font-size:18px;color:#171717}
-.cd-moves>div{display:grid;grid-template-columns:1fr 2.45fr repeat(4,1.12fr);gap:8px;padding:10px;font-size:12px;font-variant-numeric:tabular-nums}
+.cd-marks{display:grid;gap:4px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.cd-marks a{font-weight:600}
+.cd-moves>div{display:grid;grid-template-columns:82px minmax(100px,1fr) 140px repeat(4,minmax(80px,1fr));gap:8px;padding:10px;font-size:12px;font-variant-numeric:tabular-nums}
 .cd-moves>div:first-child{background:#171717;color:white}
 .cd-moves>div:nth-child(odd):not(:first-child){background:#f2f4f6}
-.cd-moves>div>*:nth-child(n+3){text-align:right}
+.cd-moves>div>:nth-child(3){white-space:pre-line}
+.cd-moves>div>*:nth-child(n+4),.cd-direct>div>:last-child{text-align:right}
+.cd-direct>div{grid-template-columns:1fr 2fr 1fr}
 .cd-moves>div>*:last-child{font-weight:bold}
-@container (max-width:700px){
+@container (max-width:725px){
  .cd-moves>div:first-child{display:none}
  .cd-moves>div{grid-template-columns:1fr 1fr;border-top:1px solid #ddd}
- .cd-moves>div>*:nth-child(n+3){text-align:left}
+ .cd-moves>div>*:nth-child(n+3),.cd-direct>div>:last-child{text-align:left}
+ .cd-moves:not(.cd-direct)>div>:nth-child(3),.cd-direct>div>:last-child{grid-column:1/-1}
  .cd-moves span:before{display:block;content:attr(data-title);font-size:11px;color:#62676e;font-weight:400}
 }
 @container (max-width:500px){
