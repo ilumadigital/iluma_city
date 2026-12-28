@@ -9,7 +9,7 @@ import {CityEditor} from './city-editor';
 
 import {LeadHeader,useLeadAgenda,BookLead} from './city-lead-next';
 import {noteVat} from '@/lib/city-lead-next';
-import {LeadContact} from './city-lead-contact';
+import {AddLeadContact,LeadContact} from './city-lead-contact';
 import {leadCall} from '@/lib/city-lead-contact';
 import {LeadInvitation} from './city-lead-invitation';
 import {LeadCsv} from './city-lead-csv';
@@ -218,7 +218,9 @@ export function CityLeads() {
               </div>
             </td>
             <td data-label="Ενέργειες">
-              {lead.status==='retry'&&!lead.client_id&&<LeadContact lead={lead} canMessage={!!counts?.canMessage}/>}
+              {lead.status==='retry'&&!lead.client_id
+                ? <LeadContact lead={lead} canMessage={!!counts?.canMessage}/>
+                : <div className="lead-contact"><AddLeadContact lead={lead}/></div>}
               {counts?.canMessage&&lead.status==='retry'&&lead.callback&&noteAction(lead.notes[0]?.text??'').command==='na'&&
                <button type="button" className="button button-outline msg-launch out-missed" onClick={()=>compose(lead)}>
                <CitySymbol name={missedChannel(lead.phone)==='sms'?'chat':'envelope'}/>{missedChannel(lead.phone)==='sms'?'SMS':'Email'} · Αναπάντητη κλήση</button>}

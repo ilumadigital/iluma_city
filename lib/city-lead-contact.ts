@@ -12,17 +12,24 @@ export function leadEmail(lead: { website_details?: Record<string, unknown> | nu
   return (typeof submitted === 'string' && submitted.trim()) || lead.email?.trim() || '';
 }
 
-export function leadCall(raw?: string | null) {
+export function leadPhoneNumber(raw?: string | null) {
   const input = raw?.replace(/[\s().-]/g, '') ?? '';
   const international = /^(\+|00)/.test(input);
   const number = input.replace(/^(\+|00)/, '');
   if (!international && /^(?:2\d{2}|50\d|68[5-9]|69\d|70\d|80[01])\d{7}$/.test(number)) {
-    return { kind: 'tel', href: 'tel:+30' + number } as const;
+    return '+30' + number;
   }
-  if (/^30[2-9]\d{9}$/.test(number)) {
-    return { kind: 'tel', href: 'tel:+' + number } as const;
-  }
-  // An unprefixed local number abroad doesn't tell us its country code.
-  if (!international || number.startsWith('30') || !/^[1-9]\d{7,14}$/.test(number)) return null;
-  return { kind: 'whatsapp', href: 'https://wa.me/' + number } as const;
+  if (/^30[2-9]\d{9}$/.test(number)) return '+' + number;
+  // Keep other local numbers for contacts without guessing their country.
+  if (!international) return /^\d{6,15}$/.test(number) ? number : null;
+  if (number.startsWith('30') || !/^[1-9]\d{7,14}$/.test(number)) return null;
+  return '+' + number;
+}
+
+export function leadCall(raw?: string | null) {
+  const phone = leadPhoneNumber(raw);
+  if (!phone?.startsWith('+')) return null;
+  return phone.startsWith('+30')
+    ? { kind: 'tel', href: 'tel:' + phone } as const
+    : { kind: 'whatsapp', href: 'https://wa.me/' + phone.slice(1) } as const;
 }
