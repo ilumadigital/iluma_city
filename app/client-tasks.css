@@ -46,7 +46,7 @@
 }
 .city-ui .template-fields>:not(.short-field) {grid-column:1/-1}
 .city-ui .out-compose .template-fields input {width:100%;max-width:100%;min-width:0}
-.city-ui .lead-contact:has(>.button:nth-child(3))>.button:first-child {grid-column:1/-1}
+.city-ui .lead-contact > :is(.button:first-child,.lead-add-contact) {grid-column:1/-1}
 .city-ui .out-compose .out-choice button {min-width:0;line-height:1.3}
 @media (max-width:480px) {.city-ui .template-fields {grid-template-columns:minmax(0,1fr)}}
 

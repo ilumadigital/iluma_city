@@ -89,6 +89,13 @@ export async function checkLayouts({origin,clientId,cookies,payment,offer}){
     if(ready)break;
    }
    assert.ok(ready,name+' did not render');
+   if(name==='leads'){
+     assert.ok(await evaluate(`[...document.querySelectorAll('.lead-grid tbody tr')].every(row=>{
+       const links=row.querySelectorAll('a.lead-add-contact');
+       return links.length===1 && links[0].textContent.trim()==='Προσθήκη επαφής'
+         && links[0].pathname.endsWith('/contact.vcf');
+     })`),'One contact link per lead');
+   }
    const editor=name==='clients'||name==='leads';
    if(editor){
      await evaluate("document.querySelector('[data-new-record]').click()");

@@ -363,13 +363,24 @@ if(process.env.GITHUB_ACTIONS==='true'){
  const website='/api/v1/integrations/website/leads',summary='/api/v1/backstage/summary';
  const webKey=process.env.CITY_CI_LEAD_KEY,bsKey=process.env.CITY_CI_SUMMARY_KEY;
  assert.notEqual(webKey,bsKey);
- const submission={submissionId:randomUUID(),fullName:'Δοκιμή CITY',projectDescription:'Ραδιοφωνική διαφήμιση',
-   source:'iluma.gr',email:'lead@example.test',phone:'100',city:'Αθήνα',submittedAt:new Date().toISOString()};
+ const submission={submissionId:randomUUID(),fullName:'Δοκιμή CITY',companyName:'Example Studio',projectDescription:'Ραδιοφωνική διαφήμιση',
+   source:'iluma.gr',email:'lead@example.test',phone:'6900000000',city:'Αθήνα',submittedAt:new Date().toISOString()};
  assert.equal((await signedPost(website,bsKey,submission)).status,401);
  const leadResult=await signedPost(website,webKey,submission);
  assert.equal(leadResult.status,201);
  const saved=await leadResult.json();
  assert.equal(saved.created,true);
+ const contactPath='/api/city/leads/'+saved.id+'/contact.vcf';
+ assert.equal((await fetch(origin+contactPath)).status,401);
+ await call('/api/city/leads/'+randomUUID()+'/contact.vcf',{status:404});
+ const contact=await call(contactPath);
+ assert.match(contact.headers.get('content-type'),/^text\/vcard/i);
+ assert.match(contact.headers.get('content-disposition'),/^inline; filename="ILUMA-CRM-LEAD\.vcf"$/);
+ assert.match(contact.headers.get('cache-control'),/no-store/);
+ const vcard=await contact.text();
+ assert.ok(vcard.includes('FN:Δοκιμή CITY\r\nORG:ILUMA CRM LEAD\r\nTEL;TYPE=CELL:+306900000000\r\nEMAIL;TYPE=INTERNET:lead@example.test\r\n'));
+ assert.doesNotMatch(vcard,/Example Studio|Ραδιοφωνική|Αθήνα/);
+ console.log('PASS private lead vCard with Greek name, organization, phone and email');
  const replay=await signedPost(website,webKey,submission);
  assert.equal(replay.status,200);
  assert.deepEqual(await replay.json(),{id:saved.id,created:false});

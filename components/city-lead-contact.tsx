@@ -25,6 +25,15 @@ function CallLink({ call }: { call: NonNullable<ReturnType<typeof leadCall>> }) 
   );
 }
 
+export function AddLeadContact({ lead }: { lead: Contact }) {
+  return (
+    <a className="button button-outline lead-add-contact" href={'/api/city/leads/' + encodeURIComponent(lead.id) + '/contact.vcf'}
+      aria-label={'Προσθήκη επαφής · ' + lead.company_name}>
+      <CitySymbol name="contact-round" size={17}/> Προσθήκη επαφής
+    </a>
+  );
+}
+
 export function LeadContact({ lead, canMessage }: { lead: Contact; canMessage: boolean }) {
   const [channel, compose] = useState<'email'|'sms'>();
   const [editing, edit] = useState(false);
@@ -56,6 +65,7 @@ export function LeadContact({ lead, canMessage }: { lead: Contact; canMessage: b
         </div>}
         {(call ?? (editing ? corrected : null))?.kind === 'whatsapp' &&
           <small>Για κλήση, πάτησε το ακουστικό στη συνομιλία του WhatsApp.</small>}
+        <AddLeadContact lead={lead}/>
       </div>
       {channel && canMessage && <DirectMessage target={{
         source: 'lead', id: lead.id, name: lead.company_name, channel,
