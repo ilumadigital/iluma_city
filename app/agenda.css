@@ -36,6 +36,9 @@
 .agenda-dots {display:none}
 .agenda-grid .agenda-pill,.agenda-grid .agenda-more {border-radius:6px;min-height:26px;padding:4px 7px;font-size:12px;text-align:left;font-weight:560}
 .agenda-grid .agenda-pill {color:color-mix(in srgb,var(--item) 76%,black);border-left:3px solid var(--item);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:color-mix(in srgb,var(--item) 11%,var(--surface))}
+@container(min-width:741px) {
+ .agenda-grid .agenda-pill[data-kind=renewal] {white-space:normal;overflow-wrap:anywhere;text-wrap:balance;line-height:1.35;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
+}
 .agenda-grid .agenda-more {color:var(--brand)}
 .agenda-pill:hover,.agenda-more:hover {outline:1px solid var(--item,var(--brand))}
 .theme-dark .agenda-month [data-kind] {--glow:color-mix(in srgb,var(--item) 52%,white)}
