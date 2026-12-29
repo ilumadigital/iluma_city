@@ -47,18 +47,21 @@ export function Pricing({
   setPrice,
   totals,
   error,
+  service = false,
 }: {
   price: AgreementPrice;
   setPrice: (p: AgreementPrice) => void;
   totals: Totals | null;
   error: string;
+  service?: boolean;
 }) {
   const edit = (patch: Partial<AgreementPrice>) => setPrice({ ...price, ...patch });
-  const manual = price.manualVat !== null;
+  const manual = !service && price.manualVat !== null;
+  const heading = service ? 'Αξία ανά κύκλο χρέωσης' : 'Αξία συμφωνίας';
   return (
-    <section className="deal-box" aria-label="Αξία συμφωνίας">
+    <section className="deal-box" aria-label={heading}>
       <div className="deal-title">
-        <h3>Αξία συμφωνίας</h3>
+        <h3>{heading}</h3>
         <div className="deal-switch" role="group" aria-label="Τι ποσό καταχωρίζεις">
           <button type="button" aria-pressed={!price.included} onClick={() => edit({ included: false })}>
             Χωρίς ΦΠΑ
@@ -123,13 +126,15 @@ export function Pricing({
               ? 'Ο ΦΠΑ περιλαμβάνεται στο ποσό.'
               : 'Ο ΦΠΑ προστίθεται στο ποσό.'}
         </span>
-        <button
-          className="deal-link"
-          type="button"
-          onClick={() => edit({ manualVat: manual ? null : totals ? centsInput(totals.vatCents) : '' })}
-        >
-          {manual ? 'Υπολογισμός με ποσοστό' : 'Χειροκίνητο ποσό ΦΠΑ'}
-        </button>
+        {!service && (
+          <button
+            className="deal-link"
+            type="button"
+            onClick={() => edit({ manualVat: manual ? null : totals ? centsInput(totals.vatCents) : '' })}
+          >
+            {manual ? 'Υπολογισμός με ποσοστό' : 'Χειροκίνητο ποσό ΦΠΑ'}
+          </button>
+        )}
       </div>
       <Amounts price={price} totals={totals} />
       {error && <p role="alert">{error}</p>}

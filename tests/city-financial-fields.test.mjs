@@ -36,7 +36,29 @@ test('VAT inclusion and exclusion yield the same payable when values agree',()=>
   assert.throws(()=>agreementTotals('10','24',true),/ΦΠΑ/);
 });
 
-import {campaignBreakdown, reminderOffsets} from '../lib/city-recurring-fields.ts';
+import {campaignBreakdown, reminderOffsets, subscriptionInput} from '../lib/city-recurring-fields.ts';
+
+test('services use percentage VAT only and reconcile campaigns against the net amount',()=>{
+  const base={
+    id:'0c7220dc-ad30-4771-80d2-8d35a2c72d19',clientId:'0c7220dc-ad30-4771-80d2-8d35a2c72d20',
+    kind:'hosting',title:'Hosting',currency:'EUR',startsOn:'2026-07-29',expiresOn:'2027-07-28',
+    nextDueOn:'2027-07-28',months:12,amount:'1',vatRate:'24',vatIncluded:false,
+  };
+  const amounts=patch=>{
+    const {totalCents,vatCents}=subscriptionInput({...base,...patch});
+    return [totalCents,vatCents];
+  };
+  assert.deepEqual(amounts({}),['124','24']);
+  assert.deepEqual(amounts({kind:'domain',amount:'1,24',vatIncluded:true}),['124','24']);
+  assert.deepEqual(amounts({amount:'1,00',vatRate:'13,5'}),['114','14']);
+  assert.deepEqual(amounts({vatRate:'0'}),['100','0']);
+  for (const vatRate of [undefined,'','-1','101','0.001','24%']) assert.throws(()=>amounts({vatRate}),/ΦΠΑ/);
+  for (const override of [{vat:'1'},{manualVat:'1'},{total:'1'},{vatIncluded:'false'}])
+    assert.throws(()=>amounts(override),/ποσοστό/);
+  const campaign={kind:'recurring',campaign:'on',managementFee:'75',adBudget:'25',amount:'100'};
+  assert.deepEqual(amounts(campaign),['12400','2400']);
+  assert.throws(()=>amounts({...campaign,adBudget:'25.01'}),/καμπάνιας/);
+});
 
 test('campaign breakdown reconciles fee, retainer, media, extras and VAT to the cent',()=>{
  const campaign={managementFee:'199.99',retainer:'50',adBudget:'600',extras:'0.01',currency:'EUR'};

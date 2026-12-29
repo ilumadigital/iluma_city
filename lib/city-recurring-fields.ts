@@ -1,4 +1,4 @@
-import { centsInput, financialEmail, financialAmount, financialCurrency, financialDate, financialId, financialText, FinancialInputError } from './city-financial-fields.ts';
+import { centsInput, financialEmail, financialAmount, financialCurrency, financialDate, financialId, financialText, FinancialInputError, ratedTotals } from './city-financial-fields.ts';
 
 export function advanceBillingDate(date:string,months:number,anchor:number) {
   const [year,month]=date.split('-').map(Number);
@@ -43,10 +43,10 @@ export function subscriptionInput(raw:Record<string,unknown>) {
     throw new FinancialInputError('Έλεγξε τη σειρά των ημερομηνιών.');
   const reminderText=financialText(raw.reminders,39,'Ημέρες υπενθύμισης');
   const reminderDays=reminderOffsets(reminderText||(kind==='recurring'?'10,5,3,0':'30,15,7,3,1,0'));
-  const total=financialAmount(raw.total,'Πληρωτέο ποσό');
-  const vat=financialAmount(raw.vat,'ΦΠΑ',true);
-  if (vat>total) throw new FinancialInputError('Ο ΦΠΑ υπερβαίνει το πληρωτέο ποσό.');
-  const breakdown=kind==='recurring'&&raw.campaign==='on'?campaignBreakdown(raw,total,vat):'';
+  if (raw.vat!==undefined||raw.manualVat!==undefined||raw.total!==undefined||typeof raw.vatIncluded!=='boolean')
+    throw new FinancialInputError('Ανανέωσε τη σελίδα και συμπλήρωσε τον ΦΠΑ ως ποσοστό.');
+  const {totalCents,vatCents}=ratedTotals(raw.amount,raw.vatRate,raw.vatIncluded);
+  const breakdown=kind==='recurring'&&raw.campaign==='on'?campaignBreakdown(raw,BigInt(totalCents),BigInt(vatCents)):'';
   const details=financialText(raw.description,2000,'Περιγραφή');
   const recipientEmail=financialEmail(raw.recipientEmail);
   return {
@@ -55,7 +55,7 @@ export function subscriptionInput(raw:Record<string,unknown>) {
     provider:financialText(raw.provider,120,'Πάροχος'),domain:financialText(raw.domain,253,'Domain'),
     description:financialText([breakdown,details].filter(Boolean).join('\n'),2000,'Περιγραφή'),notes:financialText(raw.notes,1000,'Σημειώσεις'),
     recipientEmail:recipientEmail||null,currency:financialCurrency(raw.currency),
-    totalCents:String(total),vatCents:String(vat),costCents:raw.cost?String(financialAmount(raw.cost,'Κόστος',true)):null,
+    totalCents,vatCents,costCents:raw.cost?String(financialAmount(raw.cost,'Κόστος',true)):null,
     startsOn,expiresOn,nextDueOn,reminderDays,pausePending:raw.pausePending===true,
     billingMonths:numberInRange(raw.months,1,36,'Συχνότητα'),
     billingDay:raw.billingDay ? numberInRange(raw.billingDay,1,31,'Ημέρα πληρωμής') : Number(nextDueOn.slice(-2))

@@ -1072,9 +1072,9 @@ try {
     ((now() AT TIME ZONE 'Europe/Athens')::date+10)::text AS upcoming,
     ((now() AT TIME ZONE 'Europe/Athens')::date+365)::text AS annual`);
   const monthly={id:randomUUID(),action:'create',clientId:created,kind:'recurring',title:'Synthetic monthly',
-    total:'150',vat:'0',currency:'EUR',startsOn:clock.today,nextDueOn:clock.upcoming,months:1};
+    amount:'150',vatRate:'0',vatIncluded:false,currency:'EUR',startsOn:clock.today,nextDueOn:clock.upcoming,months:1};
   const domain={...monthly,id:randomUUID(),kind:'domain',title:'Synthetic domain',provider:'Example Registrar',
-    nextDueOn:clock.today,expiresOn:clock.today,months:12,total:'120'};
+    nextDueOn:clock.today,expiresOn:clock.today,months:12,amount:'120'};
   for (const service of [monthly,domain]) await inContext(db=>writeSubscription(db,org,user,service));
   const due=await inContext(db=>dueSubscriptions(db,org));
   assert.equal(due.length,2);
@@ -1499,12 +1499,16 @@ try {
   console.log('PASS finance calendar, client history pagination, contact delivery status and role isolation');
 
   // Annual hosting must stay unrenewed after collection until a human confirms it.
-  const hosting={...domain,id:randomUUID(),kind:'hosting',title:'Annual website hosting',total:'240'};
+  const hosting={...domain,id:randomUUID(),kind:'hosting',title:'Annual website hosting',amount:'193,55',vatRate:'24'};
   await inContext(db=>writeSubscription(db,org,user,hosting));
   assert.equal(await generate(hosting.id),true);
   assert.equal(await generate(hosting.id),false);
   const serviceById=async(mode,id)=>(await inContext(db=>listSubscriptions(db,org,mode,0,created))).subscriptions.find(s=>s.id===id);
   const hosted=await serviceById('renewals',hosting.id);
+  assert.deepEqual([hosted.vat_cents,hosted.total_cents],['4645','24000']);
+  const hostingInvoice=await owner.query(`SELECT net_cents,vat_cents,total_cents FROM city_crm.financial_agreements
+    WHERE organization_id=$1 AND id=$2`,[org,hosted.last_agreement_id]);
+  assert.deepEqual(hostingInvoice.rows[0],{net_cents:'19355',vat_cents:'4645',total_cents:'24000'});
   const extend=()=>inContext(db=>writeSubscription(db,org,user,{...renewalUpdate,id:hosting.id,version:hosted.version}));
   await assert.rejects(extend(),{status:409});
   const collectCycle=async(service,amount)=>{

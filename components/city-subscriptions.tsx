@@ -7,7 +7,9 @@ import {campaignParts} from '@/lib/city-recurring-fields';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CustomerPicker, type Customer } from './city-financial';
-import { financialCurrencies, type FinancialCurrency } from '@/lib/city-financial-fields';
+import type { FinancialCurrency } from '@/lib/city-financial-fields';
+import { decimal, initialPrice, priceTotals } from '@/lib/city-agreement-pricing';
+import { Pricing, money } from './city-agreement-pricing';
 
 type Subscription = {
   description:string;reminder_days:number[];
@@ -20,7 +22,6 @@ type SubscriptionPage={schedule:string;reminderTime:string;subscriptions:Subscri
 const path='/api/city/financial/subscriptions';
 const dateLabel=(date:string|null)=>date?.split('-').reverse().join('/')||'—';
 const localDate=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Athens'}).format(new Date());
-const money=(cents:string,currency:FinancialCurrency)=>new Intl.NumberFormat('el-GR',{style:'currency',currency}).format(Number(cents)/100);
 const outline='button button-outline';
 
 function awaitingRenewal(value:Subscription) {
@@ -48,6 +49,7 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
   const [page,setPage] = useState<SubscriptionPage|null>(null);
   const [refresh,setRefresh] = useState(0);
   const [create,setCreate] = useState(false);
+  const [price,setPrice] = useState(()=>initialPrice(null));
   const [selected,setSelected] = useState<Customer|null>(null);
   const [renew,setRenew] = useState<Subscription|null>(null);
   const [busy,setBusy] = useState(false);
@@ -85,14 +87,25 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
     } finally {setBusy(false);}
   }
 
+  let totals:ReturnType<typeof priceTotals>|null=null;
+  let pricingError='';
+  if (price.amount) {
+    try {
+      totals=priceTotals(price);
+    } catch (issue) {
+      pricingError=issue instanceof Error?issue.message:'Έλεγξε το ποσό και το ποσοστό ΦΠΑ.';
+    }
+  }
+
   async function add(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const customer=client??selected;
-    if (!customer) return;
+    if (!customer||!totals) return;
     const values=Object.fromEntries(new FormData(event.currentTarget));
     if (values.recipientEmail===customer.email) values.recipientEmail='';
     retry.current??=crypto.randomUUID();
     if (await save({...values,action:'create',id:retry.current,clientId:customer.id,
+      amount:decimal(price.amount),vatRate:price.rate,vatIncluded:price.included,currency:price.currency,
       pausePending:values.pausePending==='on'},'Η υπηρεσία καταχωρίστηκε.')) {
       retry.current=null;setCreate(false);setSelected(null);setOffset(0);
     }
@@ -114,7 +127,7 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
       <option value="paused">Σε παύση</option><option value="lost">Ακυρωμένες / Χαμένες</option>
       {mode==='renewals'&&<option value="renewed">Ανανεωμένες</option>}</select></label>
       <Link href="/year" className={outline}>Ετήσια ανάλυση</Link></div>
-      {page&&<div><button type="button" className="button button-green" onClick={()=>{setCreate(value=>!value);setRenew(null);setCampaign(false);}}>
+      {page&&<div><button type="button" className="button button-green" onClick={()=>{setCreate(value=>!value);setRenew(null);setCampaign(false);setPrice(initialPrice(null));}}>
         {create?'Κλείσιμο':'Νέα υπηρεσία'}</button></div>}
       {create&&<form onSubmit={add}>
         <h3>Στοιχεία υπηρεσίας</h3>
@@ -144,15 +157,15 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
             <label>Επόμενη πληρωμή<CityDateInput name="nextDueOn" min={localDate()} required/></label>
             <label>Διάστημα σε μήνες<input name="months" type="number" defaultValue={mode==='renewals'?12:1} min={1} max={36} required/></label>
             <label>Σταθερή ημέρα μήνα (προαιρετικό)<input name="billingDay" type="number" min={1} max={31}/></label>
-            <label>Νόμισμα<select name="currency">{financialCurrencies.map(currency=><option key={currency}>{currency}</option>)}</select></label>
-            <label>Πληρωτέο ποσό<input name="total" inputMode="decimal" required/></label>
-            <label>Ποσό ΦΠΑ<input name="vat" inputMode="decimal" defaultValue="0" required/></label>
             <label>Εσωτερικό κόστος<input name="cost" inputMode="decimal"/></label>
             <label>Ημέρες πριν την πληρωμή · {page?.reminderTime} Αθήνας<input name="reminders" maxLength={39} defaultValue={page?.schedule||(mode==='renewals'?'30,15,7,3,1,0':'10,5,3,0')}/></label>
             <label className="city-financial-check"><input name="pausePending" type="checkbox"/> Παύση email όσο ελέγχεται καταθετήριο</label>
           </div>
+          <div className="deal-form" style={{marginTop:16}}>
+            <Pricing service price={price} setPrice={setPrice} totals={totals} error={pricingError}/>
+          </div>
         </fieldset>
-        <button type="submit" className="button button-green" disabled={!(client??selected)||busy}>Καταχώριση υπηρεσίας</button>
+        <button type="submit" className="button button-green" disabled={!(client??selected)||!totals||busy}>Καταχώριση υπηρεσίας</button>
       </form>}
       {renew&&<form onSubmit={renewService}>
         <h3>Επιβεβαίωση ανανέωσης {renew.title}</h3>
