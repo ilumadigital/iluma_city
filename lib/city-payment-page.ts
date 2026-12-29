@@ -14,10 +14,32 @@ const headers = {
 };
 
 export function paymentHtml(title:string, contents:string, status=200,
-  referrerPolicy: 'no-referrer'|'same-origin' = 'no-referrer', copyEnabled=false, label='Ασφαλής πληρωμή') {
-  const nonce = copyEnabled ? randomBytes(18).toString('base64') : '';
-  const csp = headers['Content-Security-Policy'] + (copyEnabled ? "; script-src 'nonce-"+nonce+"'" : '');
-  const script = copyEnabled ? `<script nonce="${nonce}">
+  referrerPolicy: 'no-referrer'|'same-origin' = 'no-referrer', interaction:boolean|'deposit-date'=false, label='Ασφαλής πληρωμή') {
+  const nonce = interaction ? randomBytes(18).toString('base64') : '';
+  const csp = headers['Content-Security-Policy'] + (interaction ? "; script-src 'nonce-"+nonce+"'" : '');
+  const script = interaction === 'deposit-date' ? `<script nonce="${nonce}">
+const field = document.getElementById('deposit-date');
+const calendar = document.getElementById('deposit-calendar');
+const openCalendar = document.getElementById('deposit-picker');
+field.addEventListener('input', function(event) {
+  const text = field.value;
+  if (field.selectionStart !== text.length || event.inputType?.startsWith('delete')) return;
+  if (/^[0-9]{3,8}$/.test(text) || /^[0-9]{2}\\/[0-9]{3,6}$/.test(text)) {
+    const digits = text.replace('/', '');
+    field.value = digits.slice(0,2) + '/' + digits.slice(2,4) + (digits.length > 4 ? '/' + digits.slice(4) : '');
+  }
+});
+if (calendar.showPicker) {
+  openCalendar.hidden = false;
+  openCalendar.addEventListener('click', function() {
+    calendar.value = field.value.split('/').reverse().join('-');
+    calendar.showPicker();
+  });
+  calendar.addEventListener('change', function() {
+    field.value = calendar.value.split('-').reverse().join('/');
+  });
+}
+</script>` : interaction ? `<script nonce="${nonce}">
 document.addEventListener('click',async function(event){
   const button=event.target.closest('button[data-copy]');
   if(!button)return;
@@ -46,6 +68,8 @@ details{margin-top:16px;border-top:1px solid #e4e4e4;padding:10px 0}summary{curs
 dl{margin:20px 0}dl div{display:flex;gap:12px;justify-content:space-between;border-top:1px solid #e4e4e4;padding:10px 0}dd{margin:0;font-weight:650;text-align:right;overflow-wrap:anywhere;min-width:0}.balance{font-size:1.15em}
 .amount-panel{padding:20px;background:#f5f5f5;border-radius:12px;margin:20px 0}.amount-panel dl{margin:16px 0 0}.amount-large{display:block;font-size:clamp(2rem,7vw,2.8rem);font-weight:750;letter-spacing:-.05em;overflow-wrap:anywhere}
 .method{display:flex;align-items:center;justify-content:space-between;gap:14px;border:1px solid #ddd;border-radius:12px;padding:16px;color:#171717;text-decoration:none;margin:10px 0}.method:hover{border-color:#171717;background:#fafafa}.method strong,.method small{display:block}.method small{color:#555;font-size:.85rem;font-weight:400}.unavailable{background:#fafafa}.notice{border:1px solid #dedede;border-radius:12px;padding:16px;background:#fafafa;margin:18px 0}.notice p{margin:6px 0}
+#deposit-picker[hidden]{display:none}
+#deposit-calendar{position:absolute;opacity:0;pointer-events:none;width:1px;height:1px;padding:0}
 .copy-row{display:flex;gap:8px;align-items:center}.copy-row input{flex:1}.copy-row button{padding:10px;font-size:.82rem;background:#fff;color:#171717;white-space:nowrap}.copy-row button:hover{background:#eee}.bank-details{display:grid;gap:12px;margin:20px 0}.footer{border-top:1px solid #e8e8e8;margin-top:30px;padding-top:16px;color:#555;text-align:center;font-size:.78rem}
 @media(max-width:390px){main{width:calc(100% - 20px);padding:16px}.copy-row button{padding:8px}.method{padding:12px}}
 

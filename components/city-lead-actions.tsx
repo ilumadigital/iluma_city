@@ -1,4 +1,5 @@
 'use client';
+import { CityDateInput } from './city-date-input';
 import { useEffect, useState, type FormEvent } from 'react';
 import { CityEditor } from './city-editor';
 import {
@@ -406,7 +407,7 @@ export function BookingForm({
             <p>Google Calendar · sales@iluma.gr</p>
             <label>
               Ημερομηνία και ώρα Αθήνας
-              <input name="when" type="datetime-local" required />
+              <CityDateInput name="when" withTime required />
             </label>
             <label>
               Διάρκεια

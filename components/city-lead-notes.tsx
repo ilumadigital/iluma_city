@@ -1,4 +1,6 @@
 'use client';
+import { cityTimestamp } from '@/lib/city-dates';
+import { CityDateInput } from './city-date-input';
 import { useRef, useState, type FormEvent } from 'react';
 import { commands, noteAction, nextCall, type Command } from '@/lib/city-note-actions';
 import { athensDay } from '@/lib/city-live-fields';
@@ -162,12 +164,11 @@ export function LeadNoteEditor({
           <>
             <label>
               Ημερομηνία επικοινωνίας *
-              <input
-                type="date"
+              <CityDateInput
                 min={tomorrow}
                 required
                 value={on}
-                onChange={(e) => setDay(e.target.value)}
+                onValueChange={iso => setDay(iso)}
               />
             </label>
             <label>
@@ -229,7 +230,7 @@ export function LeadNoteEditor({
             {command === 'na' && (
               <label>
                 Επανάκληση · ώρα Αθήνας
-                <input type="datetime-local" value={when} onChange={(e) => choose(e.target.value)} required />
+                <CityDateInput withTime value={when} onValueChange={iso => choose(iso)} required />
                 <small>15 λεπτά στο Calendar και ειδοποίηση την ώρα της κλήσης.</small>
               </label>
             )}
@@ -276,11 +277,7 @@ export function LeadNoteEditor({
             <div key={i}>
               {item.author && <strong>{item.author} · </strong>}
               <time dateTime={item.at}>
-                {new Date(item.at).toLocaleString('el-GR', {
-                  timeZone: 'Europe/Athens',
-                  dateStyle: 'short',
-                  timeStyle: 'short',
-                })}
+                {cityTimestamp(item.at)}
               </time>
               <p>{item.text}</p>
             </div>

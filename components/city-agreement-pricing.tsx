@@ -1,4 +1,5 @@
 'use client';
+import { CityDateInput } from './city-date-input';
 import { useState } from 'react';
 import { choices } from '@/lib/city-offer-options';
 import {
@@ -46,18 +47,21 @@ export function Pricing({
   setPrice,
   totals,
   error,
+  service = false,
 }: {
   price: AgreementPrice;
   setPrice: (p: AgreementPrice) => void;
   totals: Totals | null;
   error: string;
+  service?: boolean;
 }) {
   const edit = (patch: Partial<AgreementPrice>) => setPrice({ ...price, ...patch });
-  const manual = price.manualVat !== null;
+  const manual = !service && price.manualVat !== null;
+  const heading = service ? 'Αξία ανά κύκλο χρέωσης' : 'Αξία συμφωνίας';
   return (
-    <section className="deal-box" aria-label="Αξία συμφωνίας">
+    <section className="deal-box" aria-label={heading}>
       <div className="deal-title">
-        <h3>Αξία συμφωνίας</h3>
+        <h3>{heading}</h3>
         <div className="deal-switch" role="group" aria-label="Τι ποσό καταχωρίζεις">
           <button type="button" aria-pressed={!price.included} onClick={() => edit({ included: false })}>
             Χωρίς ΦΠΑ
@@ -122,13 +126,15 @@ export function Pricing({
               ? 'Ο ΦΠΑ περιλαμβάνεται στο ποσό.'
               : 'Ο ΦΠΑ προστίθεται στο ποσό.'}
         </span>
-        <button
-          className="deal-link"
-          type="button"
-          onClick={() => edit({ manualVat: manual ? null : totals ? centsInput(totals.vatCents) : '' })}
-        >
-          {manual ? 'Υπολογισμός με ποσοστό' : 'Χειροκίνητο ποσό ΦΠΑ'}
-        </button>
+        {!service && (
+          <button
+            className="deal-link"
+            type="button"
+            onClick={() => edit({ manualVat: manual ? null : totals ? centsInput(totals.vatCents) : '' })}
+          >
+            {manual ? 'Υπολογισμός με ποσοστό' : 'Χειροκίνητο ποσό ΦΠΑ'}
+          </button>
+        )}
       </div>
       <Amounts price={price} totals={totals} />
       {error && <p role="alert">{error}</p>}
@@ -308,8 +314,8 @@ export function Payments({
       {kind === 'single' ? (
         <label className="deal-due">
           {historical ? 'Ημερομηνία πληρωμής *' : 'Λήξη πληρωμής (προαιρετική)'}
-          <input type="date" required={historical} max={historical ? today : undefined}
-            value={historical ? paid : due} onChange={(e) => (historical ? setPaid : setDue)(e.target.value)} />
+          <CityDateInput required={historical} max={historical ? today : undefined}
+            value={historical ? paid : due} onValueChange={iso => (historical ? setPaid : setDue)(iso)} />
         </label>
       ) : (
         <>
@@ -382,13 +388,12 @@ export function Payments({
                     )}
                     <label className="deal-date">
                       {historical ? <span>Πληρωμή δόσης {i + 1} *</span> : <span className="deal-sr">Λήξη δόσης {i + 1}</span>}
-                      <input
-                        type="date"
+                      <CityDateInput
                         required={historical}
                         max={historical ? today : undefined}
                         title={historical ? 'Ημερομηνία πληρωμής' : 'Προαιρετική λήξη'}
                         value={(historical ? row.receivedOn : row.dueOn) ?? ''}
-                        onChange={(e) => change(i, historical ? {receivedOn: e.target.value} : {dueOn: e.target.value || null})}
+                        onValueChange={iso => change(i, historical ? {receivedOn: iso} : {dueOn: iso || null})}
                       />
                     </label>
                     <strong className="deal-due-money">{countInvalid ? '—' : shown(i)}</strong>

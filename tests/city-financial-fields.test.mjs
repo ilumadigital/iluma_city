@@ -36,7 +36,29 @@ test('VAT inclusion and exclusion yield the same payable when values agree',()=>
   assert.throws(()=>agreementTotals('10','24',true),/ΦΠΑ/);
 });
 
-import {campaignBreakdown, reminderOffsets} from '../lib/city-recurring-fields.ts';
+import {campaignBreakdown, reminderOffsets, subscriptionInput} from '../lib/city-recurring-fields.ts';
+
+test('services use percentage VAT only and reconcile campaigns against the net amount',()=>{
+  const base={
+    id:'0c7220dc-ad30-4771-80d2-8d35a2c72d19',clientId:'0c7220dc-ad30-4771-80d2-8d35a2c72d20',
+    kind:'hosting',title:'Hosting',currency:'EUR',startsOn:'2026-07-29',expiresOn:'2027-07-28',
+    nextDueOn:'2027-07-28',months:12,amount:'1',vatRate:'24',vatIncluded:false,
+  };
+  const amounts=patch=>{
+    const {totalCents,vatCents}=subscriptionInput({...base,...patch});
+    return [totalCents,vatCents];
+  };
+  assert.deepEqual(amounts({}),['124','24']);
+  assert.deepEqual(amounts({kind:'domain',amount:'1,24',vatIncluded:true}),['124','24']);
+  assert.deepEqual(amounts({amount:'1,00',vatRate:'13,5'}),['114','14']);
+  assert.deepEqual(amounts({vatRate:'0'}),['100','0']);
+  for (const vatRate of [undefined,'','-1','101','0.001','24%']) assert.throws(()=>amounts({vatRate}),/ΦΠΑ/);
+  for (const override of [{vat:'1'},{manualVat:'1'},{total:'1'},{vatIncluded:'false'}])
+    assert.throws(()=>amounts(override),/ποσοστό/);
+  const campaign={kind:'recurring',campaign:'on',managementFee:'75',adBudget:'25',amount:'100'};
+  assert.deepEqual(amounts(campaign),['12400','2400']);
+  assert.throws(()=>amounts({...campaign,adBudget:'25.01'}),/καμπάνιας/);
+});
 
 test('campaign breakdown reconciles fee, retainer, media, extras and VAT to the cent',()=>{
  const campaign={managementFee:'199.99',retainer:'50',adBudget:'600',extras:'0.01',currency:'EUR'};
@@ -93,4 +115,113 @@ test('manual agreements split gross totals and never lose a cent',()=>{
       assert.deepEqual(split(total,'preset',plan),plan.map(r=>r.amountCents));
     }
   }
+});
+
+import { renewalSlots } from '../lib/city-renewal-calendar.ts';
+import { mirrorRenewals } from '../lib/city-renewal-google.ts';
+import { agendaPushes } from '../lib/city-agenda-push.ts';
+
+const service = {
+  id:'service-a', version:1, client_id:'customer', kind:'hosting', domain:'example.test',
+  title:'Private hosting plan', next_due_on:'2027-07-28', expires_on:'2027-07-28',
+  reminder_days:[30,15,7,3,1,0,1],
+};
+
+test('renewals project all-day slots, including one expiry with or without a zero offset',()=>{
+  const slots=renewalSlots(service);
+  assert.deepEqual(slots.map(s=>[s.day,s.title]),[
+    ['2027-07-28','Ανανέωση Hosting example.test'],
+    ['2027-06-28','Σε 30 μέρες Hosting example.test'],
+    ['2027-07-13','Σε 15 μέρες Hosting example.test'],
+    ['2027-07-21','Σε 7 μέρες Hosting example.test'],
+    ['2027-07-25','Σε 3 μέρες Hosting example.test'],
+    ['2027-07-27','Σε 1 μέρα Hosting example.test'],
+  ]);
+  assert.equal(agendaPushes(slots,Date.parse('2027-07-28T07:00Z'))[0].facts.eventCount,'1');
+  const separate=renewalSlots({...service,kind:'domain',next_due_on:'2028-03-01',expires_on:'2028-03-10',reminder_days:[1]});
+  assert.deepEqual(separate.map(s=>[s.day,s.title]),[
+    ['2028-03-10','Ανανέωση Domain example.test'],
+    ['2028-03-01','Πληρωμή Domain example.test'],
+    ['2028-02-29','Σε 1 μέρα πληρωμή Domain example.test'],
+  ]);
+  const fallback=renewalSlots({...service,domain:' ',title:'Test',reminder_days:[7]});
+  assert.equal(fallback[0].title,'Ανανέωση Hosting Test');
+  assert.equal(fallback.length,2);
+});
+
+test('scoped Google renewal mirror is retry-safe across imports, pauses, renewal, and deletion',async t=>{
+  const access={base:'https://calendar.test/events',headers:{}};
+  const source={today:'2027-06-30',services:[service],retired:[]};
+  const events=new Map(),writes=[];
+  let failList=false, failWrite=true, loseResponse=false;
+  t.mock.method(globalThis,'fetch',async (path,options)=>{
+    const url=new URL(path);
+    assert.equal(url.origin,'https://calendar.test');
+    const id=url.pathname.split('/')[2],method=options.method;
+    if(method==='GET' && !id){
+      assert.match(url.searchParams.get('privateExtendedProperty'),/^cityRenewals=[a-f0-9]{64}$/);
+      assert.equal(url.searchParams.get('timeMin'),'2027-06-30T00:00:00.000+03:00');
+      if(!url.searchParams.has('pageToken'))return Response.json({items:[],nextPageToken:'next'});
+      if(failList)return new Response(null,{status:503});
+      return Response.json({items:[...events.values()]});
+    }
+    if(method==='GET')return Response.json(events.get(id));
+    assert.equal(url.searchParams.get('sendUpdates'),'none');
+    writes.push(method);
+    if(method==='POST'){
+      if(failWrite){failWrite=false;return new Response(null,{status:429})}
+      const event=JSON.parse(options.body);
+      assert.match(event.id,/^[a-f0-9]{64}$/);
+      if(events.has(event.id))return new Response(null,{status:409});
+      assert.ok(!('attendees' in event));
+      assert.ok(!options.body.includes('Private hosting plan'));
+      assert.equal(Date.parse(event.end.date)-Date.parse(event.start.date),86400000);
+      assert.equal(event.transparency,'transparent');
+      events.set(event.id,{...event,etag:'v1'});
+      if(loseResponse){loseResponse=false;throw Error('response lost')}
+      return Response.json(event);
+    }
+    assert.equal(options.headers['If-Match'],'v1');
+    assert.ok(events.has(id));
+    if(method==='DELETE')events.delete(id);
+    else {assert.equal(method,'PATCH');Object.assign(events.get(id),JSON.parse(options.body))}
+    return new Response(null,{status:204});
+  });
+  const sync=(data=source,org='org')=>mirrorRenewals(access,org,data);
+  assert.equal(await sync(),false);
+  loseResponse=true;
+  await assert.rejects(sync(),/response lost/);
+  assert.ok(await sync());
+  assert.equal(events.size,5); // no reminder in the past
+  const expiry=[...events.values()].find(e=>e.start.date==='2027-07-28');
+  assert.equal(expiry.summary,'Ανανέωση Hosting example.test');
+  writes.length=0;
+  assert.ok(await sync());
+  assert.deepEqual(writes,[]);
+  expiry.summary='Moved';
+  assert.ok(await sync());
+  assert.deepEqual(writes,['PATCH']);
+  assert.equal(expiry.summary,'Ανανέωση Hosting example.test');
+  // Another tenant and a copied calendar event must not be touched.
+  await sync(source,'other');
+  events.set('foreign',{...expiry,id:'foreign'});
+  failList=true;
+  const paused={...source,services:[],retired:[{id:service.id,version:2}]};
+  await assert.rejects(sync(paused));
+  assert.equal(events.size,11);
+  failList=false;
+  assert.ok(await sync(paused));
+  assert.equal(events.size,6);
+  assert.ok(events.has('foreign'));
+  await sync({...source,services:[{...service,version:3}]});
+  assert.equal(events.size,11);
+  const extended={...service,version:4,next_due_on:'2028-07-28',expires_on:'2028-07-28'};
+  await sync({...source,services:[extended]});
+  assert.equal(events.size,12);
+  assert.ok([...events.values()].some(e=>e.start.date==='2028-07-28'));
+  // An old job may not remove a newer version.
+  await sync(paused);
+  assert.equal(events.size,12);
+  await sync({...paused,retired:[{id:service.id,version:null}]});
+  assert.equal(events.size,6);
 });

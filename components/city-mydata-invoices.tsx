@@ -1,4 +1,6 @@
 'use client';
+import { cityDate, cityTimestamp } from '@/lib/city-dates';
+import { CityDateInput } from './city-date-input';
 import {InvoiceActions,type InvoiceFile} from './city-customer-documents';
 import {useCityLive} from './city-live';
 import {recentTransmission,athensDay} from '@/lib/city-live-fields';
@@ -21,7 +23,7 @@ import { uniqueBillingClients, billingVatKey, customerVatOptions, isBillableInvo
 type ReadStatus = {
   unreadable?: number; fields?: FieldIssues; identical?: number; conflicting?: number;
   complete: boolean; pages: number; skipped: number; error: string | null };
-const syncTime=(value:string)=>new Date(value).toLocaleString('el-GR',{timeZone:'Europe/Athens',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+const syncTime=(value:string)=>cityTimestamp(value);
 type Preview = {
   files:Record<string,InvoiceFile>;
   archive:{captured:string|null;next:string|null;notice:string};
@@ -336,10 +338,10 @@ function InvoiceList({clientId}:{clientId:string}) {
       </div>
       {period==='custom'&&<form onSubmit={event=>{event.preventDefault();setRange(custom);}}
         style={{display:'flex',gap:12,alignItems:'flex-end',flexWrap:'wrap',marginTop:12}}>
-        <label>Από<input required type="date" value={custom.from}
-          onChange={event=>setCustom({...custom,from:event.target.value})} style={{display:'block',padding:9}}/></label>
-        <label>Έως<input required type="date" min={custom.from||undefined} value={custom.to}
-          onChange={event=>setCustom({...custom,to:event.target.value})} style={{display:'block',padding:9}}/></label>
+        <label>Από<CityDateInput required value={custom.from}
+          onValueChange={iso => setCustom({...custom,from:iso})} style={{display:'block',padding:9}}/></label>
+        <label>Έως<CityDateInput required min={custom.from||undefined} value={custom.to}
+          onValueChange={iso => setCustom({...custom,to:iso})} style={{display:'block',padding:9}}/></label>
         <button className="button button-green" disabled={!custom.from||!custom.to||custom.from>custom.to}>Εφαρμογή</button>
       </form>}
       {busy&&<p role="status">Ανάκτηση παραστατικών…</p>}
@@ -357,7 +359,7 @@ function InvoiceList({clientId}:{clientId:string}) {
           const fields = invoiceFields.filter(key=>status.fields?.[key])
             .map(key=>fieldLabels[key]+' ('+status.fields?.[key]+')');
           return <div key={source} role="status" style={{marginBlock:12}}>
-            <strong>{sourceLabels[source]} · {range.from} – {range.to}</strong>
+            <strong>{sourceLabels[source]} · {cityDate(range.from)} – {cityDate(range.to)}</strong>
             {!status.complete && <div>{status.error ?? 'Μερική ανάκτηση. Δοκίμασε μικρότερο διάστημα.'}</div>}
             {!!status.unreadable && <div>Μη αναγνώσιμα παραστατικά ({status.unreadable}).
               {' '}Πεδία που λείπουν ή δεν αναγνωρίζονται — {fields.join(' · ')}</div>}

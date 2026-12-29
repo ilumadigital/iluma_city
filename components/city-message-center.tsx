@@ -1,4 +1,5 @@
 'use client';
+import { cityTimestamp } from '@/lib/city-dates';
 import { useEffect, useRef, useState } from 'react';
 import { EntryDialog } from './city-entry-dialog';
 import { choices, templateCopy } from '@/lib/city-message-templates';
@@ -79,7 +80,7 @@ function History({ id }: { id?: string }) {
           <strong>
             {channels[r.channel]} · {audiences[r.audience]} · {r.total}
           </strong>
-          <small>{new Date(r.created_at).toLocaleString('el-GR', { timeZone: 'Europe/Athens' })}</small>
+          <small>{cityTimestamp(r.created_at, true)}</small>
           <div role="status">
             Αποδεκτά από πάροχο <b>{r.accepted}</b>
             {r.pending > 0 && ' · Σε αναμονή ' + r.pending}

@@ -1,4 +1,5 @@
 'use client';
+import { CityDateInput } from './city-date-input';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {useDepositMatches} from './city-deposit-match';
 import {receiptCents} from '@/lib/city-receipt-amounts';
@@ -414,10 +415,9 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
             <div className="deal-grid">
               <label>
                 Ημερομηνία συμφωνίας *
-                <input
+                <CityDateInput
                   name="agreedOn"
                   readOnly={!!draft?.settlement}
-                  type="date"
                   defaultValue={draft?.agreed_on ?? today}
                   required
                 />
@@ -450,16 +450,15 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
               </label>
               <label>
                 Έναρξη
-                <input
+                <CityDateInput
                   name="startsOn"
-                  type="date"
                   readOnly={!!draft?.settlement}
                   defaultValue={draft?.starts_on ?? (draft?.settlement ? draft.agreed_on : '')}
                 />
               </label>
               <label>
                 Εκτιμώμενη ολοκλήρωση
-                <input name="endsOn" type="date" defaultValue={draft?.ends_on ?? ''} />
+                <CityDateInput name="endsOn" defaultValue={draft?.ends_on ?? ''} />
               </label>
               <label className="deal-wide">
                 Ιδιωτικός σύνδεσμος συμφωνητικού (HTTPS)
@@ -582,8 +581,8 @@ export function AgreementForm({ client, draft, save, onClose, busy, issue }: Pro
               {recordDeposit ? <>
                 <div className="deal-grid">
                   <label>Ημερομηνία κατάθεσης
-                    <input type="date" value={depositDate} max={depositCutoff()} required
-                      onChange={e=>setDepositDate(e.target.value)} />
+                    <CityDateInput value={depositDate} max={depositCutoff()} required
+                      onValueChange={iso => setDepositDate(iso)} />
                   </label>
                   <label>Ποσό κατάθεσης ({price.currency})
                     <input inputMode="decimal" value={depositAmount} required maxLength={20}

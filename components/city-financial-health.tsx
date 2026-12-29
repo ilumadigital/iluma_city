@@ -1,4 +1,5 @@
 'use client';
+import { cityTimestamp } from '@/lib/city-dates';
 import {useLiveVersion} from './city-live';
 
 import { useEffect, useState } from 'react';
@@ -22,8 +23,7 @@ const reasons:Record<string,string>={
 };
 const deliveryLabels={live:'Παραγωγική',test:'Δοκιμαστική',mailpit:'Mailpit',off:'Ανενεργή'};
 const workerLabels={configured:'Ρυθμισμένος',paused:'Σε παύση',unconfigured:'Χωρίς ρύθμιση'};
-const timestamp=new Intl.DateTimeFormat('el-GR',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Athens'});
-const date=(value:string|null)=>value?timestamp.format(new Date(value)):'—';
+const date=(value:string|null)=>value?cityTimestamp(value):'—';
 
 export function CityFinancialHealth() {
   const [data,setData]=useState<Health|null>(null);

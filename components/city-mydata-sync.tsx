@@ -1,4 +1,5 @@
 'use client';
+import { cityDate, cityTimestamp } from '@/lib/city-dates';
 import {useLiveVersion} from './city-live';
 import { useEffect, useState } from 'react';
 import {recentTransmission,athensDay} from '@/lib/city-live-fields';
@@ -29,7 +30,7 @@ type State = {
   } | null;
   snapshot: { captured_at: string; starts_on: string; ends_on: string; documents: Doc[] } | null;
 };
-const date = (v: string) => new Date(v).toLocaleString('el-GR', { timeZone: 'Europe/Athens' });
+const date = (v: string) => cityTimestamp(v, true);
 const states: Record<string, string> = {
   complete: 'Πλήρης ανάγνωση',
   failed: 'Αποτυχία ανάγνωσης',
@@ -159,7 +160,7 @@ export function MydataSync({onInspect}: {onInspect: (attempt: string) => void}) 
         <>
           <h3>Τελευταία πλήρης ανάγνωση</h3>
           <p>
-            {snap.starts_on} – {snap.ends_on} · {snap.documents.length} παραστατικά
+            {cityDate(snap.starts_on)} – {cityDate(snap.ends_on)} · {snap.documents.length} παραστατικά
           </p>
           <label>
             <input
@@ -183,7 +184,7 @@ export function MydataSync({onInspect}: {onInspect: (attempt: string) => void}) 
                 )}
               </strong>
               <span>
-                {recentTransmission(d,athensDay(new Date()))&&<b className="badge badge-red">NEW</b>} {d.issue_date} · {d.invoice_type} · MARK {d.mark}
+                {recentTransmission(d,athensDay(new Date()))&&<b className="badge badge-red">NEW</b>} {cityDate(d.issue_date)} · {d.invoice_type} · MARK {d.mark}
               </span>
               <span>
                 {d.cancelled_by_mark ? 'Ακυρωμένο' : d.gross}{' '}

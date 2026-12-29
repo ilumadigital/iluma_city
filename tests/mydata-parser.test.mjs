@@ -293,7 +293,7 @@ const [,firstRow,reviewRow]=receivablesCsv.split('\r\n');
 assert.ok(receivablesCsv.startsWith('\uFEFF'));
 assert.ok(firstRow.startsWith(`"' =FORMULA(""test"")";"GR${customerA.vat_number}";"101,00";"8"`));
 assert.ok(firstRow.includes('"81,00";"5,00";"9,00";"6,00"'));
-assert.ok(firstRow.endsWith('"2026-12-07";"Ναι";"1"'));
+assert.ok(firstRow.endsWith('"01/09/2026";"07/12/2026";"07/12/2026";"Ναι";"1"'));
 assert.ok(reviewRow.includes('"";"0";"";"2";"";"";"";""'));
 console.log('PASS: aging boundaries and CSV currency, period, review and spreadsheet formula escaping');
 const {mydataReceivableBalance}=await import('../lib/mydata-client-matches.ts');

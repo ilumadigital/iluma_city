@@ -1,4 +1,5 @@
 'use client';
+import { CityDateInput } from './city-date-input';
 import {AnnualClients} from './city-annual-clients';
 import {useRef,useState,type FormEvent} from 'react';
 import {statementMoney} from '@/lib/city-client-statement';
@@ -40,7 +41,7 @@ export function CityAnnual({data,year,reload}:{data:AnnualData;year:number;reloa
    <fieldset disabled={busy}><legend>Νέα καταχώριση</legend><div className="city-financial-form">
     <label>Τύπος<select value={kind} onChange={e=>setKind(e.target.value)}><option value="expense">Έξοδο</option><option value="target">Ετήσιος στόχος εισπράξεων</option></select></label>
     {kind==='expense'?<><label>Περιγραφή<input name="title" required maxLength={160} placeholder="π.χ. Φιλοξενία πελάτη"/></label>
-    <label>Πληρωμή<input name="date" type="date" min={year+'-01-01'} max={last} defaultValue={last} required/></label></>:<input type="hidden" name="date" value={year+'-01-01'}/>}
+    <label>Πληρωμή<CityDateInput name="date" min={year+'-01-01'} max={last} defaultValue={last} required/></label></>:<input type="hidden" name="date" value={year+'-01-01'}/>}
     <label>Ποσό<input name="amount" inputMode="decimal" required placeholder="0,00"/></label>
     <label>Νόμισμα<select name="currency"><option>EUR</option><option>GBP</option><option>USD</option></select></label>
    </div><button className="button button-green">Αποθήκευση</button></fieldset>

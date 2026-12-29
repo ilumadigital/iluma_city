@@ -1,4 +1,6 @@
 'use client';
+import { cityLocalDateTime, cityTimestamp } from '@/lib/city-dates';
+import { CityDateInput } from './city-date-input';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -57,6 +59,7 @@ export function CityQuickLog() {
   const [leads, setLeads] = useState<LeadOption[]>([]);
   const [entries, setEntries] = useState<Activity[]>([]);
   const [selectedLead, setSelectedLead] = useState('');
+  const dueInput = useRef<HTMLInputElement>(null);
   const [due, dueAt] = useState('');
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(true);
@@ -148,7 +151,7 @@ export function CityQuickLog() {
   }, [load]);
 
   async function record(outcome: Outcome) {
-    if (!chosen || saving || busyId) return;
+    if (!chosen || saving || busyId || dueInput.current?.reportValidity() === false) return;
     if (due && !['Booked', 'No Answer'].includes(outcome)) {
       setError('Αφαίρεσε την ώρα ή επίλεξε Booked ή Δεν απάντησε.');
       return;
@@ -364,11 +367,10 @@ export function CityQuickLog() {
       <div className="city-client-actions city-log-filters">
         <label>
           Ημέρα επικοινωνίας
-          <input
-            type="date"
+          <CityDateInput
             value={day}
-            onChange={(e) => {
-              setDay(e.target.value);
+            onValueChange={iso => {
+              setDay(iso);
               page(0);
             }}
           />
@@ -490,12 +492,12 @@ export function CityQuickLog() {
             </button>
             <label>
               Ραντεβού ή επανάκληση, ώρα Αθήνας
-              <input
-                type="datetime-local"
+              <CityDateInput
+                withTime inputRef={dueInput}
                 value={due}
-                onChange={(e) => {
+                onValueChange={iso => {
                   retryKey.current = null;
-                  dueAt(e.target.value);
+                  dueAt(iso);
                 }}
               />
             </label>
@@ -588,7 +590,7 @@ export function CityQuickLog() {
                   {entry.work_kind && (
                     <div>
                       {entry.work_kind === 'calendar' ? 'Ραντεβού' : 'Επανάκληση'} ·{' '}
-                      {entry.due_at?.replace('T', ' ')} {entry.work_archived ? '· Αρχείο' : ''}
+                      {entry.due_at && cityLocalDateTime(entry.due_at)} {entry.work_archived ? '· Αρχείο' : ''}
                     </div>
                   )}
                   <span style={{ display: 'block' }}>
@@ -597,7 +599,7 @@ export function CityQuickLog() {
                       : entry.outcome}
                     {entry.note ? <small style={{ display: 'block' }}>{entry.note}</small> : null}
                     <small style={{ display: 'block' }}>
-                      {new Date(entry.occurred_at).toLocaleString('el-GR', { timeZone: 'Europe/Athens' })}
+                      {cityTimestamp(entry.occurred_at, true)}
                       {entry.edited_at ? ' · Επεξεργασμένο' : ''}
                     </small>
                   </span>

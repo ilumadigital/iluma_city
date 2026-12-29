@@ -1,4 +1,5 @@
 'use client';
+import { cityDayAt, cityTimestamp } from '@/lib/city-dates';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { bookingUntil } from '@/lib/city-agenda-fields';
@@ -196,11 +197,11 @@ export function LeadHeader({
       <div className="lead-name">
         <span>Επιχείρηση</span>
         <b>{lead.company_name}</b>
-        <small>{new Date(lead.created_at).toLocaleDateString('el-GR', { timeZone: 'Europe/Athens' })}</small>
+        <small>{cityDayAt(lead.created_at)}</small>
         {lead.last_contact && (
           <small>
             Τελευταία επικοινωνία ·{' '}
-            {new Date(lead.last_contact).toLocaleString('el-GR', { timeZone: 'Europe/Athens' })}
+            {cityTimestamp(lead.last_contact, true)}
           </small>
         )}
       </div>

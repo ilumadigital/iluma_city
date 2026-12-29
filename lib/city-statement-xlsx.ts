@@ -10,11 +10,12 @@ const main='application/vnd.openxmlformats-officedocument.spreadsheetml.';
 const xml=(s:string)=>s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const cols='ABCDEFG';
 const styles=`<styleSheet xmlns="${sheet}">
+<numFmts count="1"><numFmt numFmtId="164" formatCode="dd&quot;/&quot;mm&quot;/&quot;yyyy"/></numFmts>
 <fonts count="4">${['25272C','171717','FFFFFF','171717'].map((color,i)=>'<font>'+(i?'<b/>':'')+'<sz val="'+[10,11,10,15][i]+'"/><color rgb="FF'+color+'"/><name val="Calibri"/></font>').join('')}</fonts>
 <fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>
 ${['F2F4F6','171717','EDFAC5'].map(c=>'<fill><patternFill patternType="solid"><fgColor rgb="FF'+c+'"/></patternFill></fill>').join('')}</fills>
 <borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="10">${[[0,0,0],[3,0,0],[1,2,0],[2,3,0],[1,4,4],[0,0,14],[0,0,4],[1,2,4],[0,2,4],[0,2,0]].map(([f,b,n])=>
+<cellXfs count="10">${[[0,0,0],[3,0,0],[1,2,0],[2,3,0],[1,4,4],[0,0,164],[0,0,4],[1,2,4],[0,2,4],[0,2,0]].map(([f,b,n])=>
  `<xf fontId="${f}" fillId="${b}" borderId="0" numFmtId="${n}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="${n===4?'right':'left'}" vertical="center" wrapText="1" indent="1"/></xf>`).join('')}</cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 const rels=(items:string[][])=>`<Relationships xmlns="${relationships}">${items.map(([type,target],i)=>`<Relationship Id="rId${i+1}" Type="${office}/${type}" Target="${target}"/>`).join('')}</Relationships>`;

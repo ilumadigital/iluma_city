@@ -3,10 +3,11 @@ import { athensDay } from './city-live-fields.ts';
 export type AgendaKind = 'contact' | 'calendar' | 'to-do';
 export type Slot = {
   id: string;
-  kind: AgendaKind;
+  kind: AgendaKind | 'renewal';
+  clientId?: string;
   version: number;
   title: string;
-  type: 'meet' | 'visit' | 'task' | 'contact' | 'event';
+  type: 'meet' | 'visit' | 'task' | 'contact' | 'event' | 'renewal';
   day: string;
   through: string;
   time: string;

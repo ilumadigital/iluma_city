@@ -1,4 +1,5 @@
 'use client';
+import { CityDateInput } from './city-date-input';
 import {InvoiceMarks} from './city-customer-documents';
 import type {ClientInvoiceFiles} from '@/lib/city-client-statement';
 import {CityEditor} from './city-editor';
@@ -96,7 +97,7 @@ function ReceiptForm({action,client,view,save,close,busy}:{
         {action.target&&action.agreement?<p>{action.agreement.title} · {action.target.label} · {euro(String(remaining(action.target)),action.agreement.currency)}</p>
           :<label>Νόμισμα<CurrencySelect value="EUR"/></label>}
         <label>Ποσό<input name="amount" inputMode="decimal" required/></label>
-        <label>Ημερομηνία είσπραξης<input name="receivedOn" type="date" value={receivedOn} onChange={e=>setReceivedOn(e.target.value)} required/></label>
+        <label>Ημερομηνία είσπραξης<CityDateInput name="receivedOn" value={receivedOn} onValueChange={iso => setReceivedOn(iso)} required/></label>
         <label>Τρόπος<select name="method" value={method} onChange={e=>setMethod(e.target.value)}>{Object.entries(methods).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
         <label>Αναφορά<input name="reference" maxLength={160}/></label>
         <label>Σημειώσεις<textarea name="notes" maxLength={1000}/></label>
@@ -121,7 +122,7 @@ function ReceiptForm({action,client,view,save,close,busy}:{
         <label>Ποσό κατανομής<input name="amount" inputMode="decimal" required/></label>
       </>:<>
         <p>Ποσό αντιλογισμού {euro(action.payment.amount_cents,action.payment.currency)}</p>
-        <label>Ημερομηνία αντιλογισμού<input name="receivedOn" type="date" defaultValue={localDate()} required/></label>
+        <label>Ημερομηνία αντιλογισμού<CityDateInput name="receivedOn" defaultValue={localDate()} required/></label>
         <label>Αιτιολογία<textarea name="reason" maxLength={1000} required/></label>
       </>}
       </div>
@@ -158,7 +159,7 @@ function PendingEditor({agreement,rows,focus,save,busy,close}:{
       const update=(patch:Partial<typeof v>)=>set(list=>list.map(x=>x.id===v.id?{...x,...patch}:x));
       return <fieldset key={v.id} className="city-financial-form">
         <label>Ονομασία<input required maxLength={120} value={v.label} onChange={e=>update({label:e.target.value})}/></label>
-        <label>Προθεσμία<input autoFocus={focus===v.id} type="date" value={v.dueOn} onChange={e=>update({dueOn:e.target.value})}/></label>
+        <label>Προθεσμία<CityDateInput autoFocus={focus===v.id} value={v.dueOn} onValueChange={iso => update({dueOn:iso})}/></label>
         <label>Ποσό ({agreement.currency})<input required readOnly={values.length===1} inputMode="decimal" value={v.amount} onChange={e=>update({amount:e.target.value})}/></label>
         <label>Περιγραφή<textarea maxLength={1000} value={v.description} onChange={e=>update({description:e.target.value})}/></label>
       </fieldset>

@@ -1,4 +1,5 @@
 'use client';
+import { cityTimestamp } from '@/lib/city-dates';
 import {useCityLive} from './city-live';
 
 import {PushTemplates} from './city-push-templates';
@@ -158,7 +159,7 @@ export function CitySettings() {
                 {loading?'Έλεγχος…':status?.configured?'Αποθηκευμένα (κρυπτογραφημένα)':'Δεν έχουν καταχωριστεί'}
               </p>
               {status?.updated_at&&
-                <small>Τελευταία ενημέρωση: {new Date(status.updated_at).toLocaleString('el-GR')}</small>}
+                <small>Τελευταία ενημέρωση: {cityTimestamp(status.updated_at, true)}</small>}
               <small style={{display:'block',marginTop:8}}>
                 Το Subscription Key δεν εμφανίζεται ποτέ ξανά. Για αλλαγή καταχώρισε και τα δύο πεδία εκ νέου.
               </small>

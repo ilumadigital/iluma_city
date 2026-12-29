@@ -1,3 +1,4 @@
+import { maskCityDate, parseCityDate } from '@/lib/city-dates';
 import { legalName } from '@/lib/city-identity';
 import { randomBytes } from 'node:crypto';
 import { type NextRequest } from 'next/server';
@@ -126,12 +127,19 @@ export async function GET(req:NextRequest,{params}:{params:Promise<{token:string
             <input type="hidden" name="bank" value="${e(account.id)}">
             <label>Καταθετήριο PDF (έως 4 MB)<input type="file" name="pdf" accept="application/pdf" required></label>
             <label>Ποσό που καταθέσατε (${e(s.currency)})<input type="text" name="amount" inputmode="decimal" maxlength="20" required></label>
-            <label>Ημερομηνία κατάθεσης<input type="date" name="date"></label>
+            <div><label for="deposit-date">Ημερομηνία κατάθεσης</label>
+              <div class="copy-row"><input id="deposit-date" type="text" name="date" inputmode="numeric" autocomplete="off"
+              placeholder="dd/mm/yyyy" pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}|[0-9]{8}" maxlength="10"
+              title="Ημέρα/μήνας/έτος, π.χ. 10/04/2027 ή 10042027">
+                <input id="deposit-calendar" type="date" tabindex="-1" aria-hidden="true">
+                <button id="deposit-picker" type="button" hidden>Ημερολόγιο</button>
+              </div>
+            </div>
             <label>Ονοματεπώνυμο καταθέτη<input type="text" name="depositor" maxlength="160" autocomplete="name"></label>
             <label>Σημειώσεις (προαιρετικά)<textarea name="notes" maxlength="1000" rows="3"></textarea></label>
             <p class="muted">Η υποβολή δεν αποτελεί επιβεβαίωση πληρωμής.</p>
             <button type="submit">Υποβολή καταθετηρίου</button>
-          </form><p><a class="secondary" href="${accountUrl}">← Στοιχεία τράπεζας</a></p>`,200,'same-origin');
+          </form><p><a class="secondary" href="${accountUrl}">← Στοιχεία τράπεζας</a></p>`,200,'same-origin','deposit-date');
       }
       return html('Αίτημα πληρωμής',banner+context+
         (s.itemDescription?'<p class="description">'+e(s.itemDescription)+'</p>':'')+
@@ -174,6 +182,13 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{token:strin
     if (!active) return html('Ο σύνδεσμος δεν είναι διαθέσιμος','',404);
     if (BigInt(active.paidCents)>=BigInt(active.snapshot.amountCents)) return html('Το αίτημα έχει εξοφληθεί',back,409);
     const fields = await req.formData();
+    const declared = fields.get('date');
+    // Also accept ISO from deposit forms opened before the change.
+    if (typeof declared === 'string' && declared && !/^\d{4}-\d{2}-\d{2}$/.test(declared)) {
+      const day = parseCityDate(maskCityDate(declared));
+      if (!day) throw new FinancialInputError('Ελέγξτε την ημερομηνία κατάθεσης (dd/mm/yyyy).');
+      fields.set('date', day);
+    }
     const pdf = await validatedBankPdf(fields.get('pdf'));
     const result = await withCityTenant(config.actor,config.org,'finance',(db,org)=>submitBankTransfer(db,org,nonce,fields,pdf));
     if (!result.created) return html('Δεν δημιουργήθηκε νέο καταθετήριο',

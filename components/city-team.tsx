@@ -1,4 +1,5 @@
 'use client';
+import { cityTimestamp } from '@/lib/city-dates';
 import {useLiveVersion,useCityLive} from './city-live';
 import { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
@@ -40,11 +41,7 @@ type Team = {
 type EventRow = { id: string; title: string; label: string; at: string; path: string | null; seen: boolean };
 const label = (m: Member) => m.name || m.email || m.user;
 const when = (date: string) =>
-  new Date(date).toLocaleString('el-GR', {
-    timeZone: 'Europe/Athens',
-    dateStyle: 'short',
-    timeStyle: 'short',
-  });
+  cityTimestamp(date);
 const path = '/api/city/team';
 async function request(input?: unknown, suffix = '') {
   const r = await fetch(path + suffix, {
