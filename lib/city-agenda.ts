@@ -2,6 +2,7 @@ import 'server-only';
 import { DateTime } from 'luxon';
 import type { PoolClient } from 'pg';
 import { CityAccessError } from './city-tenant';
+import { activeRenewals, renewalSlots } from './city-renewal-calendar';
 import { calendarAccess, contactEvent } from './city-calendar';
 import type { OnCancellation } from './city-calendar-cancellations';
 import { linkedEvent, googleMeeting, fields, type Google } from './city-lead-meetings';
@@ -96,7 +97,9 @@ export async function readAgenda(db: PoolClient, org: string, role: string, mont
         )
       ).rows
     : [];
-  return { org, start, end, editable, connection, work, contacts, pending, reviews };
+  const renewals = ['owner', 'admin', 'finance'].includes(role)
+    ? await activeRenewals(db, org, start, end) : [];
+  return { org, start, end, editable, connection, work, contacts, pending, reviews, renewals };
 }
 type Source = Awaited<ReturnType<typeof readAgenda>>;
 type Remote = NonNullable<ReturnType<typeof googleMeeting>> & { allDay: boolean; title?: string };
@@ -197,7 +200,8 @@ export async function renderAgenda(data: Source, onCancelled?: OnCancellation): 
   }
   const ids = new Set(items.flatMap((i) => (i.remote ? [i.remote] : [])));
   const events = ids.size ? await monthEvents(data, ids).catch(() => null) : new Map<string, Remote>();
-  const slots: Slot[] = [];
+  // A move or cancellation in Google cannot change a service's contractual dates.
+  const slots = data.renewals.flatMap(renewalSlots).filter((slot) => slot.day >= start && slot.day < end);
   const cancelled: { id: string; version: number }[] = [];
   for (const { slot, remote } of items) {
     if (remote && events) {

@@ -7,7 +7,7 @@ import { useLiveVersion } from './city-live';
 import { CitySymbol } from './city-symbol';
 import { CityEditor } from './city-editor';
 
-const types = { meet: 'Meet', visit: 'Ραντεβού', contact: 'Επικοινωνίες', event: 'Συμβάντα', task: 'To Do' };
+const types = { meet: 'Meet', visit: 'Ραντεβού', contact: 'Επικοινωνίες', event: 'Συμβάντα', task: 'To Do', renewal: 'Ανανεώσεις' };
 const labels = ['Δευ', 'Τρί', 'Τετ', 'Πέμ', 'Παρ', 'Σάβ', 'Κυρ'];
 const weekday = new Intl.DateTimeFormat('el-GR', { timeZone: 'UTC', weekday: 'long' });
 const dayLabel = (iso: string) => weekday.format(new Date(iso)) + ' ' + cityDate(iso);
@@ -63,7 +63,7 @@ export function CityCalendar({ work, finance }: { work: ReactNode; finance: Reac
   const [reason, explain] = useState('');
   const [google, include] = useState(false);
   const [revision, reload] = useState(0);
-  const live = useLiveVersion('leads work day settings');
+  const live = useLiveVersion('leads work day settings subscriptions clients');
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (['find', 'lead', 'archived'].some((key) => params.has(key))) change('Διαχείριση');
@@ -342,7 +342,10 @@ export function CityCalendar({ work, finance }: { work: ReactNode; finance: Reac
                 Άνοιγμα στο Google Calendar ↗
               </a>
             )}
-            {current?.editable && (
+            {selected.kind === 'renewal' && selected.clientId && (
+              <a href={'/clients/' + selected.clientId + '?view=renewals'}>Άνοιγμα στις ανανεώσεις του πελάτη ↗</a>
+            )}
+            {current?.editable && selected.kind !== 'renewal' && (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();

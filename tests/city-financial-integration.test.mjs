@@ -1076,6 +1076,41 @@ try {
   const domain={...monthly,id:randomUUID(),kind:'domain',title:'Synthetic domain',provider:'Example Registrar',
     nextDueOn:clock.today,expiresOn:clock.today,months:12,amount:'120'};
   for (const service of [monthly,domain]) await inContext(db=>writeSubscription(db,org,user,service));
+  const {renewalSource,renewalOperators}=await import('../lib/city-renewal-sync.ts');
+  {
+    const {readAgenda,renderAgenda}=await import('../lib/city-agenda.ts');
+    const {removeSlot}=await import('../lib/city-agenda-remove.ts');
+    // Simulate an existing service. Reminders can be in a different month to the expiry.
+    const demo={...domain,id:randomUUID(),kind:'hosting',domain:'hosting.example.test',startsOn:'2026-01-01',
+      expiresOn:'2099-01-02',nextDueOn:'2099-01-02',reminders:'30,1,0',notes:'internal-only'};
+    const grid=async(db,role,month)=>(await renderAgenda({...await readAgenda(db,org,role,month),connection:undefined})).slots
+      .filter(s=>s.kind==='renewal' && s.id.startsWith(demo.id+':'));
+    await inContext(async db=>{
+      await db.query('SAVEPOINT renewal_test');
+      await writeSubscription(db,org,admin,demo);
+      assert.ok((await renewalOperators(db,org)).includes(admin));
+      const december=await grid(db,'owner','2098-12');
+      assert.ok(december.some(s=>s.day==='2098-12-03' && s.title==='Σε 30 μέρες Hosting hosting.example.test'));
+      const january=await grid(db,'owner','2099-01');
+      assert.equal(january.filter(s=>s.day==='2099-01-02').length,1);
+      const entry=january.find(s=>s.day==='2099-01-02');
+      assert.equal(entry.title,'Ανανέωση Hosting hosting.example.test');
+      assert.equal(entry.clientId,created);
+      assert.ok(!JSON.stringify(january).includes('internal-only'));
+      assert.deepEqual(await grid(db,'sales','2099-01'),[]);
+      await assert.rejects(removeSlot(db,org,{kind:entry.kind,id:entry.id,action:'remove',reason:'invalid'}));
+      const source=await renewalSource(db,org,clock.today);
+      assert.ok(source.services.some(s=>s.id===demo.id));
+      assert.ok(!source.services.some(s=>s.id===monthly.id));
+      assert.ok(!JSON.stringify(source).includes('internal-only'));
+      await writeSubscription(db,org,admin,{action:'state',id:demo.id,version:1,state:'paused'});
+      assert.deepEqual(await grid(db,'owner','2099-01'),[]);
+      assert.ok((await renewalSource(db,org,clock.today)).retired.some(s=>s.id===demo.id && s.version===2));
+      await db.query('ROLLBACK TO SAVEPOINT renewal_test');
+    },admin);
+    assert.deepEqual((await inContext(db=>renewalSource(db,org,clock.today),salesperson)).services,[]);
+    console.log('PASS renewal calendar projection, payment offsets, lifecycle and roles');
+  }
   const due=await inContext(db=>dueSubscriptions(db,org));
   assert.equal(due.length,2);
   const generate=id=>inContext(db=>generateBillingCycle(db,org,user,id));
@@ -2406,6 +2441,8 @@ try {
       await remove({kind,id});
       assert.equal((await inContext(db=>db.query('SELECT 1 FROM city_crm.financial_subscriptions WHERE id=$1',[id]))).rowCount,0);
       assert.ok(!(await inContext(db=>dueSubscriptions(db,org))).some(s=>s.id===id));
+      const retired=(await inContext(db=>renewalSource(db,org,clock.today))).retired;
+      assert.equal(retired.some(s=>s.id===id && s.version===null),kind==='renewal');
     }
     const audit=async actor=>(await inContext(db=>db.query('SELECT reason,actor FROM city_crm.record_deletions'),actor)).rows;
     assert.equal((await audit(user)).length,6);
