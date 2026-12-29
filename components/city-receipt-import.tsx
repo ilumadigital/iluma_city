@@ -1,4 +1,5 @@
 'use client';
+import { cityDate } from '@/lib/city-dates';
 
 import { useState } from 'react';
 import { parseReceiptCsv, parseReceiptSheet, type ReceiptImportRow, type ReceiptImportResult } from '@/lib/city-receipt-import';
@@ -67,7 +68,7 @@ export function CityReceiptImport({receipts,buyers,onImported}:{
 
   return <details style={{margin:'12px 0'}}>
     <summary>Εισαγωγή εισπράξεων από Excel</summary>
-    <p>Διάλεξε την περίοδο έκδοσης των αντίστοιχων τιμολογίων. Το αρχείο περιέχει ΜΑΡΚ, ποσό και ημερομηνία είσπραξης.
+    <p>Διάλεξε την περίοδο έκδοσης των αντίστοιχων τιμολογίων. Το αρχείο περιέχει ΜΑΡΚ, ποσό και ημερομηνία είσπραξης (dd/mm/yyyy).
       Η προαιρετική αναφορά διακρίνει επαναλαμβανόμενες εισπράξεις.</p>
     <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap'}}>
       <a className="button button-outline" href={template} download="eisprakseis-city.csv">Λήψη προτύπου CSV</a>
@@ -89,7 +90,7 @@ export function CityReceiptImport({receipts,buyers,onImported}:{
             const row=rowByLine.get(result.line);
             return <tr key={result.line}>
               <td data-label="Γραμμή">{result.line}</td><td data-label="ΜΑΡΚ">{row?.mark??'—'}</td><td data-label="Πελάτης CITY">{(row&&buyers.get(row.mark))??'—'}</td>
-              <td data-label="Ποσό">{row?.amount??'—'}</td><td data-label="Ημερομηνία">{row?.receivedOn??'—'}</td>
+              <td data-label="Ποσό">{row?.amount??'—'}</td><td data-label="Ημερομηνία">{row ? cityDate(row.receivedOn) : '—'}</td>
               <td data-label="Κατάσταση"><b>{labels[result.status]}</b> · {result.message}</td>
             </tr>;
           })}</tbody>

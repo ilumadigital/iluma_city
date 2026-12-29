@@ -1,4 +1,5 @@
 'use client';
+import { cityTimestamp } from '@/lib/city-dates';
 import {useLiveVersion} from './city-live';
 import { useEffect, useState, type FormEvent } from 'react';
 const path='/api/city/settings/gemi';
@@ -36,7 +37,7 @@ export function CityGemiSettings(){
     <h3>ΓΕΜΗ Open Data API</h3>
     <p>Μόνο ανάγνωση εταιρικών στοιχείων · Μέχρι 8 αιτήματα ανά λεπτό.</p>
     <p><strong>{status===null?'Έλεγχος ρυθμίσεων…':status.configured?'API Key αποθηκευμένο (κρυπτογραφημένο)':'Δεν έχει καταχωριστεί API Key'}</strong></p>
-    {status?.updated_at&&<p><small>Ενημερώθηκε: {new Date(status.updated_at).toLocaleString('el-GR')}</small></p>}
+    {status?.updated_at&&<p><small>Ενημερώθηκε: {cityTimestamp(status.updated_at, true)}</small></p>}
     <form onSubmit={save} style={{display:'grid',gap:12,maxWidth:560}}>
       <label>{status?.configured?'Νέο API Key':'API Key'}
         <input type="password" autoComplete="new-password" maxLength={512} minLength={8} required value={key} onChange={e=>setKey(e.target.value)} style={{display:'block',width:'100%',padding:11,marginTop:5}}/>

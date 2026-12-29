@@ -1,4 +1,5 @@
 'use client';
+import { CityDateInput } from './city-date-input';
 import {useLiveVersion} from './city-live';
 
 import { CityDashboard } from './city-dashboard';
@@ -101,7 +102,7 @@ export function CityFinanceOverview({calendarOnly=false}:{calendarOnly?:boolean}
           <option value="day">Ημέρα</option><option value="week">Εβδομάδα</option>
           <option value="month">Μήνας</option><option value="list">Επόμενες ημερομηνίες</option>
         </select></label>
-        {range!=='list'&&<label>Ημερομηνία<input type="date" value={date||data?.today||''} onChange={event=>setDate(event.target.value)}/></label>}
+        {range!=='list'&&<label>Ημερομηνία<CityDateInput value={date||data?.today||''} onValueChange={iso => setDate(iso)}/></label>}
       </div>:<h3>Αναμενόμενες εισπράξεις</h3>}
       {range==='list'&&<label>Διάστημα <select value={days} onChange={event=>setDays(Number(event.target.value))}>
         <option value="7">7 ημέρες</option><option value="30">30 ημέρες</option><option value="60">60 ημέρες</option>

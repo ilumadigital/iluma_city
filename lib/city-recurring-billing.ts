@@ -1,3 +1,4 @@
+import { cityDate } from './city-dates.ts';
 import {readDocumentSettings} from './city-financial-documents';
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
@@ -164,7 +165,7 @@ export async function generateBillingCycle(db:PoolClient,org:string,user:string,
   if (!clock.due||s.kind!=='recurring'&&s.last_due_on===s.next_due_on) return false;
   const {configuration:{reminderTime}}=await readDocumentSettings(db,org);
   const result=await applyFinancialAction(db,org,user,randomUUID(),financialAction({
-    action:'save',intent:'finalize',clientId:s.client_id,title:s.title+' · '+s.next_due_on,
+    action:'save',intent:'finalize',clientId:s.client_id,title:s.title+' · '+cityDate(s.next_due_on),
     category:s.category,description:s.description,agreedOn:clock.date,recipientEmail:s.recipient_email,
     currency:s.currency,amount:centsInput(s.total_cents),vat:centsInput(s.vat_cents),vatIncluded:true,
     installments:[],singleDueOn:s.next_due_on

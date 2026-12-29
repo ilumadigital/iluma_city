@@ -1,4 +1,6 @@
 'use client';
+import { cityTimestamp } from '@/lib/city-dates';
+import { CityDateInput } from './city-date-input';
 import {DeleteRecord} from './city-delete-record';
 import {useLiveVersion} from './city-live';
 import { useEffect, useState } from 'react';
@@ -225,11 +227,10 @@ export function CityProposals({client}:{client?:Customer}) {
                         </label>
                         <label>
                           Ισχύει έως *
-                          <input
+                          <CityDateInput
                             required
-                            type="date"
                             value={draft.expires_on}
-                            onChange={(e) => set({ ...draft, expires_on: e.target.value })}
+                            onValueChange={iso => set({ ...draft, expires_on: iso })}
                           />
                         </label>
                         <label>
@@ -557,7 +558,7 @@ export function CityProposals({client}:{client?:Customer}) {
             {o.responded_by && (
               <p>
                 Απάντηση από {o.responded_by} ·{' '}
-                {o.resolved_at && new Date(o.resolved_at).toLocaleString('el-GR', { timeZone: 'Europe/Athens' })}
+                {o.resolved_at && cityTimestamp(o.resolved_at, true)}
               </p>
             )}
             </div>

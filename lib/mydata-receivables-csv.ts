@@ -1,3 +1,4 @@
+import { cityDate } from './city-dates.ts';
 import type { summarizeClientReceivables } from './mydata-client-matches.ts';
 
 export const receivableAgeLabels = ['0–30 ημέρες','31–60 ημέρες','61–90 ημέρες','91+ ημέρες'];
@@ -20,9 +21,9 @@ export function exportMydataReceivables(rows:ReceivablesRows,scope:{from:string;
     ...receivableAgeLabels,'Έκδοση από','Έκδοση έως','Υπόλοιπα στις','Μερική ανάκτηση','Χωρίς αντιστοίχιση στην προβολή'];
   const records = rows.map(row=>[
     row.client.name,row.client.vat_country+row.client.vat_number,row.openInvoices ? euros(row.balance) : '',
-    String(row.openInvoices),row.oldest??'',String(row.review),
+    String(row.openInvoices),row.oldest ? cityDate(row.oldest) : '',String(row.review),
     ...row.aging.map(amount=>row.openInvoices ? euros(amount) : ''),
-    from,to,asOf,partial?'Ναι':'Όχι',String(unmatched)
+    cityDate(from),cityDate(to),cityDate(asOf),partial?'Ναι':'Όχι',String(unmatched)
   ]);
   return '\uFEFF'+[header,...records].map(row=>row.map(field).join(';')).join('\r\n')+'\r\n';
 }

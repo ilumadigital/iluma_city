@@ -9,6 +9,37 @@ import { runInNewContext } from 'node:vm';
 import manifest from '../app/manifest.ts';
 import { pushMessage, subscription } from '../lib/city-push-fields.ts';
 import { renderPush, samplePush, scenarios, standardTemplate, templateIssue, templateKey } from '../lib/city-push-templates.ts';
+import { cityDate, cityLocalDateTime, cityTimestamp, cityDayAt, maskCityDate, parseCityDate } from '../lib/city-dates.ts';
+
+test('CITY enters day first and keeps calendar dates and local times independent of the client timezone', () => {
+  for (const [iso, shown] of [
+    ['2027-04-10', '10/04/2027'],
+    ['2027-10-04', '04/10/2027'],
+    ['2028-02-29', '29/02/2028'],
+    ['2027-01-01', '01/01/2027'],
+  ]) {
+    assert.equal(cityDate(iso), shown);
+    assert.equal(parseCityDate(shown), iso);
+    assert.equal(maskCityDate(shown.replaceAll('/', '')), shown);
+    assert.equal(maskCityDate(shown), shown);
+    assert.equal(cityLocalDateTime(iso + 'T09:05'), shown + ' 09:05');
+    assert.equal(parseCityDate(shown + ' 09:05', true), iso + 'T09:05');
+  }
+  let typed = '';
+  for (const digit of '100420270905') typed = maskCityDate(typed + digit, true);
+  assert.equal(typed, '10/04/2027 09:05');
+  assert.equal(parseCityDate(typed, true), '2027-04-10T09:05');
+  for (const invalid of ['04/30/2027', '31/04/2027', '29/02/2027', '00/05/2027', '01/01/0000',
+    '01/01/27', '04/1/2027', '2027-04-10', '12/12/20277', '01/01/2027 09:00']) {
+    assert.equal(parseCityDate(maskCityDate(invalid)), null, invalid);
+  }
+  for (const invalid of ['10/04/2027', '10/04/2027 24:00', '10/04/2027 10:60', '31/06/2027 08:15']) {
+    assert.equal(parseCityDate(invalid, true), null, invalid);
+  }
+  assert.equal(cityDayAt('2026-12-31T22:00:00Z'), '01/01/2027');
+  assert.equal(cityTimestamp('2027-07-14T21:15:03Z'), '15/07/2027 00:15');
+  assert.equal(cityTimestamp('2027-07-14T21:15:03Z', true), '15/07/2027 00:15:03');
+});
 
 test('Every push scenario has an editable default and a matching sample', () => {
   assert.equal(new Set(scenarios.map(s => s.key)).size, 18);
@@ -318,8 +349,8 @@ test('VAT suggestion masks and prefills an unambiguous number, keeps an appointm
 test('Calendar uses Athens time, prioritizes live and nearest appointments and handles missing confirmation',()=>{
   const past={...meet,starts:now-3600000,ends:now-300000};
   const visit={kind:'visit',starts:now+86400000,ends:now+90000000,location:'Αθήνα'};
-  assert.equal(meetingTime(now),'23/12/26 · 9 μμ');
-  assert.equal(meetingTime(Date.parse('2027-07-14T21:15:00Z')),'15/07/27 · 12:15 πμ');
+  assert.equal(meetingTime(now),'23/12/2026 · 9 μμ');
+  assert.equal(meetingTime(Date.parse('2027-07-14T21:15:00Z')),'15/07/2027 · 12:15 πμ');
   assert.equal(leadNext(fresh,[visit,past,meet],now).meeting,meet);
   assert.equal(leadNext(fresh,[visit,past],now).meeting,visit);
   assert.equal(leadNext(fresh,[meet],meet.ends).next.label,'Να κλείσεις Deal');

@@ -1,4 +1,5 @@
 'use client';
+import { cityTimestamp } from '@/lib/city-dates';
 import { useEffect, useState } from 'react';
 import {useLiveVersion} from './city-live';
 import {TeamPanel} from './city-team';
@@ -98,7 +99,7 @@ export function CitySessions() {
       {rows.map((s) => (
         <p key={s.id} style={{ overflowWrap: 'anywhere' }}>
           {session?.session.id === s.id ? 'Αυτή η συσκευή' : s.userAgent || 'Άλλη συσκευή'} · Λήξη{' '}
-          {new Date(s.expiresAt).toLocaleString('el-GR', { timeZone: 'Europe/Athens' })}
+          {cityTimestamp(s.expiresAt, true)}
         </p>
       ))}
       <button className="button button-outline" disabled={busy || rows.length < 2} onClick={revoke}>

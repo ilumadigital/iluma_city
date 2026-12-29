@@ -1,4 +1,6 @@
 'use client';
+import { cityDayAt } from '@/lib/city-dates';
+import { CityDateInput } from './city-date-input';
 import {DeleteRecord} from './city-delete-record';
 import {useLiveVersion} from './city-live';
 
@@ -139,7 +141,7 @@ export function CityBankSubmissions() {
             <label>Πραγματικό ποσό που πιστώθηκε ({review.submission.currency})<input name="amount" inputMode="decimal" required
               defaultValue={review.submission.declared_cents?centsInput(review.submission.declared_cents):''}
               placeholder="Ποσό από την τράπεζα" maxLength={20}/></label>
-            <label>Ημερομηνία είσπραξης<input type="date" name="receivedOn" max={localDate()} value={receivedOn} onChange={e=>setReceivedOn(e.target.value)} required/></label>
+            <label>Ημερομηνία είσπραξης<CityDateInput name="receivedOn" max={localDate()} value={receivedOn} onValueChange={iso => setReceivedOn(iso)} required/></label>
             {!oldDeposit&&<label>Email για αυτή την απόδειξη
               <input type="email" name="deliveryEmail" required maxLength={254} defaultValue={review.submission.recipient_email??''}/>
             </label>}
@@ -165,10 +167,10 @@ export function CityBankSubmissions() {
           {submission.deposited_on&&<small>{submission.deposited_on.split('-').reverse().join('/')}</small>}
           {submission.depositor&&<small>{submission.depositor}</small>}
           {submission.notes&&<small>{submission.notes}</small>}</td>
-        <td data-label="Υποβολή">{new Date(submission.created_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</td>
+        <td data-label="Υποβολή">{cityDayAt(submission.created_at)}</td>
         <td data-label="Κατάσταση">{submission.reversed?'Αντιλογισμένη':states[submission.state]}
           {submission.confirmed_cents&&<small>Πίστωση · {money(submission.confirmed_cents,submission.currency)}</small>}
-          {submission.reviewed_at&&<small>{new Date(submission.reviewed_at).toLocaleDateString('el-GR',{timeZone:'Europe/Athens'})}</small>}
+          {submission.reviewed_at&&<small>{cityDayAt(submission.reviewed_at)}</small>}
           {submission.receipt_email_status&&<small>{deliveryLabels[submission.receipt_email_status]}</small>}
           {submission.reviewed_by&&<small>Ελεγκτής: {submission.reviewed_by}</small>}{submission.review_note&&<small>{submission.review_note}</small>}</td>
         <td data-label="Ενέργειες"><div className="city-client-actions">

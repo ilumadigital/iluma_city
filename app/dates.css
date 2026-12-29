@@ -1,0 +1,40 @@
+.city-date, .city-date-control {
+  display: block;
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+.city-date { margin-top: 5px; font-variant-numeric: tabular-nums }
+.city-date-control > input[type="text"] {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding-inline-end: 38px !important;
+}
+.city-date-control > input[readonly] { padding-inline-end: 10px !important }
+.city-date input[aria-invalid="true"] { border-color: #cf4141 }
+.city-date small[role="alert"] { display: block; margin-top: 4px; color: var(--danger, #c33b36) }
+.city-date-picker {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  overflow: hidden;
+  border-radius: 9px;
+  color: var(--muted);
+}
+.city-date-picker:focus-within { outline: 2px solid var(--brand); outline-offset: -3px }
+.city-date-picker:hover { color: var(--brand) }
+.city-date-picker > input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+.city-date-picker input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer }
+.city-date-control > input[type="hidden"] { display: none !important }

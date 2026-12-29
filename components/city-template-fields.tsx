@@ -1,4 +1,5 @@
 'use client';
+import { CityDateInput } from './city-date-input';
 import { useEffect, useState } from 'react';
 import { athensDay } from '@/lib/city-live-fields';
 import { eventUntil } from '@/lib/city-agenda-fields';
@@ -113,13 +114,16 @@ export function TemplateFields({ draft, change }: { draft: Draft; change: (value
           return (
             <label key={field} className={type === 'date' || type === 'time' ? 'short-field' : ''}>
               {label}
-              <input
+              {type === 'date' ? (
+                <CityDateInput clearIncomplete value={values[field] ?? ''}
+                  onValueChange={iso => change({ ...values, [field]: iso })} />
+              ) : <input
                 type={type}
                 maxLength={1500}
                 placeholder={type === 'url' ? 'https://…' : undefined}
                 value={values[field] ?? ''}
                 onChange={(e) => change({ ...values, [field]: e.target.value })}
-              />
+              />}
             </label>
           );
         })}

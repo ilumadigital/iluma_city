@@ -1,4 +1,6 @@
 'use client';
+import { cityTimestamp } from '@/lib/city-dates';
+import { CityDateInput } from './city-date-input';
 import {DirectMessage} from './city-message-center';
 import {missedChannel} from '@/lib/city-message-fields';
 import {noteAction,nextCall} from '@/lib/city-note-actions';
@@ -45,7 +47,7 @@ function WebsiteLeadDetails({details}:{details:Record<string,unknown>}) {
     <dl>{Object.entries(websiteLabels).map(([field,label])=>{
       const value=details[field];
       return typeof value==='string'&&value ? <div key={field}>
-        <dt><strong>{label}</strong></dt><dd style={{margin:0,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{value}</dd>
+        <dt><strong>{label}</strong></dt><dd style={{margin:0,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{field==='submittedAt'?cityTimestamp(value, true):value}</dd>
       </div>:null;
     })}</dl>
   </details>;
@@ -191,7 +193,7 @@ export function CityLeads() {
           <label>Email<input type="email" maxLength={254} value={form.email} onChange={e=>{retryKey.current=null;setForm(f=>({...f,email:e.target.value}))}}/></label>
           <label>Πηγή<input maxLength={120} value={form.source} onChange={e => { retryKey.current=null;setForm(f=>({...f,source:e.target.value})); }} /></label>
           <label>Πρώτη σημείωση<textarea rows={3} maxLength={3000} placeholder="Πρώτο audit, ανάγκες, επόμενα βήματα…" value={form.note} onChange={e=>{retryKey.current=null;setForm(f=>({...f,note:e.target.value}))}}/></label>
-          {noteAction(form.note).command==='na'&&<label>Επανάκληση · ώρα Αθήνας<input type="datetime-local" required value={when} onChange={e=>choose(e.target.value)}/></label>}
+          {noteAction(form.note).command==='na'&&<label>Επανάκληση · ώρα Αθήνας<CityDateInput withTime required value={when} onValueChange={iso => choose(iso)}/></label>}
           {noteAction(form.note).command==='bl'&&<p role="alert">Η αποθήκευση αποκλείει και διαγράφει αυτό το lead.</p>}
           <button className="button button-green" type="submit" disabled={saving}>{saving?'Αποθήκευση…':'Αποθήκευση Lead'}</button>
         </form></CityEditor>}

@@ -1,4 +1,5 @@
 'use client';
+import { cityDate, cityTimestamp } from '@/lib/city-dates';
 import { useEffect, useState, type ReactNode } from 'react';
 import { monthGrid, type Slot, type Agenda, type Pending, type Review } from '@/lib/city-agenda-fields';
 import { athensDay } from '@/lib/city-live-fields';
@@ -8,12 +9,8 @@ import { CityEditor } from './city-editor';
 
 const types = { meet: 'Meet', visit: 'Ραντεβού', contact: 'Επικοινωνίες', event: 'Συμβάντα', task: 'To Do' };
 const labels = ['Δευ', 'Τρί', 'Τετ', 'Πέμ', 'Παρ', 'Σάβ', 'Κυρ'];
-const dayFmt = new Intl.DateTimeFormat('el-GR', {
-  timeZone: 'UTC',
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-});
+const weekday = new Intl.DateTimeFormat('el-GR', { timeZone: 'UTC', weekday: 'long' });
+const dayLabel = (iso: string) => weekday.format(new Date(iso)) + ' ' + cityDate(iso);
 const monthFmt = new Intl.DateTimeFormat('el-GR', { timeZone: 'UTC', month: 'long', year: 'numeric' });
 const timeOf = (s: Slot) => (s.time ? s.time + (s.end ? ' – ' + s.end : '') : 'Όλη την ημέρα');
 const path = '/api/city/calendar/month';
@@ -226,7 +223,7 @@ export function CityCalendar({ work, finance }: { work: ReactNode; finance: Reac
           {current?.pending.map((job) => (
             <p key={job.kind + job.target}>
               Εκκρεμεί διαγραφή Google ·{' '}
-              {new Date(job.removed_at).toLocaleString('el-GR', { timeZone: 'Europe/Athens' })}
+              {cityTimestamp(job.removed_at, true)}
               <button className="button button-outline" disabled={busy} onClick={() => void remove(job)}>
                 Επανάληψη διαγραφής
               </button>
@@ -251,7 +248,7 @@ export function CityCalendar({ work, finance }: { work: ReactNode; finance: Reac
                     className="agenda-date"
                     onClick={() => select(date)}
                     aria-pressed={date === day}
-                    aria-label={dayFmt.format(new Date(date)) + ' · ' + entries.length + ' συμβάντα'}
+                    aria-label={dayLabel(date) + ' · ' + entries.length + ' συμβάντα'}
                   >
                     <span>{Number(date.slice(8))}</span>
                     <span className="agenda-dots">
@@ -293,7 +290,7 @@ export function CityCalendar({ work, finance }: { work: ReactNode; finance: Reac
             })}
           </div>
           <div id="agenda-day">
-            <h3>{dayFmt.format(new Date(day))}</h3>
+            <h3>{dayLabel(day)}</h3>
             {!current ? (
               !error && <p role="status">Φόρτωση…</p>
             ) : !daily.length ? (
@@ -324,10 +321,10 @@ export function CityCalendar({ work, finance }: { work: ReactNode; finance: Reac
         <CityEditor title={selected.title} busy={busy} dismiss={() => inspect()} error={message}>
           <div className="agenda-info">
             <strong>
-              {dayFmt.format(new Date(selected.day))} · {timeOf(selected)}
+              {dayLabel(selected.day)} · {timeOf(selected)}
             </strong>
             {selected.through !== selected.day && (
-              <span>Έως {dayFmt.format(new Date(selected.through))}</span>
+              <span>Έως {dayLabel(selected.through)}</span>
             )}
             {selected.stage && <small>{selected.stage}</small>}
             {selected.meet && (

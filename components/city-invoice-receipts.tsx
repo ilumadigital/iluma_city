@@ -1,4 +1,6 @@
 'use client';
+import { cityDate } from '@/lib/city-dates';
+import { CityDateInput } from './city-date-input';
 
 import { useState, type FormEvent } from 'react';
 import { centsInput } from '@/lib/city-financial-fields';
@@ -102,8 +104,8 @@ export function CityInvoiceReceipts({mark,receipts,onSaved}:{
     {eligible&&form&&<form onSubmit={record} style={{display:'grid',gap:6,marginTop:8}}>
       <label>Ποσό (€)<input autoFocus inputMode="decimal" required value={form.amount}
         maxLength={17} disabled={busy} onChange={event=>setForm({...form,amount:event.target.value})}/></label>
-      <label>Ημερομηνία<input type="date" required value={form.date} disabled={busy}
-        onChange={event=>setForm({...form,date:event.target.value})}/></label>
+      <label>Ημερομηνία<CityDateInput required value={form.date} disabled={busy}
+        onValueChange={iso => setForm({...form,date:iso})}/></label>
       <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
         <button className="button button-green" disabled={busy||!entered||balance===null||entered>balance||!form.date}>
           {busy?'Αποθήκευση…':'Αποθήκευση'}
@@ -125,7 +127,7 @@ export function CityInvoiceReceipts({mark,receipts,onSaved}:{
         }}>
           <option value="">Επίλεξε είσπραξη</option>
           {reconciliation.payments.map(payment=><option value={payment.id} key={payment.id}>
-            {payment.received_on} · {money(BigInt(payment.available_cents))} διαθέσιμα {payment.reference?' · '+payment.reference:''}
+            {cityDate(payment.received_on)} · {money(BigInt(payment.available_cents))} διαθέσιμα {payment.reference?' · '+payment.reference:''}
           </option>)}
         </select>
       </label>
@@ -147,7 +149,7 @@ export function CityInvoiceReceipts({mark,receipts,onSaved}:{
     {receipts.entries.length>0&&<details style={{marginTop:8}}>
       <summary>Ιστορικό εισπράξεων</summary>
       <ul>{receipts.entries.map(entry=><li key={entry.id}>
-        {entry.received_on} · {money(BigInt(entry.cents))}
+        {cityDate(entry.received_on)} · {money(BigInt(entry.cents))}
         {entry.batch_id?' · Κοινή είσπραξη':''}
         {entry.financial_payment_id?' · Είσπραξη συμφωνίας':''}
         {entry.voided?' · Ακυρωμένη':entry.financial_payment_id

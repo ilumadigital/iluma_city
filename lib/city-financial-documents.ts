@@ -1,3 +1,4 @@
+import { cityDayAt } from './city-dates.ts';
 import {reminderOffsets} from './city-recurring-fields';
 import 'server-only';
 import { readFile } from 'node:fs/promises';
@@ -66,7 +67,6 @@ export type DocumentSnapshot = DocumentFields & {
 export type FinancialDocument = { id: string; kind: Kind; number: string; snapshot: DocumentSnapshot; pdf: Buffer | null };
 
 const localMoney = (cents:string,currency:FinancialCurrency) => statementMoney(BigInt(cents),currency);
-const issueDate = new Intl.DateTimeFormat('el-GR',{timeZone:'Europe/Athens',dateStyle:'short'});
 const dateLabel = (iso:string) => iso.slice(0,10).split('-').reverse().join('/');
 const ink='#171717';
 const muted='#5e5e5e';
@@ -253,7 +253,7 @@ export async function renderFinancialPdf(document: FinancialDocument) {
     if (s.customerEmail) doc.font(regular).fontSize(9).fillColor(muted).text(s.customerEmail,left,doc.y,{width:customerWidth});
     const customerBottom=doc.y;
     const metadata=[
-      'Αριθμός εγγράφου: '+document.number,'Ημερομηνία έκδοσης: '+issueDate.format(new Date(s.issuedAt)),
+      'Αριθμός εγγράφου: '+document.number,'Ημερομηνία έκδοσης: '+cityDayAt(s.issuedAt),
       ...(s.dueOn?['Προθεσμία πληρωμής: '+dateLabel(s.dueOn)]:[]),
       ...(s.receivedOn?['Ημερομηνία είσπραξης: '+dateLabel(s.receivedOn)]:[])
     ];

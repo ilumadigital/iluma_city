@@ -1,4 +1,6 @@
 'use client';
+import { cityTimestamp } from '@/lib/city-dates';
+import { CityDateInput } from './city-date-input';
 import { CitySymbol } from './city-symbol';
 import {CityEditor} from './city-editor';
 import {DeleteRecord} from './city-delete-record';
@@ -488,11 +490,11 @@ export function CityWork({ mode }: { mode: string }) {
                 </label>
                 <label>
                   Ημερομηνία και ώρα Αθήνας
-                  <input
-                    type="datetime-local"
+                  <CityDateInput
+                    withTime
                     required={draft.kind==='calendar'}
                     value={draft.due_at || ''}
-                    onChange={(e) => setDraft({ ...draft, due_at: e.target.value || null })}
+                    onValueChange={iso => setDraft({ ...draft, due_at: iso || null })}
                   />
                 </label>
                 <label>
@@ -542,7 +544,7 @@ export function CityWork({ mode }: { mode: string }) {
                 <summary>Ιστορικό αλλαγών</summary>
                 {history.map((h) => (
                   <p key={h.version}>
-                    {new Date(h.at).toLocaleString('el-GR', { timeZone: 'Europe/Athens' })} ·{' '}
+                    {cityTimestamp(h.at, true)} ·{' '}
                     {h.display_name || 'Ομάδα'} · {h.snapshot.title} · {h.snapshot.stage}{' '}
                     {h.snapshot.archived ? '· Αρχείο' : ''}
                   </p>
@@ -604,7 +606,7 @@ export function CityWork({ mode }: { mode: string }) {
             {filtered&&<button type="button" className="task-reset" onClick={resetFilters}>Καθαρισμός</button>}
           </div>
           {panel==='filters'&&<div className="task-options">
-            <label>Ημερομηνία<input type="date" value={day} onChange={e=>{setDay(e.target.value);chooseStage('')}}/></label>
+            <label>Ημερομηνία<CityDateInput value={day} onValueChange={iso => {setDay(iso);chooseStage('')}}/></label>
             <label>Κατηγορία<select value={category} onChange={e=>{setCategory(e.target.value);chooseStage('')}}>
               <option value="">Όλες</option>
               {[...new Set([...categories,category].filter(Boolean))].map(s=><option key={s}>{s}</option>)}
@@ -662,7 +664,7 @@ export function CityWork({ mode }: { mode: string }) {
                 </label>
               )}
               <label>
-                Ημερομηνία <input type="date" value={day} onChange={(e) => setDay(e.target.value)} />
+                Ημερομηνία <CityDateInput value={day} onValueChange={iso => setDay(iso)} />
               </label>
               {day && (
                 <button className="button button-outline" onClick={() => setDay('')}>

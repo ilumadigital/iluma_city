@@ -247,7 +247,7 @@ export function meetingTime(starts: number) {
     '/' +
     month +
     '/' +
-    year.slice(-2) +
+    year +
     ' · ' +
     (Number(hour) % 12 || 12) +
     (min === '00' ? '' : ':' + min) +

@@ -1,4 +1,5 @@
 'use client';
+import { CityDateInput } from './city-date-input';
 import { useState } from 'react';
 import { choices } from '@/lib/city-offer-options';
 import {
@@ -308,8 +309,8 @@ export function Payments({
       {kind === 'single' ? (
         <label className="deal-due">
           {historical ? 'Ημερομηνία πληρωμής *' : 'Λήξη πληρωμής (προαιρετική)'}
-          <input type="date" required={historical} max={historical ? today : undefined}
-            value={historical ? paid : due} onChange={(e) => (historical ? setPaid : setDue)(e.target.value)} />
+          <CityDateInput required={historical} max={historical ? today : undefined}
+            value={historical ? paid : due} onValueChange={iso => (historical ? setPaid : setDue)(iso)} />
         </label>
       ) : (
         <>
@@ -382,13 +383,12 @@ export function Payments({
                     )}
                     <label className="deal-date">
                       {historical ? <span>Πληρωμή δόσης {i + 1} *</span> : <span className="deal-sr">Λήξη δόσης {i + 1}</span>}
-                      <input
-                        type="date"
+                      <CityDateInput
                         required={historical}
                         max={historical ? today : undefined}
                         title={historical ? 'Ημερομηνία πληρωμής' : 'Προαιρετική λήξη'}
                         value={(historical ? row.receivedOn : row.dueOn) ?? ''}
-                        onChange={(e) => change(i, historical ? {receivedOn: e.target.value} : {dueOn: e.target.value || null})}
+                        onValueChange={iso => change(i, historical ? {receivedOn: iso} : {dueOn: iso || null})}
                       />
                     </label>
                     <strong className="deal-due-money">{countInvalid ? '—' : shown(i)}</strong>

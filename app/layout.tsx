@@ -10,6 +10,7 @@ import './agenda.css';
 import './messages.css';
 import './customer-documents.css';
 import './client-tasks.css';
+import './dates.css';
 export const viewport:Viewport={themeColor:'#304fc8',width:'device-width',initialScale:1,viewportFit:'cover'};
 export const metadata: Metadata = {manifest:'/manifest.webmanifest',icons:{
   apple: {url:'/city-icon/180?v=3',sizes:'180x180',type:'image/png'},

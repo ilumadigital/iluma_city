@@ -1,4 +1,5 @@
 'use client';
+import { CityDateInput } from './city-date-input';
 import {DeleteRecord} from './city-delete-record';
 import {useLiveVersion} from './city-live';
 
@@ -126,8 +127,8 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
             <label>Κατηγορία<input name="category" maxLength={100} placeholder={mode==='renewals'?'VPS, Email Hosting':'Support, Marketing, SEO'}/></label>
             <label>Πάροχος<input name="provider" maxLength={120}/></label>
             <label>Domain<input name="domain" maxLength={253}/></label>
-            <label>Έναρξη<input required name="startsOn" type="date" defaultValue={localDate()}/></label>
-            <label>Λήξη υπηρεσίας<input name="expiresOn" type="date" required={mode==='renewals'}/></label>
+            <label>Έναρξη<CityDateInput required name="startsOn" defaultValue={localDate()}/></label>
+            <label>Λήξη υπηρεσίας<CityDateInput name="expiresOn" required={mode==='renewals'}/></label>
             <label>Email υπηρεσίας<input name="recipientEmail" type="email" maxLength={254} key={selected?.id} defaultValue={(client??selected)?.email??''}/></label>
             <label>Περιγραφή<textarea name="description" rows={2} maxLength={2000}/></label>
             <label>Εσωτερικές σημειώσεις<textarea name="notes" rows={2} maxLength={1000}/></label>
@@ -140,7 +141,7 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
         </fieldset>}
         <fieldset disabled={busy}><legend>Κύκλος χρέωσης</legend>
           <div className="city-financial-form">
-            <label>Επόμενη πληρωμή<input name="nextDueOn" type="date" min={localDate()} required/></label>
+            <label>Επόμενη πληρωμή<CityDateInput name="nextDueOn" min={localDate()} required/></label>
             <label>Διάστημα σε μήνες<input name="months" type="number" defaultValue={mode==='renewals'?12:1} min={1} max={36} required/></label>
             <label>Σταθερή ημέρα μήνα (προαιρετικό)<input name="billingDay" type="number" min={1} max={31}/></label>
             <label>Νόμισμα<select name="currency">{financialCurrencies.map(currency=><option key={currency}>{currency}</option>)}</select></label>
@@ -157,8 +158,8 @@ export function CitySubscriptions({mode,client}:{mode:'monthly'|'renewals';clien
         <h3>Επιβεβαίωση ανανέωσης {renew.title}</h3>
         <fieldset disabled={busy}><legend>Ημερομηνίες μετά την πραγματική ανανέωση</legend>
           <div className="city-financial-form">
-            <label>Νέα λήξη<input type="date" name="expiresOn" required/></label>
-            <label>Επόμενη πληρωμή (προαιρετικό)<input type="date" name="nextDueOn"/></label>
+            <label>Νέα λήξη<CityDateInput name="expiresOn" required/></label>
+            <label>Επόμενη πληρωμή (προαιρετικό)<CityDateInput name="nextDueOn"/></label>
           </div>
         </fieldset>
         <div className="city-client-actions">

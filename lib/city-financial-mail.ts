@@ -1,3 +1,4 @@
+import { cityDate, cityDayAt } from './city-dates.ts';
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { createTransport } from 'nodemailer';
@@ -69,7 +70,7 @@ function buildEnvelope(job:Job,document:FinancialDocument,from:string,paymentLin
     amount_label:document.kind==='proforma'?'Πληρωτέο υπόλοιπο':'Ποσό που εισπράχθηκε',amount:money,
     project:s.projectTitle||s.itemLabel||'—',detail_label:'Αριθμός εγγράφου',detail_value:document.number,
     date_label:s.dueOn?'Προθεσμία πληρωμής':s.receivedOn?'Ημερομηνία είσπραξης':'Ημερομηνία έκδοσης',
-    date_value:(s.dueOn??s.receivedOn??s.issuedAt.slice(0,10)).split('-').reverse().join('/'),
+    date_value:s.dueOn ? cityDate(s.dueOn) : s.receivedOn ? cityDate(s.receivedOn) : cityDayAt(s.issuedAt),
     action_url:actionUrl&&(actionUrl.protocol==='https:'||
       (actionUrl.origin===stagingOrigin&&cityStagingMailpitEnabled()))?actionUrl.href:undefined,
     action_label:action,invoice_notice:invoiceNotice,closing_note:cfg.mailClosing||'Ευχαριστούμε για τη συνεργασία.',

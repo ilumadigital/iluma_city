@@ -1,4 +1,5 @@
 'use client';
+import { cityDate } from '@/lib/city-dates';
 import {useLiveVersion} from './city-live';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -158,7 +159,7 @@ export function ProjectMoney({
                     <option value="">Επίλεξε…</option>
                     {options.map((a) => (
                       <option key={a.id} value={a.id}>
-                        {a.title} · {a.date} · {money(a.total, a.currency)} {a.draft ? '· Προσχέδιο' : ''}
+                        {a.title} · {cityDate(a.date)} · {money(a.total, a.currency)} {a.draft ? '· Προσχέδιο' : ''}
                       </option>
                     ))}
                   </select>

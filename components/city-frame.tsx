@@ -1,4 +1,5 @@
 'use client';
+import { cityDayAt } from '@/lib/city-dates';
 import {useCityStream,useLiveVersion} from './city-live';
 import {disableCityPush,DeviceSetup} from './city-push-settings';
 import {CityInbox} from './city-team';
@@ -110,7 +111,7 @@ export function CityFrame({active,live,client,children}:{active:ModuleSlug;live:
    </header>
    <main className="canvas">
     {!client&&<div className="headline"><div><h1>{label(current)}</h1>
-     {active==='home'&&<p suppressHydrationWarning>{new Intl.DateTimeFormat('el-GR',{dateStyle:'full',timeZone:'Europe/Athens'}).format(new Date())}</p>}
+     {active==='home'&&<p suppressHydrationWarning>{cityDayAt(new Date())}</p>}
      {!live&&<p>Προεπισκόπηση με ενδεικτικά δεδομένα</p>}</div>
      {active==='home'&&<Link className="button button-outline" href="/projects"><CitySymbol name="notebook-pen"/>Συμφωνίες</Link>}
     </div>}

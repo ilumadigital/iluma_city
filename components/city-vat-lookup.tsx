@@ -1,4 +1,5 @@
 'use client';
+import { cityTimestamp } from '@/lib/city-dates';
 import {legalName,splitIdentity} from '@/lib/city-identity';
 import Link from 'next/link';
 
@@ -27,7 +28,7 @@ export function CityRegistryDetails({ result }: { result: VatLookupResult }) {
     ['Επωνυμία', result.name ? legalName(result.name) : null], ['Διακριτικός τίτλος', result.title || splitIdentity(result.name||'').title], ['Λατινική επωνυμία', result.latinName],
     ['Αριθμός ΓΕΜΗ', result.registration], ['EUID', result.euid], ['Έδρα', result.address],
     ['Πόλη', result.city], ['Τ.Κ.', result.postcode], ['Νομική μορφή', result.legalType],
-    ['Κατάσταση επιχείρησης', result.companyStatus], ['Ημερομηνία σύστασης', result.incorporatedAt],
+    ['Κατάσταση επιχείρησης', result.companyStatus], ['Ημερομηνία σύστασης', result.incorporatedAt?.replace(/^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/, '$3/$2/$1')],
     ['Κύριος ΚΑΔ', result.registeredActivity], ['Email', result.email], ['Τηλέφωνο', result.phone], ['Ιστότοπος', result.website]
   ].filter(([, value]) => value);
   return <><dl className="registry-grid">{fields.map(([label, value]) => <div key={label}>
@@ -124,7 +125,7 @@ export function CityVatLookup({ initialCountry, initialVat, onClose, onImported 
     {error && <p role="alert">{error}</p>}
     {reply && <>
       <h4>{reply.source==='gemi'?'ΓΕΜΗ Open Data':'VIES'}</h4>
-      {reply.cached&&<small>Αποθηκευμένο αποτέλεσμα · {new Date(reply.requestedAt).toLocaleString('el-GR')}</small>}
+      {reply.cached&&<small>Αποθηκευμένο αποτέλεσμα · {cityTimestamp(reply.requestedAt, true)}</small>}
       <p role="status">{reply.manualAvailable?manualMessage:resultLabel[reply.result.status]}</p>
       <p>ΑΦΜ {reply.identity.country}{reply.identity.vat}</p>
       {reply.existing&&<ExistingCard client={reply.existing}/>}

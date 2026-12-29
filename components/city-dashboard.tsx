@@ -1,4 +1,5 @@
 'use client';
+import { cityDate } from '@/lib/city-dates';
 import Link from 'next/link';
 import {useState} from 'react';
 import {CitySymbol,type SymbolName} from './city-symbol';
@@ -9,7 +10,6 @@ import type {FinancialOverview} from '@/lib/city-financial-overview';
 const sources=['Καταθέσεις','Nexi','Λοιπές'];
 const colors=['#526fe1','#57bfa9','#eaad5e'];
 const ratio=(value:bigint,total:bigint)=>total?Number(value*BigInt(10000)/total)/100:0;
-const date=(s:string)=>s.slice(8)+'/'+s.slice(5,7);
 export function CityDashboard({data}:{data:FinancialOverview}){
  const currencies=Array.from(new Set([...data.totals,...data.collections,...data.forecast].map(r=>r.currency))).sort();
  const [chosen,setChosen]=useState('');
@@ -32,7 +32,7 @@ export function CityDashboard({data}:{data:FinancialOverview}){
   <div className="city-kpis grid gap-4">
    {metric('Ανοικτές απαιτήσεις',totals?.open_cents,'Ενεργό υπόλοιπο','wallet')}
    {metric('Εισπράξεις μήνα',current?.month_cents,'Σήμερα '+money(current?.today_cents),'circle-check')}
-   {metric('Εκπρόθεσμα',forecast?.overdue_cents,'Έως '+date(data.today),'clock')}
+   {metric('Εκπρόθεσμα',forecast?.overdue_cents,'Έως '+cityDate(data.today),'clock')}
    {metric('Revenue',forecast?.undated_project_cents,'Δόσεις έργων χωρίς ημερομηνία','arrow-up-right')}
   </div>
   <div className="city-panels grid gap-4">
@@ -41,11 +41,12 @@ export function CityDashboard({data}:{data:FinancialOverview}){
     <div className="city-switch flex"><button aria-pressed={!month} onClick={()=>setMonth(false)}>7 ημέρες</button><button aria-pressed={month} onClick={()=>setMonth(true)}>Μήνας</button></div></div>
     <div className="city-key flex flex-wrap gap-3">{sources.map((s,i)=><span key={s}><i style={{background:colors[i]}}/>{s}</span>)}</div>
     {max===BigInt(0)?<p className="city-empty">Δεν υπάρχουν εισπράξεις στο διάστημα αυτό.</p>:<>
+     <small>{cityDate(bars[0].start)} – {cityDate(bars[bars.length-1].end)}</small>
      <div className="city-plot">{bars.map(bar=>{
-       const label=date(bar.start)+(bar.start!==bar.end?' – '+date(bar.end):'');
+       const label=cityDate(bar.start)+(bar.start!==bar.end?' – '+cityDate(bar.end):'');
        return <div className="city-column" tabIndex={0} key={bar.start} aria-label={label+' · '+money(bar.total)}>
         {bar.values.map((v,i)=><i key={i} style={{height:ratio(v,max)+'%',background:colors[i]}}/>)}
-        <small>{bar.start!==bar.end?bar.start.slice(8)+'–'+bar.end.slice(8):date(bar.start)}</small>
+        <small>{bar.start!==bar.end?bar.start.slice(8)+'–'+bar.end.slice(8):bar.start.slice(8)}</small>
         <div className="city-tip">{label}<b>{money(bar.total)}</b>{sources.map((name,i)=><span key={name}>{name} · {money(bar.values[i])}</span>)}</div>
        </div>
      })}</div>
@@ -64,7 +65,7 @@ export function CityDashboard({data}:{data:FinancialOverview}){
     {!next.length&&<p>Δεν υπάρχουν επόμενες λήξεις για το επιλεγμένο διάστημα.</p>}
     {next.map(row=><Link className="city-due" key={row.kind+row.id+row.due_on} href={'/clients/'+row.client_id+'?view='+(row.service_kind?row.service_kind==='recurring'?'subscriptions':'renewals':'projects')}>
      <span className="avatar">{row.client_name.slice(0,2).toUpperCase()}</span><div className="min-w-0"><b>{row.client_name}</b><small>{row.title}</small></div>
-     <time>{date(row.due_on)}</time><b>{row.balance_cents===null?'Λήξη':statementMoney(BigInt(row.balance_cents),row.currency)}</b>
+     <time>{cityDate(row.due_on)}</time><b>{row.balance_cents===null?'Λήξη':statementMoney(BigInt(row.balance_cents),row.currency)}</b>
     </Link>)}
    </section>
    <section className="panel city-review"><h2>Έλεγχος καταθέσεων</h2>

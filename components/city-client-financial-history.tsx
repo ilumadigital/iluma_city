@@ -1,4 +1,5 @@
 'use client';
+import { cityTimestamp } from '@/lib/city-dates';
 import {useLiveVersion} from './city-live';
 
 import { useEffect, useState } from 'react';
@@ -6,7 +7,6 @@ import type { ClientCommunications, ClientDocuments } from '@/lib/city-financial
 import { statementMoney } from '@/lib/city-client-statement';
 
 const labels={sent:'Απεστάλη',failed:'Απέτυχε',suppressed:'Παραλείφθηκε'};
-const timestamp=new Intl.DateTimeFormat('el-GR',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Athens'});
 const docType=(kind:string)=>kind==='proforma'?'Προτιμολόγιο':'Απόδειξη είσπραξης';
 const docLink=(id:string)=>'/api/city/financial/documents/'+id;
 
@@ -40,7 +40,7 @@ export function CityClientFinancialHistory({id,view}:{id:string;view:'documents'
       <thead><tr><th>Έγγραφο</th><th>Τύπος</th><th>Έκδοση</th><th>Ποσό</th></tr></thead>
       <tbody>{documents.map(row=><tr key={row.id}>
         <td data-label="Έγγραφο"><a href={docLink(row.id)}>{row.number} · PDF</a></td><td data-label="Τύπος">{docType(row.kind)}</td>
-        <td data-label="Έκδοση">{timestamp.format(new Date(row.issued_at))}</td>
+        <td data-label="Έκδοση">{cityTimestamp(row.issued_at)}</td>
         <td data-label="Ποσό">{statementMoney(BigInt(row.amount_cents),row.currency)}</td>
       </tr>)}</tbody>
     </table></div>}
@@ -51,7 +51,7 @@ export function CityClientFinancialHistory({id,view}:{id:string;view:'documents'
         <td data-label="Είδος email">{row.schedule_key!=='initial'?'Υπενθύμιση':docType(row.kind)}</td>
         <td data-label="Προγραμματισμένος παραλήπτης">{row.recipient}</td>
         <td data-label="Κατάσταση">{row.finished_as?labels[row.finished_as]:row.attempts?'Σε επανάληψη':'Σε αναμονή'}{row.test&&<small>Δοκιμαστική αποστολή</small>}</td>
-        <td data-label="Χρόνος">{row.sent_at?timestamp.format(new Date(row.sent_at)):row.finished_as?'—':timestamp.format(new Date(row.next_attempt_at))}</td>
+        <td data-label="Χρόνος">{row.sent_at?cityTimestamp(row.sent_at):row.finished_as?'—':cityTimestamp(row.next_attempt_at)}</td>
       </tr>)}</tbody>
     </table></div>}
     {(offset>0||page?.more)&&<div className="city-client-actions">

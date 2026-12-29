@@ -1,4 +1,6 @@
 'use client';
+import { cityDate } from '@/lib/city-dates';
+import { CityDateInput } from './city-date-input';
 
 import { useState, type FormEvent } from 'react';
 import { allocateReceipt, receiptCents, type InvoiceReceipt } from '@/lib/city-receipt-amounts';
@@ -61,20 +63,20 @@ export function CityBatchReceipt({invoices,onSaved}:{
                 setPicked(event.target.checked?[...picked,invoice.mark]:picked.filter(mark=>mark!==invoice.mark));
                 setId('');setNotice('');
               }}/>
-            {' '}{invoice.date} · {invoice.label} · {euros.format(Number(invoice.balance)/100)}
+            {' '}{cityDate(invoice.date)} · {invoice.label} · {euros.format(Number(invoice.balance)/100)}
           </label>)}
         </div>
       </fieldset>
       <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
         <label>Ποσό είσπραξης (€)<input style={{display:'block'}} inputMode="decimal" maxLength={17}
           value={display} disabled={busy} onChange={event=>{setAmount(event.target.value);setId('');}} required/></label>
-        <label>Ημερομηνία<input style={{display:'block'}} type="date" value={date} disabled={busy}
-          onChange={event=>{setDate(event.target.value);setId('');}} required/></label>
+        <label>Ημερομηνία<CityDateInput style={{display:'block'}} value={date} disabled={busy}
+          onValueChange={iso => {setDate(iso);setId('');}} required/></label>
       </div>
       {allocations.length>0&&<div>
         <strong>Κατανομή από το παλαιότερο τιμολόγιο</strong>
         <ul>{allocations.map(({invoice,cents})=><li key={invoice.mark}>
-          {invoice.date} · {invoice.label} · {euros.format(Number(cents)/100)}
+          {cityDate(invoice.date)} · {invoice.label} · {euros.format(Number(cents)/100)}
         </li>)}</ul>
       </div>}
       {remainder>BigInt(0)&&<p role="status">Περισσεύουν {euros.format(Number(remainder)/100)}. Επίλεξε κι άλλα τιμολόγια ή μείωσε το ποσό.</p>}
